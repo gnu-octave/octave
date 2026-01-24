@@ -30,16 +30,18 @@
 #include <iostream>
 #include <fstream>
 
-#include "base-text-renderer.h"
-#include "builtin-defun-decls.h"
 #include "dim-vector.h"
-#include "error.h"
-#include "graphics.h"
 #include "file-ops.h"
-#include "interpreter.h"
-#include "interpreter-private.h"
 #include "oct-env.h"
 #include "oct-process.h"
+
+#include "base-text-renderer.h"
+#include "builtin-defun-decls.h"
+#include "error.h"
+#include "graphics.h"
+#include "interpreter.h"
+#include "interpreter-private.h"
+#include "sysdep.h"
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
@@ -56,8 +58,8 @@ public:
   latex_renderer ()
     : m_fontsize (10.0), m_fontname ("cmr"), m_tmp_dir (),
       m_color (dim_vector (1, 3), 0), m_latex_binary ("latex"),
-      m_dvipng_binary ("dvipng"), m_dvisvg_binary ("dvisvgm"),
-      m_debug (false), m_testing (true)
+      m_latex_packages (""), m_dvipng_binary ("dvipng"),
+      m_dvisvg_binary ("dvisvgm"), m_debug (false), m_testing (true)
   {
     std::string bin = sys::env::getenv ("OCTAVE_LATEX_BINARY");
     if (! bin.empty ())
@@ -83,6 +85,18 @@ public:
             warning ("The environment variable OCTAVE_LATEX_DEBUG_FLAG is deprecated and will be removed from a future version of Octave, please use OCTAVE_LATEX_DEBUG instead\n");
             warned = true;
           }
+      }
+
+    // Additional packages
+    std::string pkg_file = sys::env::getenv ("OCTAVE_LATEX_PACKAGES");
+    if (! pkg_file.empty ()
+        && sys::file_exists (sys::file_ops::tilde_expand (pkg_file)))
+      {
+        std::ifstream pkg_stream (pkg_file);
+        m_latex_packages.assign (std::istreambuf_iterator<char> (pkg_stream),
+                                 std::istreambuf_iterator<char> ());
+        if (! m_latex_packages.empty ())
+          m_latex_packages += "\n";
       }
   }
 
@@ -132,8 +146,7 @@ public:
                         const caseless_str& interp)
   {
     uint8NDArray pixels;
-    text_to_pixels (txt, pixels, bbox, halign, valign, rotation,
-                    interp, false);
+    text_to_pixels (txt, pixels, bbox, halign, valign, rotation, interp, false);
 
     text_renderer::font fnt;
     text_renderer::string str ("", fnt, 0.0, 0.0);
@@ -181,11 +194,13 @@ private:
   std::string write_tex_file (const std::string& txt, int halign);
 
 private:
+
   double m_fontsize;
   std::string m_fontname;
   std::string m_tmp_dir;
   uint8NDArray m_color;
   std::string m_latex_binary;
+  std::string m_latex_packages;
   std::string m_dvipng_binary;
   std::string m_dvisvg_binary;
   bool m_debug;
@@ -289,6 +304,7 @@ latex_renderer::write_tex_file (const std::string& txt, int halign)
   file << "\\documentclass[10pt, varwidth]{standalone}\n"
        << "\\usepackage{amsmath}\n"
        << "\\usepackage[utf8]{inputenc}\n"
+       << m_latex_packages
        << "\\begin{document}\n"
        << latex_txt << "\n"
        << "\\end{document}";

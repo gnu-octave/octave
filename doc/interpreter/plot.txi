@@ -1083,6 +1083,22 @@ still provide their respective path using the following environment variables:
 @w{@env{OCTAVE_LATEX_BINARY}}, @w{@env{OCTAVE_DVIPNG_BINARY}}, and
 @w{@env{OCTAVE_DVISVG_BINARY}}.
 
+By default, Octave uses the @code{standalone} documentclass together with the
+@code{amsmath} package only.  Users can alter the default preamble by providing
+a file containing additionnal @LaTeX{} commands.  The path to the file should
+be set using the environment variable @w{@env{OCTAVE_LATEX_PACKAGES}}.
+Following is an example of adding @code{siunitx} and @code{cmbright} packages:
+
+@example
+@group
+type ("~/.config/octave/latex_pkgs.txt")
+@xresult{}
+  \usepackage@{siunitx@}
+  \usepackage@{cmbright@}
+setenv ("OCTAVE_LATEX_PACKAGES", "~/.config/octave/latex_pkgs.txt")
+@end group
+@end example
+
 Note that Octave does not parse or validate the text strings when in
 @qcode{"latex"} mode---it is the responsibility of the programmer to generate
 valid strings which may include wrapping sections that should appear in Math

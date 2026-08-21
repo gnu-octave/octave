@@ -67,7 +67,8 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 static octave_value_list
 fcn_eval (interpreter& interp, const octave_idx_type count,
           octave_idx_type nargout, const octave_value_list& inputlist,
-          const octave_value& fcn, const octave_value& error_handler)
+          const octave_value& fcn, octave_fcn_handle *fh,
+          const octave_value& error_handler)
 {
   octave_value_list retval;
 
@@ -75,7 +76,12 @@ fcn_eval (interpreter& interp, const octave_idx_type count,
 
   try
     {
-      retval = interp.feval (fcn, inputlist, nargout);
+      // FH is set when FCN is a function handle.  Calling it directly
+      // avoids the argument list copy and the subsref dispatch that
+      // interpreter::feval would go through to arrive at the same place.
+
+      retval = (fh ? fh->call (nargout, inputlist)
+                   : interp.feval (fcn, inputlist, nargout));
     }
   catch (const execution_exception& ee)
     {
@@ -507,9 +513,16 @@ v = cellfun (@@det, C);         # 40% faster
     }
   else  // fcn is a function handle or inline function
     {
-      // FIXME: Should check whether the types of all the cell array elements
-      // are all the same, then lookup the function for that type just once.
+      // NOTE: Do *not* resolve a simple named function handle once for the
+      // whole loop.  cellfun passes cell contents, so the type at each argument
+      // position, and therefore overload dispatch, may change between
+      // iterations.  Even when those types stay fixed, each call repeats the
+      // lookup and the callback can change the lookup result by altering the
+      // load path or clearing or redefining an overloaded method.
     }
+
+  octave_fcn_handle *fh = (fcn.is_function_handle ()
+                           ? fcn.fcn_handle_value () : nullptr);
 
   // Extract cell arguments.
   octave_value_list inputovl (nargin);
@@ -562,7 +575,8 @@ v = cellfun (@@det, C);         # 40% faster
 
           // Evaluate function
           const octave_value_list y
-            = fcn_eval (interp, count, nargout, inputovl, fcn, error_handler);
+            = fcn_eval (interp, count, nargout, inputovl, fcn, fh,
+                        error_handler);
 
           // Validate number of generated results is correct
           int y_nel = y.length ();
@@ -649,7 +663,8 @@ v = cellfun (@@det, C);         # 40% faster
             }
 
           const octave_value_list y
-            = fcn_eval (interp, count, nargout, inputovl, fcn, error_handler);
+            = fcn_eval (interp, count, nargout, inputovl, fcn, fh,
+                        error_handler);
 
           int y_nel = y.length ();
 
@@ -1305,11 +1320,12 @@ arrayfun (@@str2num, [1234],
         {
           if (fcn.is_function_handle () || fcn.class_name () == "inline")
             {
-              // FIXME: instead of checking for overloaded functions as
-              // we did previously but is no longer possible, we could
-              // check whether the types of all the cell array elements
-              // are the same, then lookup the function for that type
-              // just once.
+              // NOTE: Each input position has a fixed argument type across
+              // iterations, but that is not enough to resolve a simple
+              // named function handle once for the whole loop.  Each call
+              // repeats overload lookup, and the callback can change the
+              // lookup result by altering the load path or clearing or
+              // redefining an overloaded method.
 
               goto nevermind;
             }
@@ -1367,10 +1383,71 @@ arrayfun (@@str2num, [1234],
 
       // Apply functions.
 
+      // A single index list, reused both for the inputs that have to be
+      // indexed the slow way and for growing the output arrays.
+
+      std::list<octave_value_list> idx_list (1);
+      idx_list.front ().resize (1);
+
+      // Only the array arguments need indexing; the scalars were pre-filled
+      // into inputlist above.  Collect them once, and note for each whether
+      // fast_elem_extract can be used on it: it returns element N directly
+      // instead of running the generic indexing machinery, but not every type
+      // provides it and a few that do (sparse matrices, double-quoted strings)
+      // do not return what A(N) returns.  Comparing the two on the first
+      // element decides it for the whole loop, since every element of an input
+      // has that input's type.  Only perform the generic comparison after
+      // fast_elem_extract succeeds.  Types that do not implement the fast
+      // operation, including class objects, therefore avoid this additional
+      // index_op call.
+
+      OCTAVE_LOCAL_BUFFER (int, arg_idx, nargin);
+      OCTAVE_LOCAL_BUFFER (bool, fast_extract, nargin);
+
+      int n_arg_idx = 0;
+
+      for (int j = 0; j < nargin; j++)
+        {
+          if (! mask[j] || k == 0)
+            continue;
+
+          bool fast = false;
+
+          octave_value probe = inputs[j].fast_elem_extract (0);
+
+          if (probe.is_defined ())
+            {
+              idx_list.front ()(0) = 1.0;
+
+              fast = (probe.type_id ()
+                      == inputs[j].index_op (idx_list).type_id ());
+            }
+
+          fast_extract[n_arg_idx] = fast;
+          arg_idx[n_arg_idx++] = j;
+        }
+
+      auto extract_elements = [&] (octave_idx_type count)
+      {
+        for (int i = 0; i < n_arg_idx; i++)
+          {
+            const int j = arg_idx[i];
+
+            if (fast_extract[i])
+              inputlist.xelem (j) = inputs[j].fast_elem_extract (count);
+            else
+              {
+                idx_list.front ()(0) = count + 1.0;
+                inputlist.xelem (j) = inputs[j].index_op (idx_list);
+              }
+          }
+      };
+
+      octave_fcn_handle *fh = (fcn.is_function_handle ()
+                               ? fcn.fcn_handle_value () : nullptr);
+
       if (uniform_output)
         {
-          std::list<octave_value_list> idx_list (1);
-          idx_list.front ().resize (1);
           std::string idx_type = "(";
 
           OCTAVE_LOCAL_BUFFER (octave_value, retv, nargout1);
@@ -1381,16 +1458,10 @@ arrayfun (@@str2num, [1234],
           int expected_nargout = 0;
           for (octave_idx_type count = 0; count < k; count++)
             {
-              idx_list.front ()(0) = count + 1.0;
-
-              for (int j = 0; j < nargin; j++)
-                {
-                  if (mask[j])
-                    inputlist.xelem (j) = inputs[j].index_op (idx_list);
-                }
+              extract_elements (count);
 
               const octave_value_list y
-                = fcn_eval (interp, count, nargout, inputlist, fcn,
+                = fcn_eval (interp, count, nargout, inputlist, fcn, fh,
                             error_handler);
 
               // Validate number of generated results is correct
@@ -1471,10 +1542,6 @@ arrayfun (@@str2num, [1234],
         }
       else
         {
-          std::list<octave_value_list> idx_list (1);
-          idx_list.front ().resize (1);
-          std::string idx_type = "(";
-
           OCTAVE_LOCAL_BUFFER (Cell, results, nargout1);
 
           for (int j = 0; j < nargout1; j++)
@@ -1484,16 +1551,10 @@ arrayfun (@@str2num, [1234],
 
           for (octave_idx_type count = 0; count < k; count++)
             {
-              idx_list.front ()(0) = count + 1.0;
-
-              for (int j = 0; j < nargin; j++)
-                {
-                  if (mask[j])
-                    inputlist.xelem (j) = inputs[j].index_op (idx_list);
-                }
+              extract_elements (count);
 
               const octave_value_list y
-                = fcn_eval (interp, count, nargout, inputlist, fcn,
+                = fcn_eval (interp, count, nargout, inputlist, fcn, fh,
                             error_handler);
 
               if (nargout > 0 && y.length () < nargout)
@@ -1825,6 +1886,108 @@ arrayfun (@@str2num, [1234],
 %!test  # varargout, with number of outputs >= nargout
 %! a = arrayfun (@__fvarg, [2, 1, 3]);
 %! assert (a, [2, 1, 3]);
+
+## arrayfun hands the function exactly what A(n) would have produced,
+## for every type, including the ones it cannot take a shortcut for.
+%!test
+%! vals = { [1 2 3], single([1 2 3]), int8([-1 2 3]), uint16([1 2 3]), ...
+%!          [1+2i, 3, 0.5-1i], single([1+2i, 3]), logical([1 0 1]), ...
+%!          "abc", 'abc', {1, 'a', [1 2]}, struct("a", {1, 2, 3}), ...
+%!          sparse([1 0 3]), 1:5, eye(3), diag([1 2 3]), ...
+%!          int64([1 2 3]), reshape(1:6, 2, 3), {{1, 2}, {3}} };
+%! for v = vals
+%!   a = v{1};
+%!   want = cell (size (a));
+%!   for i = 1:numel (a)
+%!     want{i} = {typeinfo(a(i)), a(i)};
+%!   endfor
+%!   got = arrayfun (@(x) {typeinfo(x), x}, a, "UniformOutput", false);
+%!   assert (got, want);
+%! endfor
+
+## A cell array is passed one 1x1 cell at a time, so a cell array of cells must
+## not lose a level of nesting.  This is the one case the type check above
+## cannot catch on its own: a bare element of a cell array and a 1x1 slice of
+## one are both of type "cell".
+%!test
+%! c = {{1, 2}, {3}};
+%! assert (arrayfun (@(x) numel (x{1}), c), [2, 1]);
+%! assert (arrayfun (@(x) x, c, "UniformOutput", false), {{{1, 2}}, {{3}}});
+
+%!function __mktestfun_arrayfun__ (file, varargin)
+%!  unwind_protect
+%!    fid = fopen (file, "w");
+%!    fprintf (fid, "%s\n", varargin{:});
+%!  unwind_protect_cleanup
+%!    if (fid > 0)
+%!      fclose (fid);
+%!    endif
+%!  end_unwind_protect
+%!endfunction
+
+## A simple named function handle repeats overload lookup on every call.
+## The first overload removes its own directory from the load path, so the
+## second arrayfun iteration must find the next overload.
+%!test
+%! old_path = path ();
+%! tmp_dir = tempname ();
+%! first_dir = fullfile (tmp_dir, "first");
+%! second_dir = fullfile (tmp_dir, "second");
+%! first_method_dir = fullfile (first_dir, "@double");
+%! second_method_dir = fullfile (second_dir, "@double");
+%! unwind_protect
+%!   mkdir (tmp_dir);
+%!   mkdir (first_dir);
+%!   mkdir (second_dir);
+%!   mkdir (first_method_dir);
+%!   mkdir (second_method_dir);
+%!   __mktestfun_arrayfun__ (fullfile (tmp_dir, "__arrayfun_relookup__.m"),
+%!                           "function y = __arrayfun_relookup__ (x)",
+%!                           "  y = 0;",
+%!                           "endfunction");
+%!   __mktestfun_arrayfun__ (fullfile (first_method_dir,
+%!                                     "__arrayfun_relookup__.m"),
+%!                           "function y = __arrayfun_relookup__ (x)",
+%!                           "  persistent removed = false;",
+%!                           "  if (! removed)",
+%!                           ["    rmpath (fileparts (fileparts " ...
+%!                            "(mfilename ('fullpath'))));"],
+%!                           "    removed = true;",
+%!                           "  endif",
+%!                           "  y = 1;",
+%!                           "endfunction");
+%!   __mktestfun_arrayfun__ (fullfile (second_method_dir,
+%!                                     "__arrayfun_relookup__.m"),
+%!                           "function y = __arrayfun_relookup__ (x)",
+%!                           "  y = 2;",
+%!                           "endfunction");
+%!   addpath (tmp_dir);
+%!   addpath (second_dir);
+%!   addpath (first_dir);
+%!   clear __arrayfun_relookup__;
+%!   f = @__arrayfun_relookup__;
+%!   assert (arrayfun (f, [1, 2]), [1, 2]);
+%! unwind_protect_cleanup
+%!   clear f;
+%!   clear __arrayfun_relookup__;
+%!   path (old_path);
+%!   confirm_recursive_rmdir (false, "local");
+%!   if (exist (tmp_dir, "dir"))
+%!     rmdir (tmp_dir, "s");
+%!   endif
+%! end_unwind_protect
+
+## Indexing a sparse matrix yields a sparse matrix, not a full scalar.
+%!assert (arrayfun (@issparse, sparse ([1 0 3])), [true, true, true])
+
+## A double-quoted string stays double-quoted, a single-quoted one
+## single-quoted.
+%!test
+%! dq = arrayfun (@(c) c, "abc", "UniformOutput", false);
+%! sq = arrayfun (@(c) c, 'abc', "UniformOutput", false);
+%! assert (typeinfo (dq{1}), typeinfo ("a"));
+%! assert (typeinfo (sq{1}), typeinfo ('a'));
+
 */
 
 static void

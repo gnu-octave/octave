@@ -272,7 +272,10 @@ public:
     return m_rep->subsref (type, idx, nargout);
   }
 
-  octave_value_list call (int nargout, const octave_value_list& args);
+  octave_value_list call (int nargout, const octave_value_list& args)
+  {
+    return m_rep->call (nargout, args);
+  }
 
   bool is_defined () const { return true; }
 

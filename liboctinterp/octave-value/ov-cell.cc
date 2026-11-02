@@ -32,6 +32,8 @@
 #include <sstream>
 #include <queue>
 #include <iterator>
+#include <utility>
+#include <vector>
 
 #include "Array-util.h"
 #include "byte-swap.h"
@@ -385,6 +387,43 @@ octave_cell::subsasgn (const std::string& type,
     }
 
   return retval;
+}
+
+bool
+octave_cell::isequal (const octave_value_list& others, bool nan_equal,
+                      int max_recursion_depth) const
+{
+  octave_idx_type n_others = others.length ();
+  std::vector<Cell> other_cells;
+  other_cells.reserve (n_others);
+
+  for (octave_idx_type k = 0; k < n_others; k++)
+    {
+      if (! others(k).iscell ())
+        return false;
+
+      other_cells.push_back (others(k).cell_value ());
+
+      if (other_cells.back ().dims () != m_matrix.dims ())
+        return false;
+    }
+
+  // Compare corresponding elements of all operands together, so overloaded
+  // methods of nested objects receive every corresponding value.  Reuse one
+  // list for the elements of the other operands.
+  octave_value_list elements (n_others);
+
+  for (octave_idx_type i = 0; i < m_matrix.numel (); i++)
+    {
+      // Read through const references so shared cells are not copied.
+      for (octave_idx_type k = 0; k < n_others; k++)
+        elements(k) = std::as_const (other_cells[k])(i);
+
+      if (! m_matrix(i).isequal (elements, nan_equal, max_recursion_depth))
+        return false;
+    }
+
+  return true;
 }
 
 bool

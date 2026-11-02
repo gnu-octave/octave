@@ -940,6 +940,49 @@ octave_java::is_java_string () const
 }
 
 bool
+octave_java::isequal (const octave_value_list& others, bool nan_equal,
+                      int /*max_recursion_depth*/) const
+{
+#if defined (HAVE_JAVA)
+
+  // Nested comparisons must enforce the same class and dimension checks as
+  // the built-in entry points before calling Java's equals method.
+  for (octave_idx_type k = 0; k < others.length (); k++)
+    if (! others(k).isjava () || class_name () != others(k).class_name ()
+        || dims () != others(k).dims ())
+      return false;
+
+  octave_java *self = const_cast<octave_java *> (this);
+
+  for (octave_idx_type k = 0; k < others.length (); k++)
+    {
+      octave_value result;
+      try
+        {
+          result = self->do_javaMethod ("equals", ovl (others(k)));
+        }
+      catch (const octave::execution_exception&)
+        {
+          error ("%s: Java object does not implement \"equals\" function",
+                 nan_equal ? "isequaln" : "isequal");
+        }
+
+      if (! result.is_defined () || ! result.is_true ())
+        return false;
+    }
+
+  return true;
+
+#else
+
+  octave_unused_parameter (others);
+  octave_unused_parameter (nan_equal);
+  error_unexpected ("octave_java::isequal");
+
+#endif
+}
+
+bool
 octave_java::is_instance_of (const std::string& cls_name) const
 {
 #if defined (HAVE_JAVA)

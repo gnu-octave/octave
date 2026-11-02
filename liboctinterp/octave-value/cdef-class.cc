@@ -922,6 +922,14 @@ cdef_class::cdef_class_rep::install_property (const cdef_property& prop)
   m_property_rank_map[prop.get_name ()] = m_member_count;
 
   m_member_count++;
+
+  m_stored_properties.clear ();
+  m_stored_properties_valid = false;
+
+  // FIXME: If property sets ever become mutable after class construction,
+  // also invalidate cached inherited-property views in subclasses.  Objects
+  // with dynamic properties may instead need to bypass this cache because
+  // Matlab specifies that they compare unequal.
 }
 
 cdef_object
@@ -954,6 +962,38 @@ cdef_class::cdef_class_rep::get_property_map (member_mode mode) const
   find_properties (props, names, visited, next_rank, mode, this);
 
   return props;
+}
+
+const std::vector<cdef_class::stored_property>&
+cdef_class::cdef_class_rep::get_stored_properties () const
+{
+  if (! m_stored_properties_valid)
+    {
+      m_stored_properties.clear ();
+
+      for (const auto& [key, prop] : get_property_map (member_mode::all))
+        {
+          // The key qualifies private superclass properties by class name.
+          // initialize_object creates no slot for a Dependent or Abstract
+          // property.  A Constant property has a slot, but its value belongs
+          // to the class rather than to the instance.
+          if (! prop.get ("Dependent").bool_value ()
+              && ! prop.get ("Abstract").bool_value ()
+              && ! prop.get ("Constant").bool_value ())
+            {
+              octave_value get_method = prop.get ("GetMethod");
+
+              if (get_method.is_function () || get_method.is_function_handle ())
+                m_stored_properties.emplace_back (prop);
+              else
+                m_stored_properties.emplace_back (key.second);
+            }
+        }
+
+      m_stored_properties_valid = true;
+    }
+
+  return m_stored_properties;
 }
 
 void

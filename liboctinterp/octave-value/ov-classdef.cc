@@ -33,6 +33,7 @@
 #include <limits>
 #include <map>
 #include <ranges>
+#include <variant>
 #include <vector>
 
 #include "boolNDArray.h"
@@ -61,6 +62,7 @@
 #include "pr-output.h"
 #include "pt-eval.h"
 #include "pt-misc.h"
+#include "unwind-prot.h"
 
 std::vector<std::tuple<octave_map, uint32_t, bool>>
 octave_classdef::saveobj (std::vector<bool>& is_new)
@@ -1317,6 +1319,220 @@ octave_classdef::xnumel (const octave_value_list& idx)
   return retval;
 }
 
+bool
+octave_classdef::maybe_dispatch_isequal (const octave_value_list& args,
+                                         bool nan_equal, bool& handled) const
+{
+  handled = false;
+
+  octave::cdef_class cls = m_object.get_class ();
+
+  if (in_class_method (cls) || called_from_builtin ())
+    return false;
+
+  std::string method_name = nan_equal ? "isequaln" : "isequal";
+  octave::cdef_method meth = cls.find_method (method_name);
+
+  if (! meth.ok ())
+    return false;
+
+  // For numeric and logical arguments the implicit enumeration method
+  // would convert the members to values and call isequal or isequaln
+  // again.  Let octave_value compare those values at the current depth.
+  // Keep the method for comparisons by name and for user overloads.
+  if (! cls.builtin_base ().empty ()
+      && meth.get_function ().is_builtin_function ())
+    {
+      auto indices = std::views::iota (octave_idx_type (0), args.length ());
+      auto by_value = [&args] (octave_idx_type k)
+        { return args(k).isnumeric () || args(k).islogical (); };
+
+      if (std::ranges::all_of (indices, by_value))
+        return false;
+    }
+
+  handled = true;
+
+  octave_value_list retlist
+    = meth.execute (args, 1, true, method_name);
+  if (retlist.empty ())
+    error ("@%s/%s: invalid return value", class_name ().c_str (),
+           method_name.c_str ());
+
+  return retlist(0).is_true ();
+}
+
+// Read a stored property without checking its access restrictions.
+// Propagate getter errors, including errors from the recursion limit.
+
+static octave_value
+property_value (const octave::cdef_class::stored_property& prop,
+                const octave::cdef_object& obj)
+{
+  if (const auto *name = std::get_if<std::string> (&prop))
+    return obj.get (*name);
+
+  const auto& getter = std::get<octave::cdef_property> (prop);
+  octave_value retval = getter.get_value (obj, false);
+
+  if (retval.is_undefined ())
+    error ("get method of property '%s' of class '%s' returned no value",
+           getter.get_name ().c_str (), obj.class_name ().c_str ());
+
+  return retval;
+}
+
+bool
+octave_classdef::isequal (const octave_value_list& others, bool nan_equal,
+                          int max_recursion_depth) const
+{
+  octave::cdef_class cls = m_object.get_class ();
+
+  if (! cls.ok ())
+    return false;
+
+  octave_idx_type n_others = others.length ();
+
+  // A scalar object and a one-element object array can have the same
+  // dimensions but different internal representations.  Normalize every
+  // operand to an array of scalar objects so the comparison below handles
+  // both forms and can recognize references to the same handle object.
+  auto object_elements = [] (const octave::cdef_object& obj)
+    {
+      return obj.is_array ()
+             ? obj.array_value ()
+             : Array<octave::cdef_object> (dim_vector (1, 1), obj);
+    };
+
+  std::vector<Array<octave::cdef_object>> other_elements;
+  other_elements.reserve (n_others);
+
+  for (octave_idx_type k = 0; k < n_others; k++)
+    {
+      if (! others(k).is_classdef_object ())
+        return false;
+
+      octave::cdef_object other_object
+        = others(k).classdef_object_value ()->get_object ();
+      octave::cdef_class other_cls = other_object.get_class ();
+
+      if (! other_cls.ok () || cls != other_cls
+          || m_object.dims () != other_object.dims ())
+        return false;
+
+      other_elements.push_back (object_elements (other_object));
+    }
+
+  const Array<octave::cdef_object> elements = object_elements (m_object);
+
+  // Compare the stored instance properties, by the value that the get method
+  // of a property returns if it has one, as Matlab does.  Skip Dependent,
+  // Abstract, and Constant properties.  Nested comparisons may invoke equality
+  // overloads.  Cache this list so scalar-object comparisons do not repeatedly
+  // walk the class ancestry.
+  // The local cls value holds a counted reference to the class representation,
+  // so re-entrant user code cannot destroy the referenced vector.
+  const std::vector<octave::cdef_class::stored_property>& properties
+    = cls.get_stored_properties ();
+
+  // Reuse one list for the property values of all remaining operands.
+  octave_value_list values (n_others);
+
+  const bool is_enumeration = cls.is_enumeration ();
+
+  for (octave_idx_type i = 0; i < elements.numel (); i++)
+    {
+      const octave::cdef_object& element = elements(i);
+
+      // Read element i from each array through a const reference.  Using
+      // the writable Array index operator would copy shared array storage.
+      const auto peers = std::views::transform
+        (other_elements, [i] (const auto& array) -> const auto&
+         { return array(i); });
+
+      auto same_object = [&element] (const auto& other)
+        { return element.is (other); };
+
+      // Each class, property, method, and package has a single metaclass
+      // object, and these objects refer to each other.  Compare them by
+      // identity instead of by their properties.
+      if (element.is_meta_object ())
+        {
+          if (! std::ranges::all_of (peers, same_object))
+            return false;
+
+          continue;
+        }
+
+      // A member of an enumeration class is identified by its name, not by
+      // its properties, because two members can hold equal property values.
+      if (is_enumeration)
+        {
+          const std::string name = element.enum_member_name ();
+
+          for (const auto& other : peers)
+            if (other.enum_member_name () != name)
+              return false;
+
+          // An object has no member name until its constructor returns.
+          // Compare the properties of such objects instead.
+          if (! name.empty ())
+            continue;
+        }
+
+      // Skip property comparisons only when every corresponding element
+      // refers to the same handle.  Otherwise, nested equality overloads
+      // must receive every property value in the original operand order,
+      // including values from repeated handles.
+      // A cycle closes when the same ordered tuple of handles is already
+      // being compared by the same function.  Keep only active comparisons
+      // so that returning or throwing never leaves a cached result behind.
+      struct handle_comparison
+      {
+        const octave::cdef_object& first;
+        decltype (peers) rest;
+        bool nan_equal;
+        const handle_comparison *previous;
+
+        bool in_progress () const
+        {
+          for (auto p = previous; p; p = p->previous)
+            if (nan_equal == p->nan_equal && first.is (p->first)
+                && std::ranges::equal (rest, p->rest, &octave::cdef_object::is))
+              return true;
+
+          return false;
+        }
+      };
+
+      static thread_local const handle_comparison *active = nullptr;
+      const handle_comparison current {element, peers, nan_equal, active};
+      octave::unwind_protect_var restore_active (active);
+      if (element.is_handle_object ())
+        {
+          if (std::ranges::all_of (peers, same_object)
+              || current.in_progress ())
+            continue;
+
+          active = &current;
+        }
+
+      for (const auto& prop : properties)
+        {
+          octave_value value = property_value (prop, element);
+          octave_idx_type k = 0;
+
+          for (const auto& other : peers)
+            values(k++) = property_value (prop, other);
+
+          if (! value.isequal (values, nan_equal, max_recursion_depth))
+            return false;
+        }
+    }
+
+  return true;
+}
+
 octave_value
 octave_classdef::reshape (const dim_vector& new_dims) const
 {
@@ -2315,16 +2531,6 @@ Undocumented internal function.
   std::string cname = args(0).xstring_value ("PKG_NAME must be a string");
 
   return to_ov (lookup_package (cname));
-}
-
-DEFUN (__same_handle__, args, ,
-       doc: /* -*- texinfo -*-
-@deftypefn {} {@var{tf} =} __same_handle__ (@var{h1}, @var{h2})
-Undocumented internal function.
-@end deftypefn */)
-{
-  // Call the eq of handle directly, bypassing any eq method of the class.
-  return cdef_manager::handle_eq (args, 1);
 }
 
 DEFUN (metaclass, args, ,

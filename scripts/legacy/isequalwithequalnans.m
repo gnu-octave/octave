@@ -35,6 +35,10 @@
 
 function tf = isequalwithequalnans (varargin)
 
+  if (nargin < 2)
+    print_usage ();
+  endif
+
   persistent warned = false;
   if (! warned)
     warned = true;
@@ -45,3 +49,29 @@ function tf = isequalwithequalnans (varargin)
   tf = isequaln (varargin{:});
 
 endfunction
+
+
+%!test
+%! clear isequalwithequalnans;
+%! warning ("on", "Octave:legacy-function", "local");
+%! warning ("off", "Octave:language-extension", "local");
+%! lastwarn ("");
+%! tf1 = isequalwithequalnans (NaN, NaN);
+%! [msg1, id1] = lastwarn ();
+%! lastwarn ("");
+%! tf2 = isequalwithequalnans ({NaN}, {NaN});
+%! [msg2, id2] = lastwarn ();
+%! clear isequalwithequalnans;
+%! lastwarn ("");
+%! tf3 = isequalwithequalnans (NaN, NaN);
+%! [msg3, id3] = lastwarn ();
+%! expected = "isequalwithequalnans is obsolete; please use isequaln instead";
+%! if (! tf1 || ! tf2 || ! tf3
+%!     || ! strcmp (msg1, expected) || ! strcmp (id1, "Octave:legacy-function")
+%!     || ! isempty (msg2) || ! isempty (id2)
+%!     || ! strcmp (msg3, expected) || ! strcmp (id3, "Octave:legacy-function"))
+%!   error ("isequalwithequalnans warning state test failed");
+%! endif
+
+%!error <Invalid call to isequalwithequalnans> isequalwithequalnans ()
+%!error <Invalid call to isequalwithequalnans> isequalwithequalnans (1)

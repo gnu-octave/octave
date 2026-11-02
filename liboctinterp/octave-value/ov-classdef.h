@@ -85,6 +85,23 @@ public:
 
   bool is_classdef_object () const { return true; }
 
+  //! Compare classdef objects by the values of their stored properties.
+  //!
+  //! Objects of the same class and dimensions are compared through their stored
+  //! instance properties, or the values that the get methods of the properties
+  //! return; Dependent, Abstract, and Constant properties are excluded.
+  //! Corresponding property values of all operands are compared together.
+  //! Property comparisons are skipped when all corresponding elements refer to
+  //! the same handle object.  Otherwise, repeated handles retain their
+  //! positions in the argument list passed to nested overloads.
+  //! Metaclass objects are compared by identity.  Enumeration members are
+  //! compared by name here.  octave_value::isequal handles classes derived
+  //! from built-in types before dispatching to the first operand.
+
+  OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
+
   OCTINTERP_API void print (std::ostream& os, bool pr_as_read_syntax = false);
 
   OCTINTERP_API void
@@ -348,6 +365,11 @@ public:
   saveobj (std::vector<bool>& is_new);
 
 private:
+  //! Dispatch a classdef @c isequal or @c isequaln method if one exists.
+
+  OCTINTERP_API bool
+  maybe_dispatch_isequal (const octave_value_list& args, bool nan_equal,
+                          bool& handled) const;
 
   octave::cdef_object m_object;
 

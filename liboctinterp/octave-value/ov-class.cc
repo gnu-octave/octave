@@ -276,6 +276,58 @@ octave_class::break_closure_cycles (const std::shared_ptr<octave::stack_frame>& 
     }
 }
 
+bool
+octave_class::maybe_dispatch_isequal (const octave_value_list& args,
+                                      bool nan_equal, bool& handled) const
+{
+  handled = false;
+
+  octave_class *self = const_cast<octave_class *> (this);
+
+  if (self->in_class_method () || called_from_builtin ())
+    return false;
+
+  octave::interpreter& interp = octave::__get_interpreter__ ();
+  octave::symbol_table& symtab = interp.get_symbol_table ();
+  std::string method_name = nan_equal ? "isequaln" : "isequal";
+  octave_value meth = symtab.find_method (method_name, class_name ());
+
+  if (! meth.is_defined ())
+    return false;
+
+  handled = true;
+
+  octave_value_list retlist
+    = interp.feval (meth.function_value (), args, 1);
+  if (retlist.empty ())
+    error ("@%s/%s: invalid return value", class_name ().c_str (),
+           method_name.c_str ());
+
+  return retlist(0).is_true ();
+}
+
+bool
+octave_class::isequal (const octave_value_list& others, bool nan_equal,
+                       int max_recursion_depth) const
+{
+  octave_idx_type n_others = others.length ();
+  octave_value_list other_maps (n_others);
+
+  for (octave_idx_type k = 0; k < n_others; k++)
+    {
+      if (! others(k).isobject () || class_name () != others(k).class_name ())
+        return false;
+
+      other_maps(k) = others(k).map_value ();
+    }
+
+  // The structure map represents the object at the current depth.
+  // Only comparisons of its fields consume another level.
+  octave_value self_map (m_map);
+  return self_map.get_rep ().isequal (other_maps, nan_equal,
+                                      max_recursion_depth);
+}
+
 Cell
 octave_class::dotref (const octave_value_list& idx)
 {

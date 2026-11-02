@@ -30,6 +30,8 @@
 
 #include <cstdlib>
 
+#include <complex>
+#include <concepts>
 #include <iosfwd>
 #include <string>
 
@@ -40,6 +42,47 @@
 
 #include "ov-base.h"
 #include "ov-typeinfo.h"
+#include "ovl.h"
+
+OCTAVE_BEGIN_NAMESPACE(octave)
+OCTAVE_BEGIN_NAMESPACE(detail)
+
+//! Compare scalar values with optional equal-NaN semantics.
+//!
+//! @param a The first scalar.
+//! @param b The second scalar.
+//! @param nan_equal Whether corresponding NaN values compare equal.
+//! @return True if the scalar values are equal.
+
+template <typename T>
+inline bool
+ov_isequal_scalar_value (const T& a, const T& b, bool nan_equal)
+{
+  if constexpr (std::floating_point<T>)
+    {
+      if (nan_equal)
+        return (a == b) || (! (a == a) && ! (b == b));
+    }
+
+  return a == b;
+}
+
+//! Compare complex scalar values with optional equal-NaN semantics.
+//!
+//! The real and imaginary parts are compared separately, as in Matlab, so
+//! that a NaN in one part does not hide a difference in the other.
+
+template <typename T>
+inline bool
+ov_isequal_scalar_value (const std::complex<T>& a, const std::complex<T>& b,
+                         bool nan_equal)
+{
+  return (ov_isequal_scalar_value (a.real (), b.real (), nan_equal)
+          && ov_isequal_scalar_value (a.imag (), b.imag (), nan_equal));
+}
+
+OCTAVE_END_NAMESPACE(detail)
+OCTAVE_END_NAMESPACE(octave)
 
 // Real scalar values.
 
@@ -112,6 +155,42 @@ public:
   OCTINTERP_API octave_value diag (octave_idx_type k = 0) const;
 
   OCTINTERP_API octave_value diag (octave_idx_type m, octave_idx_type n) const;
+
+  // Scalars do not contain nested values, so compare this scalar with each
+  // other operand separately.
+  OCTINTERP_OVERRIDABLE_FUNC_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const
+  {
+    for (octave_idx_type i = 0; i < others.length (); i++)
+      if (! isequal_pair (others(i), nan_equal, max_recursion_depth))
+        return false;
+
+    return true;
+  }
+
+private:
+
+  // Compare scalars with the same template type directly.  Use the generic
+  // equality operators for mixed types.
+  bool
+  isequal_pair (const octave_value& other, bool nan_equal,
+                int max_recursion_depth) const
+  {
+    const octave_base_scalar<ST> *other_scalar
+      = dynamic_cast<const octave_base_scalar<ST> *> (&other.get_rep ());
+
+    // Magic integer literals share this template base with int64 or uint64
+    // scalars but have class double and require generic numeric conversion.
+    if (other_scalar && ! is_magic_int () && ! other.is_magic_int ())
+      return octave::detail::ov_isequal_scalar_value (scalar,
+                                                      other_scalar->scalar,
+                                                      nan_equal);
+
+    return generic_isequal (other, nan_equal, max_recursion_depth);
+  }
+
+public:
 
   OCTINTERP_OVERRIDABLE_FUNC_API octave_value
   sort (octave_idx_type, sortmode) const

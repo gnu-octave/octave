@@ -28,10 +28,17 @@
 
 #include "octave-config.h"
 
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 
+#include <algorithm>
+#include <bit>
+#include <complex>
+#include <concepts>
 #include <iosfwd>
 #include <string>
+#include <type_traits>
 
 #include "mx-base.h"
 #include "str-vec.h"
@@ -41,6 +48,162 @@
 #include "ovl.h"
 #include "ov-base.h"
 #include "ov-typeinfo.h"
+
+OCTAVE_BEGIN_NAMESPACE(octave)
+OCTAVE_BEGIN_NAMESPACE(detail)
+
+// Element-wise array equality.  NaN handling is only emitted for
+// floating-point element types.  Complex arrays are compared as arrays of
+// their real and imaginary parts.
+
+template <typename T>
+inline constexpr bool OV_ISEQUAL_CAN_MEMCMP_V
+  = (std::is_trivially_copyable_v<T>
+     && std::has_unique_object_representations_v<T>
+     && ! std::floating_point<T>);
+
+template <typename T>
+inline std::size_t
+ov_isequal_byte_count (std::size_t n)
+{
+  return n * sizeof (T);
+}
+
+template <std::floating_point T> struct ov_isequal_float_bits;
+
+// IEEE-754 NaN encoding:
+//   exponent field is all 1 bits, and
+//   significand/fraction field is nonzero.
+//
+// The sign bit is intentionally ignored.  These masks let the NaN scanner
+// classify float/double values with integer operations after std::bit_cast,
+// avoiding floating-point comparisons in this hot path.
+template <>
+struct ov_isequal_float_bits<float>
+{
+  using uint_type = std::uint32_t;
+
+  // binary32 layout: 1 sign bit, 8 exponent bits, 23 significand bits.
+  // 0x7f800000 selects the exponent bits; 0x007fffff selects the
+  // significand bits.
+  static constexpr uint_type EXPONENT_MASK = 0x7f800000U;
+  static constexpr uint_type SIGNIFICAND_MASK = 0x007fffffU;
+};
+
+template <>
+struct ov_isequal_float_bits<double>
+{
+  using uint_type = std::uint64_t;
+
+  // binary64 layout: 1 sign bit, 11 exponent bits, 52 significand bits.
+  // 0x7ff0000000000000 selects the exponent bits; 0x000fffffffffffff
+  // selects the significand bits.
+  static constexpr uint_type EXPONENT_MASK = 0x7ff0000000000000ULL;
+  static constexpr uint_type SIGNIFICAND_MASK = 0x000fffffffffffffULL;
+};
+
+template <std::floating_point T>
+inline bool
+ov_isequal_is_nan (T x)
+{
+  using traits = ov_isequal_float_bits<T>;
+  using uint_type = typename traits::uint_type;
+
+  // std::bit_cast is C++20's alias-safe way to inspect the raw IEEE-754
+  // representation without changing the floating-point value.
+  uint_type bits = std::bit_cast<uint_type> (x);
+  return ((bits & traits::EXPONENT_MASK) == traits::EXPONENT_MASK
+          && (bits & traits::SIGNIFICAND_MASK) != 0);
+}
+
+//! Test whether a contiguous array contains a NaN value.
+//!
+//! @param p Pointer to the first element.
+//! @param n Number of elements.
+//! @return True if at least one element is NaN.
+
+template <std::floating_point T>
+inline bool
+ov_isequal_array_has_nan (const T *p, std::size_t n)
+{
+  for (std::size_t i = 0; i < n; i++)
+    if (ov_isequal_is_nan (p[i])) [[unlikely]]
+      return true;
+
+  return false;
+}
+
+//! Compare two contiguous arrays with optional equal-NaN semantics.
+//!
+//! The implementation selects pointer identity, byte comparison, or an
+//! element loop according to the element type and requested NaN semantics.
+//!
+//! @param p1 Pointer to the first array.
+//! @param p2 Pointer to the second array.
+//! @param n Number of elements in each array.
+//! @param nan_equal Whether corresponding NaN values compare equal.
+//! @return True if the arrays are equal.
+
+template <typename T>
+inline bool
+ov_isequal_array (const T *p1, const T *p2, std::size_t n, bool nan_equal)
+{
+  if constexpr (std::floating_point<T>)
+    {
+      // Shared storage implies equality for isequaln.  For isequal, also
+      // check that the shared array contains no NaNs.
+      if (p1 == p2)
+        return nan_equal || ! ov_isequal_array_has_nan (p1, n);
+
+      if (nan_equal)
+        {
+          if (std::memcmp (p1, p2, ov_isequal_byte_count<T> (n)) == 0)
+            return true;
+
+          // Accept positions where both values are NaN.
+          auto eq_or_both_nan = [] (const T& a, const T& b)
+            {
+              return (a == b) || (ov_isequal_is_nan (a)
+                                  && ov_isequal_is_nan (b));
+            };
+          return std::equal (p1, p1 + n, p2, eq_or_both_nan);
+        }
+    }
+  else if (p1 == p2)
+    return true;
+
+  if constexpr (OV_ISEQUAL_CAN_MEMCMP_V<T>)
+    return std::memcmp (p1, p2, ov_isequal_byte_count<T> (n)) == 0;
+
+  // Ordinary element-wise equality stops at the first mismatch, including
+  // NaNs when nan_equal is false.
+  for (std::size_t i = 0; i < n; i++)
+    if (p1[i] != p2[i]) [[unlikely]]
+      return false;
+  return true;
+}
+
+//! Compare two contiguous complex arrays with optional equal-NaN semantics.
+//!
+//! The real and imaginary parts are compared separately, as in Matlab, so
+//! that a NaN in one part does not hide a difference in the other.
+
+template <typename T>
+inline bool
+ov_isequal_array (const std::complex<T> *p1, const std::complex<T> *p2,
+                  std::size_t n, bool nan_equal)
+{
+  // The C++ standard guarantees array-oriented access to std::complex<T>
+  // through T*.  The number of parts may not fit in octave_idx_type, so the
+  // count is a std::size_t.
+  const T *r1 = reinterpret_cast<const T *> (p1);
+  const T *r2 = reinterpret_cast<const T *> (p2);
+
+  return ov_isequal_array (r1, r2, 2 * n, nan_equal);
+}
+
+OCTAVE_END_NAMESPACE(detail)
+OCTAVE_END_NAMESPACE(octave)
 
 // Real matrix values.
 
@@ -138,6 +301,56 @@ public:
   OCTINTERP_OVERRIDABLE_FUNC_API octave_value
   reshape (const dim_vector& new_dims) const
   { return MT (m_matrix.reshape (new_dims)); }
+
+  // Numeric arrays do not contain nested values, so compare this array with
+  // each other operand separately.
+  OCTINTERP_OVERRIDABLE_FUNC_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const
+  {
+    for (octave_idx_type i = 0; i < others.length (); i++)
+      if (! isequal_pair (others(i), nan_equal, max_recursion_depth))
+        return false;
+
+    return true;
+  }
+
+private:
+
+  // Compare arrays with the same matrix template type directly, without
+  // allocating temporary masks.  Use the generic equality operators for
+  // mixed types, such as double and int32.
+  bool
+  isequal_pair (const octave_value& other, bool nan_equal,
+                int max_recursion_depth) const
+  {
+    if (m_matrix.dims () != other.dims ())
+      return false;
+
+    // Do not instantiate the element loop for octave_value: its operator!=
+    // does not return bool.  octave_cell supplies a recursive implementation.
+    using element_type = typename MT::element_type;
+
+    if constexpr (! std::is_same_v<element_type, octave_value>)
+      {
+        const octave_base_matrix<MT> *other_mat
+          = dynamic_cast<const octave_base_matrix<MT> *> (&other.get_rep ());
+        if (other_mat)
+          {
+            const MT& m2 = other_mat->m_matrix;
+            if (m_matrix.numel () == 0)
+              return true;
+            return octave::detail::ov_isequal_array (m_matrix.data (),
+                                                     m2.data (),
+                                                     m_matrix.numel (),
+                                                     nan_equal);
+          }
+      }
+
+    return generic_isequal (other, nan_equal, max_recursion_depth);
+  }
+
+public:
 
   OCTINTERP_OVERRIDABLE_FUNC_API octave_value
   permute (const Array<int>& vec, bool inv = false) const

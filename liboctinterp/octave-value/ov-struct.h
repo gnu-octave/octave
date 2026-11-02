@@ -117,6 +117,10 @@ public:
   octave_value resize (const dim_vector& dv, bool fill = false) const
   { octave_map tmap = m_map; tmap.resize (dv, fill); return tmap; }
 
+  OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
+
   bool is_defined () const { return true; }
 
   bool is_constant () const { return true; }
@@ -242,6 +246,10 @@ public:
 
   octave_value resize (const dim_vector& dv, bool fill = false) const
   { octave_map tmap = m_map; tmap.resize (dv, fill); return tmap; }
+
+  OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
 
   bool is_defined () const { return true; }
 

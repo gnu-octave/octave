@@ -29,6 +29,8 @@
 
 #include <istream>
 #include <ostream>
+#include <utility>
+#include <vector>
 
 #include "Cell.h"
 #include "builtin-defun-decls.h"
@@ -585,6 +587,97 @@ std::size_t
 octave_struct::byte_size () const
 {
   return m_map.byte_size ();
+}
+
+//! Compare a structure map with the structure values in @p others.
+//!
+//! Field order is irrelevant.  Corresponding field values of all operands are
+//! compared together, recursively, with the requested NaN semantics and
+//! recursion budget.
+//!
+//! @param x The structure map of the first operand.
+//! @param others The remaining operands.
+//! @param nan_equal Whether corresponding NaN values compare equal.
+//! @param max_recursion_depth The budget to pass to nested comparisons.
+//! @return True if every operand is a structure equal to @p x.
+
+static bool
+struct_isequal (const octave_map& x, const octave_value_list& others,
+                bool nan_equal, int max_recursion_depth)
+{
+  octave_idx_type n_others = others.length ();
+  std::vector<octave_map> other_maps;
+  other_maps.reserve (n_others);
+
+  for (octave_idx_type k = 0; k < n_others; k++)
+    {
+      if (! others(k).isstruct ())
+        return false;
+
+      other_maps.push_back (others(k).map_value ());
+
+      if (other_maps.back ().dims () != x.dims ())
+        return false;
+    }
+
+  string_vector xkeys = x.fieldnames ();
+  octave_idx_type nfields = xkeys.numel ();
+
+  // Field names must match, regardless of their order.
+  string_vector sx = xkeys;
+  sx.sort ();
+
+  for (const octave_map& y : other_maps)
+    {
+      string_vector sy = y.fieldnames ();
+
+      if (sy.numel () != nfields)
+        return false;
+
+      sy.sort ();
+      for (octave_idx_type i = 0; i < nfields; i++)
+        if (sx(i) != sy(i))
+          return false;
+    }
+
+  // Each field is stored as a cell array with one value per structure
+  // element.  Compare corresponding values of all operands together, reusing
+  // one list for the values of the other operands.
+  std::vector<Cell> other_contents (n_others);
+  octave_value_list values (n_others);
+
+  for (octave_idx_type fi = 0; fi < nfields; fi++)
+    {
+      // Read through const references so shared cells are not copied.
+      const Cell xc = x.contents (xkeys(fi));
+      octave_idx_type n = xc.numel ();
+
+      for (octave_idx_type k = 0; k < n_others; k++)
+        {
+          other_contents[k] = other_maps[k].contents (xkeys(fi));
+
+          if (other_contents[k].numel () != n)
+            return false;
+        }
+
+      for (octave_idx_type i = 0; i < n; i++)
+        {
+          for (octave_idx_type k = 0; k < n_others; k++)
+            values(k) = std::as_const (other_contents[k])(i);
+
+          if (! xc(i).isequal (values, nan_equal, max_recursion_depth))
+            return false;
+        }
+    }
+
+  return true;
+}
+
+bool
+octave_struct::isequal (const octave_value_list& others, bool nan_equal,
+                        int max_recursion_depth) const
+{
+  return struct_isequal (m_map, others, nan_equal, max_recursion_depth);
 }
 
 void
@@ -1302,6 +1395,14 @@ octave_scalar_struct::do_index_op (const octave_value_list& idx, bool resize_ok)
 {
   // octave_map handles indexing itself.
   return octave_map (m_map).index (idx, resize_ok);
+}
+
+bool
+octave_scalar_struct::isequal (const octave_value_list& others,
+                               bool nan_equal, int max_recursion_depth) const
+{
+  return struct_isequal (octave_map (m_map), others, nan_equal,
+                         max_recursion_depth);
 }
 
 std::size_t

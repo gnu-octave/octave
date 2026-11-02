@@ -36,8 +36,6 @@ FCN_FILE_DIRS += \
   %reldir%/interp3.m \
   %reldir%/interpft.m \
   %reldir%/interpn.m \
-  %reldir%/isequal.m \
-  %reldir%/isequaln.m \
   %reldir%/issortedrows.m \
   %reldir%/isuniform.m \
   %reldir%/logspace.m \
@@ -72,7 +70,6 @@ FCN_FILE_DIRS += \
   %reldir%/xor.m
 
 %canon_reldir%_PRIVATE_FCN_FILES = \
-  %reldir%/private/__isequal_handles__.m \
   %reldir%/private/__sortrows_args__.m \
   %reldir%/private/__splinen__.m
 

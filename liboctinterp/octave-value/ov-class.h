@@ -162,6 +162,12 @@ public:
     return octave_value (new octave_class (retval));
   }
 
+  //! Compare old-style objects by their stored structure maps.
+
+  OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
+
   bool is_defined () const { return true; }
 
   bool isstruct () const { return false; }
@@ -238,6 +244,13 @@ private:
   std::list<std::string> m_parent_list;
 
   OCTINTERP_API bool in_class_method ();
+
+  //! Dispatch an old-style @c isequal or @c isequaln method if one exists.
+
+  OCTINTERP_API bool
+  maybe_dispatch_isequal (const octave_value_list& args, bool nan_equal,
+                          bool& handled) const;
+
   OCTINTERP_API std::string get_current_method_class ();
 
   OCTINTERP_API octave_value

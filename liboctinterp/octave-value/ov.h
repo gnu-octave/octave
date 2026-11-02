@@ -578,6 +578,53 @@ public:
   octave_value resize (const dim_vector& dv, bool fill = false) const
   { return m_rep->resize (dv, fill);}
 
+  //! Compare this value with @p other using the default recursion budget.
+  //!
+  //! The budget is the default value of @c max_stack_depth; the evaluator's
+  //! current setting is not consulted.  Use the overload with an explicit
+  //! budget to honor a configured limit.  Comparisons that need operator
+  //! dispatch, such as mixed-type or sparse comparisons, and calls to
+  //! overloaded object methods still require a live interpreter.
+  //!
+  //! @param other The value to compare.
+  //! @param nan_equal Whether corresponding NaN values compare equal.
+  //! @return True if the values are equal.
+
+  bool isequal (const octave_value& other, bool nan_equal = false) const;
+
+  //! Compare this value with @p other using an explicit recursion budget.
+  //!
+  //! This is equivalent to the list overload with a single other value.
+  //!
+  //! @param other The value to compare.
+  //! @param nan_equal Whether corresponding NaN values compare equal.
+  //! @param max_recursion_depth The limit on the number of nested comparisons.
+  //! @return True if the values are equal.
+
+  bool isequal (const octave_value& other, bool nan_equal,
+                int max_recursion_depth) const;
+
+  //! Compare this value with each value in @p others.
+  //!
+  //! This value is the first operand.  If any operand is an object, the
+  //! operand class is selected as for a function call, including class
+  //! precedence, and its overloaded @c isequal or @c isequaln method receives
+  //! every operand in the original order.  Otherwise, containers and objects
+  //! compare corresponding elements or properties of all operands together.
+  //!
+  //! Exceeding @p max_recursion_depth raises the interpreter's
+  //! "max_stack_depth exceeded" error.  All active comparisons count,
+  //! including those that called a getter or overloaded method that
+  //! compares values itself.
+  //!
+  //! @param others The remaining operands.
+  //! @param nan_equal Whether corresponding NaN values compare equal.
+  //! @param max_recursion_depth The limit on the number of nested comparisons.
+  //! @return True if all operands are equal.
+
+  bool isequal (const octave_value_list& others, bool nan_equal,
+                int max_recursion_depth) const;
+
   MatrixType matrix_type () const
   { return m_rep->matrix_type (); }
 

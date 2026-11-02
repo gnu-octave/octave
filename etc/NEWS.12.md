@@ -116,6 +116,13 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * Function `dlmread` has been re-coded for performance and is 3x faster than
   before.
 
+* The functions `isequal` and `isequaln` are now built-in functions
+  (bug #68121).  They are about 10x faster than before for small inputs, and
+  hundreds of times faster for cell arrays and struct arrays with many
+  elements.  `isequaln` no longer expands sparse matrices to full ones, which
+  ran out of memory for large dimensions, and it now accepts Java objects.
+  Comparing an integer array with a sparse matrix is no longer an error.
+
 * `save` cannot save Java objects.  A variable holding a Java object is now
   skipped with a warning, and a Java object held by a struct, cell, or
   `classdef` object is saved as `[]` with a warning, as Matlab does with
@@ -188,6 +195,28 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * Matlab has changed behavior for the function `diff` when the `order` of
   differences exceeds the number of elements for the working dimension.
   Octave now follows the new behavior which is to return an empty matrix.
+
+* The functions `isequal` and `isequaln` now compare `single` values with
+  `double` values exactly.  Previously, the `double` values were first
+  rounded to single, so that `isequal (single (0.1), 0.1)` was true; it is now
+  false (bug #69177, bug #69178).  The operator `==` still rounds.
+
+* The function `isequaln` now compares the real and imaginary parts of complex
+  values separately, as in Matlab.  Previously, all complex values with a NaN
+  in either part were equal to each other, so that
+  `isequaln (complex (NaN, 1), complex (1, NaN))` was true; it is now false
+  (bug #68121).
+
+* The functions `isequal` and `isequaln` no longer ignore trailing spaces when
+  they compare cell arrays of strings.  Previously, the strings of each array
+  were padded to the same length, so that
+  `isequal ({"a", "bcd"}, {"a  ", "bcd"})` was true; it is now false
+  (bug #68121).
+
+* The functions `isequal` and `isequaln` no longer compare the `Dependent`
+  properties of `classdef` objects, as in Matlab, nor their `Constant`
+  properties.  The get methods of `Dependent` properties are no longer called
+  (bug #68121).
 
 * Access to the members of `classdef` classes is now enforced as in Matlab.
   The `Access`, `GetAccess`, and `SetAccess` attributes accept `"public"`,
@@ -484,6 +513,10 @@ and `any`.  The `all` and `any` function only work on numeric or logical input.
 They will error if passed any other input.  In previous versions of Octave,
 `all` and `any` returned 0 if the input type was neither numeric nor logical,
 which is not MATLAB compatible.
+
+The built-in functions `isequal` and `isequaln` use two new virtual methods
+of `octave_base_value`.  Rebuild oct-files that define subclasses of
+`octave_base_value` so their virtual tables include these methods.
 
 ### Command-line options removed without the usual deprecation period
 

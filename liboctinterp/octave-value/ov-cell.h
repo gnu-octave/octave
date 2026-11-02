@@ -123,6 +123,10 @@ public:
 
   bool is_defined () const { return true; }
 
+  OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
+
   bool is_constant () const { return true; }
 
   bool iscell () const { return true; }

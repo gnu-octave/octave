@@ -73,6 +73,9 @@ public:
 
   bool isjava () const { return true; }
 
+  bool isequal (const octave_value_list& others, bool nan_equal,
+                int max_recursion_depth) const;
+
   string_vector map_keys () const;
 
   dim_vector dims () const;

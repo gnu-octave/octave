@@ -32,6 +32,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "oct-refcount.h"
@@ -172,6 +173,10 @@ class OCTINTERP_API cdef_class : public cdef_meta_object
 {
 public:
 
+  //! A stored property is read either by its slot name (qualified for
+  //! private superclass slots) or through its defining property's getter.
+  using stored_property = std::variant<std::string, cdef_property>;
+
   enum class member_mode
   {
     //! Only the members literally declared by this class.  For properties, it
@@ -264,6 +269,9 @@ private:
 
     OCTINTERP_API std::map<property_key, cdef_property>
     get_property_map (member_mode mode = member_mode::declared) const;
+
+    OCTINTERP_API const std::vector<stored_property>&
+    get_stored_properties () const;
 
     //! Record the private properties of the superclasses, which an object of
     //! this class keeps under their names qualified by the name of their
@@ -423,6 +431,8 @@ private:
           m_method_map.clear ();
           m_property_map.clear ();
           m_property_rank_map.clear ();
+          m_stored_properties.clear ();
+          m_stored_properties_valid = false;
           m_qualified_names.clear ();
         }
       else
@@ -491,6 +501,13 @@ private:
 
     std::map<std::string, cdef_property> m_property_map;
     std::map<std::string, unsigned int> m_property_rank_map;
+
+    // The non-Dependent, non-Abstract, non-Constant properties, including
+    // inherited properties, that represent stored instance state.  The const
+    // accessor get_stored_properties fills this cache lazily.
+
+    mutable std::vector<stored_property> m_stored_properties;
+    mutable bool m_stored_properties_valid = false;
 
     // The private properties of the superclasses, which an object of this
     // class keeps under qualified names such as "Base.p": the names of their
@@ -657,6 +674,20 @@ public:
   get_property_map (member_mode mode = member_mode::declared) const
   {
     return get_rep ()->get_property_map (mode);
+  }
+
+  //! Return the cached list of stored instance properties.
+  //!
+  //! The list contains inherited and locally defined instance properties,
+  //! but excludes Dependent, Abstract, and Constant properties.  It is built
+  //! lazily because most callers do not need to enumerate this property set.
+  //!
+  //! @return A reference that remains valid for the lifetime of this class
+  //!         representation or until another property is installed.
+
+  const std::vector<stored_property>& get_stored_properties () const
+  {
+    return get_rep ()->get_stored_properties ();
   }
 
   bool has_qualified_name (const std::string& nm) const

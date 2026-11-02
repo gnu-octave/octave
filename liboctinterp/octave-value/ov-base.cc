@@ -34,6 +34,7 @@
 #include "lo-ieee.h"
 #include "mappers.h"
 
+#include "builtin-defun-decls.h"
 #include "data.h"
 #include "defun.h"
 #include "errwarn.h"
@@ -402,6 +403,175 @@ octave_value
 octave_base_value::resize (const dim_vector&, bool) const
 {
   err_wrong_type_arg ("octave_base_value::resize ()", type_name ());
+}
+
+bool
+octave_base_value::isequal (const octave_value_list& others, bool nan_equal,
+                            int max_recursion_depth) const
+{
+  for (octave_idx_type i = 0; i < others.length (); i++)
+    if (! generic_isequal (others(i), nan_equal, max_recursion_depth))
+      return false;
+
+  return true;
+}
+
+bool
+octave_base_value::generic_isequal (const octave_value& other,
+                                    bool nan_equal,
+                                    int max_recursion_depth) const
+{
+  // Create a counted reference to *this and use the existing equality
+  // operators.  This fallback handles mixed numeric types, sparse matrices,
+  // ranges, diagonal matrices, and function handles.
+
+  octave_value self (const_cast<octave_base_value *> (this), true);
+
+  if (self.dims () != other.dims ())
+    return false;
+
+  // Mixed types that op_eq cannot handle (numeric vs cell/struct/etc.) must
+  // compare unequal rather than letting binary_op throw.  Mirror the class
+  // check applied by the isequal built-in function to its top-level arguments.
+  bool numeric_pair = (self.isreal () || self.iscomplex ())
+                      && (other.isreal () || other.iscomplex ());
+  if (! numeric_pair && self.class_name () != other.class_name ())
+    return false;
+
+  if (self.isempty ())
+    return true;
+
+  // For isequaln, compare the real and imaginary parts of complex operands
+  // separately, as in Matlab, so that a NaN in one part does not hide a
+  // difference in the other.  Use two statements, so that the real parts are
+  // freed before the imaginary parts are extracted.  Taking the parts does
+  // not consume a level of container recursion.
+  auto equal_parts = [&self, &other, nan_equal, max_recursion_depth] ()
+    {
+      if (! self.real ().get_rep ().isequal (ovl (other.real ()), nan_equal,
+                                             max_recursion_depth))
+        return false;
+
+      return self.imag ().get_rep ().isequal (ovl (other.imag ()), nan_equal,
+                                              max_recursion_depth);
+    };
+
+  // Sparse fast path: op_eq densifies the logical result (zero==zero is
+  // true everywhere), so compare via op_ne and check nnz of the result.
+  // For isequaln, find corresponding NaNs with op_ne as well.  When both
+  // operands are sparse, these masks remain sparse even if the values differ.
+  if (self.issparse () || other.issparse ())
+    {
+      // Sparse comparison operators do not support single or integer
+      // operands.  Compare nonzero positions and then the stored values,
+      // preserving integer precision and avoiding full sparse expansion.
+      bool compare_stored = (self.is_single_type () || other.is_single_type ()
+                             || self.isinteger () || other.isinteger ());
+
+      // The NaN masks below do not tell which part of a complex value is NaN.
+      if (! compare_stored && nan_equal
+          && (self.iscomplex () || other.iscomplex ()))
+        {
+          if (octave::binary_op (octave_value::op_ne, self, other).nnz () == 0)
+            return true;
+
+          return equal_parts ();
+        }
+
+      if (compare_stored)
+        {
+          octave_value_list lhs = octave::Ffind (ovl (self), 3);
+          octave_value_list rhs = octave::Ffind (ovl (other), 3);
+
+          if (lhs(0).numel () != rhs(0).numel ())
+            return false;
+
+          dim_vector dv (lhs(0).numel (), 1);
+          for (int i = 0; i < 3; i++)
+            {
+              octave_value x = lhs(i).reshape (dv);
+              octave_value y = rhs(i).reshape (dv);
+              // These numeric vectors add no container nesting.
+              if (! x.get_rep ().isequal (ovl (y), nan_equal,
+                                          max_recursion_depth))
+                return false;
+            }
+          return true;
+        }
+
+      octave_value diff
+        = octave::binary_op (octave_value::op_ne, self, other);
+      if (diff.nnz () == 0)
+        return true;
+      if (! nan_equal)
+        return false;
+
+      if (! self.isfloat () || ! other.isfloat ())
+        return false;
+
+      // x != x is true exactly at stored NaN values and remains sparse.
+      // Every paired-NaN location is necessarily in diff, so equality of
+      // the nonzero counts means that NaNs explain every difference.
+      octave_value self_nan
+        = octave::binary_op (octave_value::op_ne, self, self);
+      octave_value other_nan
+        = octave::binary_op (octave_value::op_ne, other, other);
+      octave_value both_nan
+        = octave::binary_op (octave_value::op_el_and, self_nan, other_nan);
+
+      return diff.nnz () == both_nan.nnz ();
+    }
+
+  // Mixed single/double operator == rounds the double to single precision.
+  // For isequal and isequaln, widen the single exactly instead.  Do this
+  // after sparse extraction so only stored values need to be converted.
+  // Changing precision does not consume a level of container recursion.
+  if (self.is_single_type () && other.is_double_type ())
+    return self.as_double ().get_rep ().isequal (ovl (other), nan_equal,
+                                                 max_recursion_depth);
+
+  if (self.is_double_type () && other.is_single_type ())
+    return isequal (ovl (other.as_double ()), nan_equal, max_recursion_depth);
+
+  octave_value mask = octave::binary_op (octave_value::op_eq, self, other);
+
+  octave_value flat = mask.reshape (dim_vector (mask.numel (), 1));
+  if (flat.all ().is_true ())
+    return true;
+
+  if (! nan_equal)
+    return false;
+
+  // Only floating-point types can hold NaN; skip these checks otherwise.
+  if (! self.isfloat () || ! other.isfloat ())
+    return false;
+
+  if (self.iscomplex () || other.iscomplex ())
+    return equal_parts ();
+
+  // !(x == x) is true exactly where x is NaN.  Accept positions where both
+  // operands are NaN.
+  octave_value self_nan
+    = octave::unary_op (octave_value::op_not,
+                        octave::binary_op (octave_value::op_eq, self, self));
+  octave_value other_nan
+    = octave::unary_op (octave_value::op_not,
+                        octave::binary_op (octave_value::op_eq, other, other));
+  octave_value both_nan
+    = octave::binary_op (octave_value::op_el_and, self_nan, other_nan);
+  octave_value combined
+    = octave::binary_op (octave_value::op_el_or, mask, both_nan);
+
+  return combined.reshape (dim_vector (combined.numel (), 1))
+                 .all ().is_true ();
+}
+
+bool
+octave_base_value::maybe_dispatch_isequal (const octave_value_list&, bool,
+                                           bool& handled) const
+{
+  handled = false;
+  return false;
 }
 
 MatrixType

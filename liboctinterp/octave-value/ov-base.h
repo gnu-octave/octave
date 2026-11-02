@@ -926,6 +926,20 @@ public:
 
 protected:
 
+  //! Compare this value with one other value using the equality operators.
+  //!
+  //! This is the pairwise fallback for types without a specialized
+  //! comparison, and for mixed-type comparisons in types that have one.
+  //!
+  //! @param other The value to compare.
+  //! @param nan_equal Whether corresponding NaN values compare equal.
+  //! @param max_recursion_depth The budget to pass to nested comparisons.
+  //! @return True if the values are equal.
+
+  OCTINTERP_API bool
+  generic_isequal (const octave_value& other, bool nan_equal,
+                   int max_recursion_depth) const;
+
   // This should only be called for derived types.
 
   OCTINTERP_API octave_value
@@ -970,6 +984,48 @@ private:
   static bool s_beginning_of_line;
 
   DECLARE_OV_BASE_TYPEID_FUNCTIONS_AND_DATA
+
+public:
+
+  // The macro above declares virtual type_id, type_name, and class_name
+  // methods and ends with private data.  Append new virtual methods here
+  // to preserve the offsets of all existing octave_base_value methods.
+
+  //! Compare this value representation with each value in @p others.
+  //!
+  //! This value is the first operand.  The result is true if it equals every
+  //! value in @p others.  Container and object types override this hook to
+  //! collect corresponding elements or properties from every operand before
+  //! recursing, so overloaded methods of nested objects receive all
+  //! corresponding values at once.  The default implementation compares the
+  //! operands pairwise with the existing binary equality operators and
+  //! includes a sparse comparison path that does not densify.
+  //!
+  //! @param others The remaining operands.
+  //! @param nan_equal Whether corresponding NaN values compare equal.
+  //! @param max_recursion_depth The budget to pass to nested comparisons.
+  //! @return True if all operands are equal.
+
+  virtual OCTINTERP_API bool
+  isequal (const octave_value_list& others, bool nan_equal,
+           int max_recursion_depth) const;
+
+  //! Dispatch an object equality overload with every operand.
+  //!
+  //! Object representations override this hook so nested comparisons can
+  //! reproduce interpreter method dispatch.  The caller selects the
+  //! representation by class precedence and passes all operands in their
+  //! original order.  The selected method is @c isequaln when @p nan_equal is
+  //! true and @c isequal otherwise.
+  //!
+  //! @param args All operands, in their original order.
+  //! @param nan_equal Whether to dispatch @c isequaln instead of @c isequal.
+  //! @param handled Set true if an overloaded method was called.
+  //! @return The overloaded method result when @p handled is true.
+
+  virtual OCTINTERP_API bool
+  maybe_dispatch_isequal (const octave_value_list& args, bool nan_equal,
+                          bool& handled) const;
 };
 
 class OCTINTERP_TEMPLATE_API octave_base_dld_value : public octave_base_value

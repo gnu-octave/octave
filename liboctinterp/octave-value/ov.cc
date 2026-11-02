@@ -87,15 +87,18 @@
 #include "ov-lazy-idx.h"
 #include "ov-java.h"
 
+#include "cdef-class.h"
 #include "defun.h"
 #include "error.h"
 #include "errwarn.h"
+#include "fcn-info.h"
 #include "interpreter-private.h"
 #include "pager.h"
 #include "parse.h"
 #include "pr-flt-fmt.h"
 #include "pr-output.h"
 #include "symtab.h"
+#include "unwind-prot.h"
 #include "utils.h"
 #include "variables.h"
 
@@ -1652,6 +1655,111 @@ octave_value::length () const
     }
 
   return retval;
+}
+
+// The comparison recursion budget used when the caller does not supply one.
+// It matches the default value of max_stack_depth.
+
+static constexpr int DEFAULT_ISEQUAL_RECURSION_DEPTH = 1024;
+
+bool
+octave_value::isequal (const octave_value& other, bool nan_equal) const
+{
+  // Do not query the evaluator for the recursion budget.  The isequal and
+  // isequaln built-in functions pass the configured max_stack_depth explicitly.
+  return isequal (ovl (other), nan_equal, DEFAULT_ISEQUAL_RECURSION_DEPTH);
+}
+
+bool
+octave_value::isequal (const octave_value& other, bool nan_equal,
+                       int max_recursion_depth) const
+{
+  return isequal (ovl (other), nan_equal, max_recursion_depth);
+}
+
+bool
+octave_value::isequal (const octave_value_list& others, bool nan_equal,
+                       int max_recursion_depth) const
+{
+  // Count the active comparisons, including those outside of a method that a
+  // comparison has called.  If a method that calls isequal started with the
+  // full limit again, then the C++ stack could overflow before either this
+  // limit or that of the interpreter ends an infinite recursion.
+  static thread_local int active_comparisons = 0;
+
+  if (active_comparisons >= max_recursion_depth)
+    error ("max_stack_depth exceeded");
+
+  octave::unwind_protect_var<int> restore_count (active_comparisons,
+                                                 active_comparisons + 1);
+
+  octave_idx_type n_others = others.length ();
+
+  bool has_object = isobject ();
+  for (octave_idx_type k = 0; ! has_object && k < n_others; k++)
+    has_object = others(k).isobject ();
+
+  // Nested comparisons bypass interpreter dispatch.  Select the same class
+  // as a normal function call with all operands, including class
+  // precedence, and pass every operand to its equality overload in the
+  // original order.
+  if (has_object)
+    {
+      octave_value_list args (n_others + 1);
+      args(0) = *this;
+      for (octave_idx_type k = 0; k < n_others; k++)
+        args(k+1) = others(k);
+
+      std::string dispatch_type = octave::get_dispatch_type (args);
+
+      for (octave_idx_type k = 0; k <= n_others; k++)
+        {
+          if (args(k).class_name () != dispatch_type)
+            continue;
+
+          bool handled = false;
+          bool retval = args(k).get_rep ().maybe_dispatch_isequal (args,
+                                                                   nan_equal,
+                                                                   handled);
+          if (handled)
+            return retval;
+
+          break;
+        }
+
+      // When builtin bypasses an enumeration method, compare members of
+      // a class derived from a built-in type by value.  Do this before
+      // selecting the first operand's implementation.  A leading number
+      // would otherwise invoke eq and miss conflicts between later classes.
+      for (octave_idx_type k = 0; k <= n_others; k++)
+        if (args(k).is_classdef_object ()
+            && args(k).builtin_type () != btyp_unknown)
+          {
+            octave::cdef_class cls
+              = args(k).classdef_object_value ()->get_object ().get_class ();
+
+            for (octave_idx_type j = 0; j <= n_others; j++)
+              if (args(j).is_classdef_object ()
+                  && args(j).classdef_object_value ()->get_object ().get_class ()
+                     != cls)
+                return false;
+
+            for (octave_idx_type j = 0; j <= n_others; j++)
+              if (args(j).is_classdef_object ())
+                {
+                  args(j) = args(j).classdef_object_value ()->builtin_value ();
+                  if (args(j).is_undefined ())
+                    error ("the value of an object of the enumeration class '%s' is not set yet",
+                           cls.get_name ().c_str ());
+                }
+
+            // Unwrapping values adds no container nesting.
+            return args(0).get_rep ().isequal (args.slice (1, n_others),
+                                               nan_equal, max_recursion_depth);
+          }
+    }
+
+  return m_rep->isequal (others, nan_equal, max_recursion_depth);
 }
 
 bool

@@ -18,6 +18,8 @@ COREFCN_UTIL_SRC = \
   %reldir%/environment.cc \
   %reldir%/find.cc \
   %reldir%/help.cc \
+  %reldir%/isequal.cc \
+  %reldir%/isequaln.cc \
   %reldir%/jsondecode.cc \
   %reldir%/jsonencode.cc \
   %reldir%/lookup.cc \
@@ -30,6 +32,9 @@ COREFCN_UTIL_SRC = \
   %reldir%/sysdep.cc \
   %reldir%/tril.cc \
   %reldir%/typecast.cc
+
+noinst_HEADERS += \
+  %reldir%/isequal.h
 
 noinst_LTLIBRARIES += %reldir%/libutil.la
 

@@ -34,7 +34,7 @@
 ## object, return a scalar structure with values for all properties of
 ## @var{player}.  The field names of the structure correspond to the property
 ## names.
-## @seealso{@audioplayer/set, @audioplayer/audioplayer}
+## @seealso{@audioplayer/set, audioplayer}
 ## @end deftypefn
 
 function value = get (player, name)
@@ -77,8 +77,13 @@ function value = getproperty (properties, pname)
 
 endfunction
 
+%!shared AUDIO_GOOD
+%! AUDIO_GOOD = false;
+%! if (__have_feature__ ('PORTAUDIO') && audiodevinfo (0) > 0)
+%!   AUDIO_GOOD = true;
+%! endif
 
-%!testif HAVE_PORTAUDIO; audiodevinfo (0) > 0
+%!testif ; AUDIO_GOOD
 %! player = audioplayer ([-1, 1], 44100, 8);
 %! props = get (player);
 %! assert (fieldnames (props), {"BitsPerSample"; "CurrentSample"; "DeviceID";
@@ -92,7 +97,7 @@ endfunction
 %! assert (values, {44100, 8, 2});
 
 ## Test input validation
-%!testif HAVE_PORTAUDIO; audiodevinfo (0) > 0
+%!testif ; AUDIO_GOOD
 %! player = audioplayer ([-1, 1], 44100, 8);
 %! fail ("get (player, 1)", "NAME must be a string");
 %! fail ('get (player, "foobar")', '"foobar" is not a valid property');

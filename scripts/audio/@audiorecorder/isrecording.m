@@ -27,7 +27,7 @@
 ## @deftypefn {} {@var{tf} =} isrecording (@var{recorder})
 ## Return true if the audiorecorder object @var{recorder} is currently
 ## recording audio and false otherwise.
-## @seealso{@audiorecorder/pause, @audiorecorder/audiorecorder}
+## @seealso{@audiorecorder/pause, audiorecorder}
 ## @end deftypefn
 
 function tf = isrecording (recorder)
@@ -37,6 +37,12 @@ function tf = isrecording (recorder)
 endfunction
 
 
-%!testif HAVE_PORTAUDIO; audiodevinfo (1) > 0
+%!shared AUDIO_GOOD
+%! AUDIO_GOOD = false;
+%! if (__have_feature__ ('PORTAUDIO') && audiodevinfo (1) > 0)
+%!   AUDIO_GOOD = true;
+%! endif
+
+%!testif ; AUDIO_GOOD
 %! recorder = audiorecorder (44100, 16, 2);
 %! assert (isrecording (recorder), false);

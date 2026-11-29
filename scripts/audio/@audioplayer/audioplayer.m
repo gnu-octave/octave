@@ -72,7 +72,7 @@
 ## @seealso{@audioplayer/get, @audioplayer/isplaying, @audioplayer/pause,
 ## @audioplayer/play, @audioplayer/playblocking, @audioplayer/resume,
 ## @audioplayer/set, @audioplayer/stop, audiodevinfo,
-## audiorecorder, sound, soundsc, audioread}
+## @audiorecorder/audiorecorder, sound, soundsc}
 ## @end deftypefn
 
 function player = audioplayer (varargin)

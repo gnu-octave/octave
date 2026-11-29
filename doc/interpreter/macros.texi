@@ -95,17 +95,20 @@ See also: \args\.
 @end ifinfo
 @end macro
 
-@c The following macro works around the HTML expansion of @result{} which is
-@c a single glyph (right arrow "&rarr").  All other formats expand to a
-@c sequence that is 2-characters wide.  The resulting one-character difference
-@c throws off alignment of columns in the documentation.  Only for HTML,
-@c expand @xresult to "right arrow" + "SPACE".
+@c The following macro works around the variable expansion of @result{} which
+@c is a single-character glyph in HTML (right arrow "&rarr") and Info/plaintext
+@c (Unicode character U+21D2).  In Tex the output is a sequence that is
+@c 2-characters wide.  The resulting one-character difference throws off
+@c alignment of columns in the documentation.  For Tex output, alias @xresult
+@c to the ordinary @result.  For other formats, expand @xresult to
+@c "right arrow" + "SPACE".
 
-@ifhtml
+@iftex
+@alias xresult=result
+@end iftex
+
+@ifnottex
 @macro xresult
 @result{} 
 @end macro
-@end ifhtml
-@ifnothtml
-@alias xresult=result
-@end ifnothtml
+@end ifnottex

@@ -57,7 +57,7 @@
 ## @audiorecorder/getplayer, @audiorecorder/isrecording,
 ## @audiorecorder/pause, @audiorecorder/play, @audiorecorder/record,
 ## @audiorecorder/recordblocking, @audioplayer/resume, @audiorecorder/set,
-## @audiorecorder/stop, audiodevinfo, audioplayer, record, audiowrite}
+## @audiorecorder/stop, audiodevinfo, @audioplayer/audioplayer, record}
 ## @end deftypefn
 
 function recorder = audiorecorder (varargin)

@@ -32,6 +32,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "oct-refcount.h"
 
@@ -297,6 +298,10 @@ private:
     construct_object (const octave_value_list& args, const int nargout = 1,
                       const bool default_initialize = false);
 
+    OCTINTERP_API octave_value_list
+    make_object (const octave_value_list& args, const int nargout = 1,
+                 const bool default_initialize = false);
+
     OCTINTERP_API cdef_object construct_array_element ();
 
     OCTINTERP_API void initialize_object (cdef_object& obj);
@@ -309,16 +314,73 @@ private:
 
     bool is_handle_class () const { return m_handle_class; }
 
-    octave_idx_type static_count () const { return m_member_count; }
+    void mark_as_enumeration () { m_enumeration = true; }
+
+    bool is_enumeration () const { return m_enumeration; }
+
+    //! Add an enumeration member, with the arguments its constructor is
+    //! called with when the member is first used.
+    void add_enum_member (const std::string& nm, const octave_value_list& args,
+                          bool hidden = false)
+    {
+      m_enum_names.push_back (nm);
+      m_enum_args[nm] = args;
+
+      if (hidden)
+        m_enum_hidden.insert (nm);
+    }
+
+    bool is_hidden_enum_member (const std::string& nm) const
+    {
+      return m_enum_hidden.find (nm) != m_enum_hidden.end ();
+    }
+
+    bool has_enum_member (const std::string& nm) const
+    {
+      return m_enum_args.find (nm) != m_enum_args.end ();
+    }
+
+    //! The names of the enumeration members, in the order of their
+    //! definition.
+    const std::vector<std::string>& enum_member_names () const
+    {
+      return m_enum_names;
+    }
+
+    OCTINTERP_API cdef_object enum_member (const std::string& nm);
+
+    OCTINTERP_API cdef_object create_enum_member (const std::string& nm);
+
+    OCTINTERP_API octave_value enum_member_list () const;
+
+    //! Mark the definition of the enumeration members as under way or
+    //! finished.
+    void set_enum_defining (bool flag) { m_enum_defining = flag; }
+
+    OCTINTERP_API octave_idx_type static_count () const;
 
     void destroy ()
     {
-      if (m_member_count)
+      if (static_count ())
         {
           m_count++;
           cdef_class lock (this);
 
           m_member_count = 0;
+
+          // Release the enumeration members first, while the methods that a
+          // handle member's delete method may need still exist.  They are
+          // moved out of the class first, so that the class no longer counts
+          // them while they are released.
+
+          std::map<std::string, cdef_object> members;
+          members.swap (m_enum_members);
+          members.clear ();
+
+          m_enum_names.clear ();
+          m_enum_args.clear ();
+          m_enum_all_created = false;
+
           m_implicit_ctor = cdef_method ();
           m_method_map.clear ();
           m_property_map.clear ();
@@ -405,6 +467,40 @@ private:
     // TRUE if this class is a built-in meta class.
 
     bool m_meta;
+
+    // TRUE if this class has an enumeration block.
+
+    bool m_enumeration = false;
+
+    // The names of the enumeration members in the order of their definition,
+    // the arguments for their constructor, and the members created so far.
+    // Each member is created when it is first used, and kept.
+
+    std::vector<std::string> m_enum_names;
+
+    std::map<std::string, octave_value_list> m_enum_args;
+
+    std::map<std::string, cdef_object> m_enum_members;
+
+    // The members of an enumeration block with the Hidden attribute, and the
+    // members whose creation is under way, which cannot be used in their own
+    // definition.
+
+    std::set<std::string> m_enum_hidden;
+
+    std::set<std::string> m_enum_in_progress;
+
+    // TRUE once every member exists, and while the members are being
+    // created.  Matlab creates all members when the first one is used.
+
+    bool m_enum_all_created = false;
+
+    bool m_enum_creating_all = false;
+
+    // TRUE while the members of an enumeration class are being defined.  A
+    // member used in the arguments of another member is then created alone.
+
+    bool m_enum_defining = false;
 
     // Utility iterator typedefs.
 
@@ -646,6 +742,47 @@ public:
   bool is_handle_class () const
   {
     return get_rep ()->is_handle_class ();
+  }
+
+  void mark_as_enumeration ()
+  {
+    get_rep ()->mark_as_enumeration ();
+  }
+
+  bool is_enumeration () const
+  {
+    return get_rep ()->is_enumeration ();
+  }
+
+  void add_enum_member (const std::string& nm, const octave_value_list& args,
+                        bool hidden = false)
+  {
+    get_rep ()->add_enum_member (nm, args, hidden);
+  }
+
+  bool is_hidden_enum_member (const std::string& nm) const
+  {
+    return get_rep ()->is_hidden_enum_member (nm);
+  }
+
+  bool has_enum_member (const std::string& nm) const
+  {
+    return get_rep ()->has_enum_member (nm);
+  }
+
+  const std::vector<std::string>& enum_member_names () const
+  {
+    return get_rep ()->enum_member_names ();
+  }
+
+  cdef_object enum_member (const std::string& nm)
+  {
+    return get_rep ()->enum_member (nm);
+  }
+
+  void set_enum_defining (bool flag)
+  {
+    get_rep ()->set_enum_defining (flag);
   }
 
   void mark_as_meta_class () { get_rep ()->mark_as_meta_class (); }

@@ -501,6 +501,13 @@ cdef_property::cdef_property_rep::set_value (cdef_object& obj,
     bool do_check_access,
     const std::string& who)
 {
+  // The properties of a member of a value enumeration class are fixed when
+  // the member is created.  A handle member is a single object, whose
+  // properties may change.
+
+  if (obj.is_enum_member () && ! obj.is_handle_object ())
+    error ("unable to set the '%s' property of class '%s' because it is read-only", get_name ().c_str (), obj.class_name ().c_str ());
+
   if (do_check_access)
     {
       if (! check_set_access ())

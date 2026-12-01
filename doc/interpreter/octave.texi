@@ -865,6 +865,7 @@ classdef Classes
 * Methods::
 * Inheritance::
 * Value Classes vs.@: Handle Classes::
+* Enumerations::
 
 GUI Development
 

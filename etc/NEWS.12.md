@@ -116,6 +116,16 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   and `methods`, and `MethodList` includes declared constructors.  `methods`
   omits a private or hidden constructor.
 
+* `classdef` classes can now be enumerations, with their members listed in an
+  `enumeration` block as `Red`, `Red ()`, or `Red (args)`, the arguments going
+  to the class constructor.  A member equals itself and its own name with
+  `==`, `isequal`, `ismember`, `switch`, and the `strcmp` functions, and the
+  set functions return members in the order in which the class defines them.
+  The new functions `enumeration` and `isenum` list and test members, and
+  `mc.EnumerationMemberList` holds `meta.EnumeratedValue` objects.
+  Enumerations derived from built-in types, such as `int32`, and saving
+  members to files are not supported yet.
+
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also
   allows it when the superclass property is private (both its `GetAccess` and
@@ -182,6 +192,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`
+* `enumeration`
+* `isenum`
 
 ### Deprecated functions, properties, and operators
 

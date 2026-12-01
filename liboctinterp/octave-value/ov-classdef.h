@@ -90,7 +90,13 @@ public:
   OCTINTERP_API void
   print_raw (std::ostream& os, bool pr_as_read_syntax = false) const;
 
+  OCTINTERP_API bool
+  print_name_tag (std::ostream& os, const std::string& name) const;
+
   OCTINTERP_API void short_disp (std::ostream& os) const;
+
+  //! True for a member, or an array of members, of an enumeration class.
+  OCTINTERP_API bool is_enum_value () const;
 
   OCTINTERP_API bool is_instance_of (const std::string& cls_name) const;
 

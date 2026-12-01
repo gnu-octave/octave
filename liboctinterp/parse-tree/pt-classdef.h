@@ -30,6 +30,7 @@
 
 class octave_value;
 
+#include "pt-arg-list.h"
 #include "pt-cmd.h"
 #include "pt-delimiter-list.h"
 #include "pt-exp.h"
@@ -553,21 +554,24 @@ class OCTINTERP_API tree_classdef_enum
 {
 public:
 
-  tree_classdef_enum (tree_identifier *i, const token& open_paren, tree_expression *e, const token& close_paren);
+  tree_classdef_enum (tree_identifier *i, const token& open_paren, tree_argument_list *args, const token& close_paren);
 
   OCTAVE_DISABLE_CONSTRUCT_COPY_MOVE (tree_classdef_enum)
 
   ~tree_classdef_enum ()
   {
     delete m_id;
-    delete m_expr;
+    delete m_args;
   }
 
   tree_identifier * ident () { return m_id; }
 
   token open_paren () const { return m_open_paren; }
 
-  tree_expression * expression () { return m_expr; }
+  // Arguments for the class constructor, or nullptr if the member was
+  // written without any.
+
+  tree_argument_list * arg_list () { return m_args; }
 
   token close_paren () const { return m_close_paren; }
 
@@ -582,7 +586,7 @@ private:
 
   token m_open_paren;
 
-  tree_expression *m_expr;
+  tree_argument_list *m_args;
 
   token m_close_paren;
 };

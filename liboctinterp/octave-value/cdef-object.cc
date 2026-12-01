@@ -60,6 +60,17 @@ cdef_object_rep::release (const cdef_object& obj)
   if (m_count - 1 > static_count ())
     {
       --m_count;
+
+      // An enumeration member that only its class may still hold can leave
+      // the class with no reference but its own.  Taking and releasing a
+      // reference to the class makes the class check, and possibly destroy
+      // itself and this member, so nothing may use the object afterwards.
+
+      if (is_enum_member ())
+        {
+          cdef_class cls = get_class ();
+        }
+
       return;
     }
 

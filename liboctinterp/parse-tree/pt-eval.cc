@@ -2430,6 +2430,25 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
 
   octave_value label_value = label->evaluate (*this);
 
+  // An enumeration member matches its own name, as text of any size, so it
+  // is compared with eq rather than with is_equal, which first requires
+  // equal sizes.  The eq of an enumeration class is false for any value it
+  // cannot equal.
+
+  bool enum_member = (val.is_classdef_object ()
+                      && to_cdef (val).is_enum_member ());
+
+  auto matches = [&val, enum_member] (const octave_value& lbl)
+  {
+    // A cell array inside a cell array label holds no names.
+
+    if (enum_member)
+      return (! lbl.iscell ()
+              && binary_op (octave_value::op_eq, val, lbl).is_true ());
+
+    return val.is_equal (lbl);
+  };
+
   if (label_value.is_defined ())
     {
       if (label_value.iscell ())
@@ -2440,7 +2459,7 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
             {
               for (octave_idx_type j = 0; j < cell.columns (); j++)
                 {
-                  bool match = val.is_equal (cell(i,j));
+                  bool match = matches (cell(i,j));
 
                   if (match)
                     return true;
@@ -2448,7 +2467,7 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
             }
         }
       else
-        return val.is_equal (label_value);
+        return matches (label_value);
     }
 
   return false;

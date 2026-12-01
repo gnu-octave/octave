@@ -814,6 +814,7 @@ compatible to @sc{matlab}.  An overview of what is missing can be found at
 * Methods::
 * Inheritance::
 * Value Classes vs.@: Handle Classes::
+* Enumerations::
 @end menu
 
 @node Creating a classdef Class
@@ -1146,3 +1147,79 @@ a.prop1
 @xresult{} ans = 3
 @end group
 @end example
+
+@node Enumerations
+@subsection Enumerations
+
+An enumeration class defines a fixed set of named objects, its @dfn{members},
+in an @code{enumeration} block:
+
+@example
+@group
+classdef Color
+  enumeration
+    Red
+    Green
+    Blue
+  endenumeration
+endclassdef
+@end group
+@end example
+
+@noindent
+@code{Color.Red} is the member @code{Red}, and every use of it is the same
+member.  A member may also be written with arguments, which the constructor of
+the class receives when the member is created on its first use:
+
+@example
+@group
+classdef Rgb
+  properties
+    R
+    G
+    B
+  endproperties
+
+  methods
+    function obj = Rgb (r, g, b)
+      obj.R = r;
+      obj.G = g;
+      obj.B = b;
+    endfunction
+  endmethods
+
+  enumeration
+    Red (255, 0, 0)
+    Green (0, 255, 0)
+  endenumeration
+endclassdef
+@end group
+@end example
+
+All members are created together, the first time any of them is used.  The
+properties of a member of a value class cannot be changed.  A member of a
+handle class is a single object, so a change to one of its properties is seen
+through every reference to that member.  Calling the class creates no new
+object: it converts the name of a member, or a cell array of names, to the
+members, so @code{Color ("Green")} is @code{Color.Green}, and so is the text
+@qcode{"Green"} in a concatenation with members, as in
+@code{[Color.Red, "Green"]}.  An array of members grows with the first member
+of the class.
+
+A member equals itself, and its own name given as text, with @code{==},
+@code{!=}, @code{isequal}, @code{ismember}, and the @code{strcmp} family of
+functions.  A @code{switch} statement matches a member against a member or
+against its name.  @code{char} and @code{cellstr} return the names of members.
+
+The set functions @code{union}, @code{intersect}, @code{setdiff}, and
+@code{setxor} accept arrays of members.  They return the members in the order
+in which the class defines them, or in the order of their arguments with the
+@qcode{"stable"} option.  Given text as well, they return names.
+
+Members cannot be sorted, and arithmetic operators are not defined for them.
+Members of a value class have no ordering operators either, while members of
+a handle class are ordered as any handle objects are.
+
+@DOCSTRING(enumeration)
+
+@DOCSTRING(isenum)

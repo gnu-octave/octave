@@ -450,7 +450,7 @@ public:
   make_classdef_enum_list (tree_classdef_enum *e);
 
   OCTINTERP_API tree_classdef_enum *
-  make_classdef_enum (tree_identifier *id, token *open_paren, tree_expression *expr, token *close_paren);
+  make_classdef_enum (tree_identifier *id, token *open_paren, tree_argument_list *args, token *close_paren);
 
   OCTINTERP_API tree_classdef_enum_list *
   append_classdef_enum (tree_classdef_enum_list *list, tree_classdef_enum *elt);

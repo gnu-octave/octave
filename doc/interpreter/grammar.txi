@@ -79,7 +79,7 @@ names.
 @ref{XREFendproperties,,endproperties}@: |
 @ref{XREFendswitch,,endswitch}@: |
 @ref{XREFendwhile,,endwhile}@: |
-@ref{XREFenumeration,,enumeration}@: |
+@ref{XREFkwpropertyenumeration,,enumeration}@: |
 @ref{XREFevents,,events}@: |
 @ref{XREFfor,,for}@: |
 @ref{XREFfunction,,function}@: |
@@ -221,7 +221,21 @@ but rather an ordinary function that lists the methods of a class or object.
 
 @DOCSTRING(endevents)
 
-@DOCSTRING(enumeration)
+@c enumeration definition must be manually created to avoid
+@c collision with function of the same name.
+@anchor{XREFkwpropertyenumeration}
+@html
+<span style="display:block; margin-top:-4.5ex;">&nbsp;</span>
+@end html
+
+@deftypefn {} {} enumeration
+Mark the beginning of a block of enumeration members in a classdef definition.
+
+Note that the @ref{XREFenumeration,,function @qcode{"enumeration"}} is not a
+keyword, but rather an ordinary function that lists the members of an
+enumeration class.
+@seealso{@ref{XREFendenumeration,,endenumeration}}
+@end deftypefn
 
 @DOCSTRING(endenumeration)
 

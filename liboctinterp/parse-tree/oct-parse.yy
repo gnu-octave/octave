@@ -2143,7 +2143,14 @@ enum_list1      : class_enum
                   }
                 ;
 
-class_enum      : identifier '(' expression ')'
+class_enum      : identifier
+                  {
+                    $$ = parser.make_classdef_enum ($1, nullptr, nullptr,
+                                                    nullptr);
+                  }
+                | identifier '(' ')'
+                  { $$ = parser.make_classdef_enum ($1, $2, nullptr, $3); }
+                | identifier '(' arg_list ')'
                   { $$ = parser.make_classdef_enum ($1, $2, $3, $4); }
                 ;
 
@@ -4222,9 +4229,13 @@ base_parser::make_classdef_enum_list (tree_classdef_enum *e)
 }
 
 tree_classdef_enum *
-base_parser::make_classdef_enum (tree_identifier *id, token *open_paren, tree_expression *expr, token *close_paren)
+base_parser::make_classdef_enum (tree_identifier *id, token *open_paren, tree_argument_list *args, token *close_paren)
 {
-  return new tree_classdef_enum (id, *open_paren, expr, *close_paren);
+  // A member may be written without parentheses, or with an empty or
+  // non-empty list of arguments for the class constructor.
+
+  return new tree_classdef_enum (id, open_paren ? *open_paren : token (),
+                                 args, close_paren ? *close_paren : token ());
 }
 
 tree_classdef_property_list *

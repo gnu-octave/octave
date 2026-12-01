@@ -1,0 +1,2 @@
+classdef SubColor < Color
+endclassdef

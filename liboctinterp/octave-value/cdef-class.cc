@@ -387,7 +387,7 @@ cdef_class::cdef_class_rep::get (const std::string& pname) const
           pname == "AllowedSubclasses"     || pname == "ConstructOnLoad"      ||
           pname == "ContainingPackage"     || pname == "Description"          ||
           pname == "DetailedDescription"   || pname == "Enumeration"          ||
-          pname == "EnumerationMemberList" || pname == "EventList"            ||
+          pname == "EventList"             ||
           pname == "HandleCompatible"      || pname == "Hidden"               ||
           pname == "InferiorClasses"       || pname == "Name"                 ||
           pname == "Namespace"             || pname == "RestrictsSubclassing" ||
@@ -395,6 +395,10 @@ cdef_class::cdef_class_rep::get (const std::string& pname) const
           pname == "SuperclassList"        || pname == "SuperClassList")
         {
           return cdef_object_scalar::get (pname);
+        }
+      else if (pname == "EnumerationMemberList")
+        {
+          return enum_member_list ();
         }
       else if (pname == "Methods" || pname == "MethodList")
         {
@@ -1151,6 +1155,12 @@ cdef_class::cdef_class_rep::meta_subsref (const std::string& type,
 
         std::string nm = idx.front ()(0).xstring_value ("invalid meta.class indexing, expected a method or property name");
 
+        if (has_enum_member (nm))
+          {
+            retval(0) = to_ov (enum_member (nm));
+            break;
+          }
+
         cdef_method meth = find_method (nm);
 
         // A constant property named empty takes precedence over the
@@ -1402,6 +1412,48 @@ cdef_class::cdef_class_rep::construct_object (const octave_value_list& args,
 {
   check_method_conflicts ();
 
+  // Calling an enumeration class creates no object: it converts the name of
+  // a member, or a cell array of names, to the members.  Only the creation of
+  // the members calls the constructor, through make_object.
+
+  if (! m_enumeration)
+    return make_object (args, nargout, default_initialize);
+
+  if (args.length () == 1 && ((args(0).is_string () && args(0).rows () == 1)
+                              || args(0).iscellstr ()))
+    {
+      Array<std::string> names = (args(0).is_string ()
+                                  ? Array<std::string> (dim_vector (1, 1),
+                                                        args(0).string_value ())
+                                  : args(0).cellstr_value ());
+
+      Array<cdef_object> arr (names.dims ());
+
+      for (octave_idx_type i = 0; i < names.numel (); i++)
+        {
+          const std::string& nm = names.xelem (i);
+
+          if (! has_enum_member (nm))
+            error ("'%s' is not a member of the enumeration class '%s'", nm.c_str (), get_name ().c_str ());
+
+          arr.xelem (i) = enum_member (nm);
+        }
+
+      if (arr.numel () == 1)
+        return ovl (to_ov (arr.xelem (0)));
+
+      return ovl (to_ov (cdef_object (arr, wrap ())));
+    }
+
+  error ("input does not correspond to a member of the enumeration class '%s'", get_name ().c_str ());
+}
+
+//! Create an object of this class and run its constructor.
+octave_value_list
+cdef_class::cdef_class_rep::make_object (const octave_value_list& args,
+                                         const int nargout,
+                                         const bool default_initialize)
+{
   if (is_abstract ())
     error ("cannot instantiate object for abstract class '%s'",
            get_name ().c_str ());
@@ -1422,6 +1474,154 @@ cdef_class::cdef_class_rep::construct_object (const octave_value_list& args,
   return retval;
 }
 
+//! Return the enumeration member named @p nm, or an invalid object if the
+//! class has no such member.  As in Matlab, the first use of any member
+//! creates all of them, in the order of their definition.
+cdef_object
+cdef_class::cdef_class_rep::enum_member (const std::string& nm)
+{
+  if (! has_enum_member (nm))
+    return cdef_object ();
+
+  // While the members are being defined, a member used in the arguments of
+  // another one is created alone, and all members are created on first use
+  // once the class is complete.
+
+  if (! m_enum_all_created && ! m_enum_creating_all && ! m_enum_defining)
+    {
+      unwind_protect_var<bool> restore_var (m_enum_creating_all, true);
+
+      for (const auto& name : m_enum_names)
+        if (m_enum_members.find (name) == m_enum_members.end ())
+          create_enum_member (name);
+
+      m_enum_all_created = true;
+    }
+
+  auto it = m_enum_members.find (nm);
+
+  if (it != m_enum_members.end ())
+    return it->second;
+
+  // While all members are being created, the constructor of one member may
+  // use another member that does not exist yet.  So may the arguments of a
+  // member while the members are being defined.
+
+  return create_enum_member (nm);
+}
+
+//! Create the enumeration member named @p nm by calling the constructor with
+//! the member's arguments, and keep it.
+cdef_object
+cdef_class::cdef_class_rep::create_enum_member (const std::string& nm)
+{
+  if (m_enum_in_progress.find (nm) != m_enum_in_progress.end ())
+    error ("enumeration member '%s' of class '%s' cannot be used in its own definition", nm.c_str (), get_name ().c_str ());
+
+  m_enum_in_progress.insert (nm);
+
+  unwind_action erase_in_progress
+    ([this, nm] () { m_enum_in_progress.erase (nm); });
+
+  octave_value_list result;
+
+  try
+    {
+      result = make_object (m_enum_args[nm], 1);
+    }
+  catch (execution_exception& ee)
+    {
+      error (ee, "in definition of enumeration member '%s' in class '%s': %s",
+             nm.c_str (), get_name ().c_str (), ee.message ().c_str ());
+    }
+
+  cdef_object obj = to_cdef (result(0));
+
+  // The constructor must create the member: a single object of the class,
+  // not an existing member, which would then be renamed.
+
+  if (obj.is_array () || obj.get_class () != wrap ())
+    error ("in definition of enumeration member '%s' in class '%s': the constructor must return a single object of the class", nm.c_str (), get_name ().c_str ());
+
+  if (obj.is_enum_member ())
+    error ("in definition of enumeration member '%s' in class '%s': the constructor returned the existing member '%s'", nm.c_str (), get_name ().c_str (), obj.enum_member_name ().c_str ());
+
+  obj.set_enum_member_name (nm);
+
+  m_enum_members[nm] = obj;
+
+  return obj;
+}
+
+//! The references to this class held by its own members: its methods and
+//! properties, and the members of an enumeration class.  A member refers to
+//! its class, and that reference counts as the class's own only while the
+//! class alone holds the member.  A member held elsewhere keeps the class
+//! alive, as any object of a class does.
+octave_idx_type
+cdef_class::cdef_class_rep::static_count () const
+{
+  octave_idx_type n = m_member_count;
+
+  // The members, each once, with the number of names that refer to it.
+
+  std::vector<std::pair<const cdef_object *, octave_idx_type>> members;
+
+  for (const auto& name_member : m_enum_members)
+    {
+      const cdef_object& obj = name_member.second;
+
+      auto it = std::find_if (members.begin (), members.end (),
+                              [&obj] (const auto& p)
+                              { return p.first->is (obj); });
+
+      if (it == members.end ())
+        members.push_back ({&obj, 1});
+      else
+        it->second++;
+    }
+
+  for (const auto& [obj, n_names] : members)
+    if (obj->use_count () == n_names)
+      n++;
+
+  return n;
+}
+
+//! The EnumerationMemberList of this class: a column of meta.EnumeratedValue
+//! objects, one for each member of an enumeration class in the order of
+//! definition, and empty for any other class.  It is made when asked for, so
+//! that the class does not hold objects that refer to it.
+octave_value
+cdef_class::cdef_class_rep::enum_member_list () const
+{
+  cdef_manager& cdm = __get_cdef_manager__ ();
+
+  const cdef_class& ev_cls = cdm.meta_enumerated_value ();
+
+  octave_idx_type n = (m_enumeration ? m_enum_names.size () : 0);
+
+  cdef_class cls = const_cast<cdef_class_rep *> (this)->wrap ();
+
+  Array<cdef_object> arr (dim_vector (n, 1));
+
+  for (octave_idx_type i = 0; i < n; i++)
+    {
+      cdef_object ev = adopt (new handle_cdef_object ());
+
+      ev.set_class (ev_cls);
+      ev.put ("Name", m_enum_names[i]);
+      ev.put ("Description", "");
+      ev.put ("DetailedDescription", "");
+      ev.put ("Hidden", is_hidden_enum_member (m_enum_names[i]));
+      ev.put ("DefiningClass", to_ov (cls));
+
+      arr(i) = ev;
+    }
+
+  return to_ov (cdef_object (arr, ev_cls));
+}
+
 //! Construct an object to fill a gap when an object array grows.
 //!
 //! Ordinary classes use their zero-argument constructor.  Built-in metaclasses
@@ -1430,6 +1630,17 @@ cdef_class::cdef_class_rep::construct_object (const octave_value_list& args,
 cdef_object
 cdef_class::cdef_class_rep::construct_array_element ()
 {
+  // An array of enumeration members grows with the first member, as in
+  // Matlab.
+
+  if (m_enumeration)
+    {
+      if (m_enum_names.empty ())
+        error ("enumeration class '%s' has no members", get_name ().c_str ());
+
+      return enum_member (m_enum_names.front ());
+    }
+
   if (! is_meta_class ())
     return to_cdef (construct (octave_value_list ()));
 
@@ -1566,6 +1777,443 @@ cdef_class::install_implicit_empty (cdef_class& cls)
                                    }));
 }
 
+// The default methods of an enumeration class.  Each compares or converts
+// enumeration members by their names, so that a member equals its own name
+// given as text, as in Matlab.
+
+// An operand of these methods: the names of its elements, and the class of
+// its members, which is invalid for text.
+
+struct enum_operand
+{
+  Cell names;
+
+  cdef_class cls;
+
+  bool is_text () const { return ! cls.ok (); }
+};
+
+// Convert V, an array of members of an enumeration class, a character row
+// vector, or a cell array of character vectors, to an operand.  Return false
+// for any other value.
+
+static bool
+get_enum_operand (const octave_value& v, enum_operand& op)
+{
+  if (v.is_classdef_object ())
+    {
+      cdef_object obj = to_cdef (v);
+
+      cdef_class cls = obj.get_class ();
+
+      if (! cls.ok () || ! cls.is_enumeration ())
+        return false;
+
+      Array<cdef_object> arr = obj.array_value ();
+
+      Cell names (arr.dims ());
+
+      for (octave_idx_type i = 0; i < arr.numel (); i++)
+        {
+          if (! arr.xelem (i).is_enum_member ())
+            return false;
+
+          names.xelem (i) = arr.xelem (i).enum_member_name ();
+        }
+
+      op.names = names;
+      op.cls = cls;
+
+      return true;
+    }
+
+  if (v.is_string () && v.rows () <= 1)
+    {
+      op.names = Cell (octave_value (v.string_value ()));
+      op.cls = cdef_class ();
+
+      return true;
+    }
+
+  if (v.iscellstr ())
+    {
+      op.names = v.cell_value ();
+      op.cls = cdef_class ();
+
+      return true;
+    }
+
+  return false;
+}
+
+// Replace each array of members in ARGS by a cell array of their names.
+// Return true if any argument was text to begin with.
+
+static bool
+enum_args_to_names (octave_value_list& args, int nargs)
+{
+  bool any_text = false;
+
+  for (int i = 0; i < nargs && i < args.length (); i++)
+    {
+      enum_operand op;
+
+      if (! get_enum_operand (args(i), op))
+        continue;
+
+      if (op.is_text ())
+        any_text = true;
+      else
+        args(i) = op.names;
+    }
+
+  return any_text;
+}
+
+// Return the member, or the array of members, of CLS named in NAMES.
+
+static octave_value
+enum_members_value (cdef_class& cls, const Array<std::string>& names)
+{
+  if (names.numel () == 1)
+    return to_ov (cls.enum_member (names(0)));
+
+  Array<cdef_object> arr (names.dims ());
+
+  for (octave_idx_type i = 0; i < names.numel (); i++)
+    arr.xelem (i) = cls.enum_member (names.xelem (i));
+
+  return to_ov (cdef_object (arr, cls));
+}
+
+// A member equals itself and its own name.  It equals nothing else: neither
+// a member of another class, nor any value that is neither a member nor text,
+// as in Matlab.
+
+static octave_value_list
+enum_compare (const octave_value_list& args, const char *name, const char *op,
+              bool if_equal)
+{
+  if (args.length () != 2)
+    error ("%s: invalid number of arguments", name);
+
+  enum_operand a, b;
+
+  bool a_ok = get_enum_operand (args(0), a);
+  bool b_ok = get_enum_operand (args(1), b);
+
+  bool comparable = (a_ok && b_ok
+                     && (a.is_text () || b.is_text () || a.cls == b.cls));
+
+  dim_vector a_dv = (a_ok ? a.names.dims () : args(0).dims ());
+  dim_vector b_dv = (b_ok ? b.names.dims () : args(1).dims ());
+
+  const bool a_scalar = (a_dv.numel () == 1);
+  const bool b_scalar = (b_dv.numel () == 1);
+
+  dim_vector dv;
+
+  if (a_scalar)
+    dv = b_dv;
+  else if (b_scalar || a_dv == b_dv)
+    dv = a_dv;
+  else
+    err_nonconformant (op, a_dv, b_dv);
+
+  boolNDArray retval (dv, ! if_equal);
+
+  if (comparable)
+    for (octave_idx_type i = 0; i < dv.numel (); i++)
+      {
+        bool equal = (a.names.xelem (a_scalar ? 0 : i).string_value ()
+                      == b.names.xelem (b_scalar ? 0 : i).string_value ());
+
+        retval.xelem (i) = (equal == if_equal);
+      }
+
+  return ovl (retval);
+}
+
+static octave_value_list
+enum_eq (const octave_value_list& args, int)
+{
+  return enum_compare (args, "eq", "==", true);
+}
+
+static octave_value_list
+enum_ne (const octave_value_list& args, int)
+{
+  return enum_compare (args, "ne", "!=", false);
+}
+
+// True if every argument names the same members, in arrays of the same
+// size.  Text counts as the names of members, and members of two different
+// classes are never equal.
+
+static octave_value_list
+enum_isequal_fcn (const octave_value_list& args, const char *name)
+{
+  if (args.length () < 2)
+    error ("%s: invalid number of arguments", name);
+
+  enum_operand first;
+
+  if (! get_enum_operand (args(0), first))
+    return ovl (false);
+
+  // The class of the members among the arguments, whichever argument comes
+  // first with members.
+
+  cdef_class cls = first.cls;
+
+  for (int k = 1; k < args.length (); k++)
+    {
+      enum_operand other;
+
+      if (! get_enum_operand (args(k), other)
+          || other.names.dims () != first.names.dims ())
+        return ovl (false);
+
+      if (! other.is_text ())
+        {
+          if (! cls.ok ())
+            cls = other.cls;
+          else if (cls != other.cls)
+            return ovl (false);
+        }
+
+      for (octave_idx_type i = 0; i < first.names.numel (); i++)
+        if (first.names.xelem (i).string_value ()
+            != other.names.xelem (i).string_value ())
+          return ovl (false);
+    }
+
+  return ovl (true);
+}
+
+static octave_value_list
+enum_isequal (const octave_value_list& args, int)
+{
+  return enum_isequal_fcn (args, "isequal");
+}
+
+static octave_value_list
+enum_isequaln (const octave_value_list& args, int)
+{
+  return enum_isequal_fcn (args, "isequaln");
+}
+
+// A member converts to its name.  Any other array of members converts to its
+// size and class, as in Matlab, where cellstr returns the names.
+
+static octave_value_list
+enum_char (const octave_value_list& args, int)
+{
+  enum_operand op;
+
+  if (args.length () != 1 || ! get_enum_operand (args(0), op))
+    error ("char: invalid argument");
+
+  if (op.names.numel () == 1)
+    return ovl (op.names(0));
+
+  return ovl (op.names.dims ().str () + ' ' + args(0).class_name ());
+}
+
+static octave_value_list
+enum_cellstr (const octave_value_list& args, int)
+{
+  enum_operand op;
+
+  if (args.length () != 1 || ! get_enum_operand (args(0), op))
+    error ("cellstr: invalid argument");
+
+  return ovl (op.names);
+}
+
+// The strcmp family compares the names of members with text.  Two members
+// are never equal, not even the same member.
+
+static octave_value_list
+enum_strcmp_fcn (const octave_value_list& args, int nargout,
+                 const std::string& fcn, int nargs)
+{
+  octave_value_list fargs = args;
+
+  bool any_text = enum_args_to_names (fargs, 2);
+
+  // A call with the wrong number of arguments gets the usage error of the
+  // function itself.
+
+  if (! any_text && args.length () == nargs)
+    return ovl (false);
+
+  return feval (fcn, fargs, nargout);
+}
+
+static octave_value_list
+enum_strcmp (const octave_value_list& args, int nargout)
+{
+  return enum_strcmp_fcn (args, nargout, "strcmp", 2);
+}
+
+static octave_value_list
+enum_strcmpi (const octave_value_list& args, int nargout)
+{
+  return enum_strcmp_fcn (args, nargout, "strcmpi", 2);
+}
+
+static octave_value_list
+enum_strncmp (const octave_value_list& args, int nargout)
+{
+  return enum_strcmp_fcn (args, nargout, "strncmp", 3);
+}
+
+static octave_value_list
+enum_strncmpi (const octave_value_list& args, int nargout)
+{
+  return enum_strcmp_fcn (args, nargout, "strncmpi", 3);
+}
+
+// ismember and the set functions.  Between members of one class they work
+// on the positions of the members in the order of their definition, so that
+// a sorted result follows that order and the index outputs are unchanged.
+// With text, members are replaced by their names and the result is text.
+
+static octave_value_list
+enum_set_fcn (const octave_value_list& args, int nargout,
+              const std::string& fcn, bool returns_members)
+{
+  if (args.length () < 2)
+    error ("%s: invalid number of arguments", fcn.c_str ());
+
+  enum_operand a, b;
+
+  if (! get_enum_operand (args(0), a) || ! get_enum_operand (args(1), b))
+    error ("%s: invalid arguments for enumeration members", fcn.c_str ());
+
+  octave_value_list fargs = args;
+
+  if (a.is_text () || b.is_text ())
+    {
+      enum_args_to_names (fargs, 2);
+
+      return feval (fcn, fargs, nargout);
+    }
+
+  if (a.cls != b.cls)
+    error ("%s: members of different enumeration classes", fcn.c_str ());
+
+  cdef_class cls = a.cls;
+
+  const std::vector<std::string>& names = cls.enum_member_names ();
+
+  std::map<std::string, double> position;
+
+  for (std::size_t i = 0; i < names.size (); i++)
+    position[names[i]] = i + 1;
+
+  for (int k = 0; k < 2; k++)
+    {
+      const Cell& op_names = (k == 0 ? a.names : b.names);
+
+      NDArray pos (op_names.dims ());
+
+      for (octave_idx_type i = 0; i < op_names.numel (); i++)
+        pos.xelem (i) = position[op_names.xelem (i).string_value ()];
+
+      fargs(k) = pos;
+    }
+
+  octave_value_list retval = feval (fcn, fargs, std::max (nargout, 1));
+
+  if (returns_members)
+    {
+      NDArray pos = retval(0).array_value ();
+
+      Array<std::string> result (pos.dims ());
+
+      for (octave_idx_type i = 0; i < pos.numel (); i++)
+        result.xelem (i) = names[static_cast<std::size_t> (pos.xelem (i)) - 1];
+
+      retval(0) = enum_members_value (cls, result);
+    }
+
+  return retval;
+}
+
+static octave_value_list
+enum_ismember (const octave_value_list& args, int nargout)
+{
+  return enum_set_fcn (args, nargout, "ismember", false);
+}
+
+static octave_value_list
+enum_intersect (const octave_value_list& args, int nargout)
+{
+  return enum_set_fcn (args, nargout, "intersect", true);
+}
+
+static octave_value_list
+enum_union (const octave_value_list& args, int nargout)
+{
+  return enum_set_fcn (args, nargout, "union", true);
+}
+
+static octave_value_list
+enum_setdiff (const octave_value_list& args, int nargout)
+{
+  return enum_set_fcn (args, nargout, "setdiff", true);
+}
+
+static octave_value_list
+enum_setxor (const octave_value_list& args, int nargout)
+{
+  return enum_set_fcn (args, nargout, "setxor", true);
+}
+
+// Install the default methods in the enumeration class CLS, except those
+// the class defines itself.
+
+static void
+install_enum_methods (cdef_class& cls)
+{
+  static const std::vector<std::pair<const char *, octave_builtin::fcn>>
+    methods {
+      {"eq", enum_eq},
+      {"ne", enum_ne},
+      {"isequal", enum_isequal},
+      {"isequaln", enum_isequaln},
+      {"char", enum_char},
+      {"cellstr", enum_cellstr},
+      {"strcmp", enum_strcmp},
+      {"strcmpi", enum_strcmpi},
+      {"strncmp", enum_strncmp},
+      {"strncmpi", enum_strncmpi},
+      {"ismember", enum_ismember},
+      {"intersect", enum_intersect},
+      {"union", enum_union},
+      {"setdiff", enum_setdiff},
+      {"setxor", enum_setxor}
+    };
+
+  for (const auto& [name, f] : methods)
+    {
+      // A method of the class, or one that it inherits from a superclass
+      // other than handle, takes precedence over the default.
+
+      cdef_method meth = cls.find_method (name);
+
+      if (meth.ok () && meth.get_defining_class ().get_name () != "handle")
+        continue;
+
+      octave_builtin *fcn = new octave_builtin (f, name);
+      fcn->stash_dispatch_class (cls.get_name ());
+
+      cls.install_method (cdef_method (cls, octave_value (fcn), name));
+    }
+}
+
 octave_value
 cdef_class::make_meta_class (interpreter& interp,
                              tree_classdef *t, bool is_at_folder)
@@ -1619,6 +2267,9 @@ cdef_class::make_meta_class (interpreter& interp,
           if (sclass.get ("Sealed").bool_value ())
             error ("'%s' cannot inherit from '%s', because it is sealed",
                    full_class_name.c_str (), sclass_name.c_str ());
+
+          if (sclass.is_enumeration ())
+            error ("'%s' cannot subclass '%s' because '%s' is an enumeration class", full_class_name.c_str (), sclass_name.c_str (), sclass_name.c_str ());
 
           growable_superclass_list.push_back (sclass);
         }
@@ -1888,6 +2539,71 @@ cdef_class::make_meta_class (interpreter& interp,
                   }
               }
           }
+
+      // Enumeration members, in the order of their definition.  Their
+      // arguments are evaluated now, while the parse tree exists, and all
+      // members are created from them when one is first used.  A member that
+      // the arguments of another member use is created then, alone.
+
+      retval.set_enum_defining (true);
+
+      unwind_action end_enum_definition
+        ([&retval] () { retval.set_enum_defining (false); });
+
+      for (auto& eb_p : b->enum_list ())
+        {
+          retval.mark_as_enumeration ();
+
+          bool hidden = false;
+
+          if (eb_p->attribute_list ())
+            {
+              for (auto& attr_p : *eb_p->attribute_list ())
+                {
+                  std::string aname = attr_p->ident ()->name ();
+
+                  if (aname != "Hidden")
+                    error ("invalid attribute: attribute %s cannot be assigned in an enumeration block", aname.c_str ());
+
+                  hidden = compute_attribute_value (tw, attr_p).bool_value ();
+                }
+            }
+
+          for (auto& en_p : *eb_p->enum_list ())
+            {
+              std::string nm = en_p->ident ()->name ();
+
+              if (retval.has_enum_member (nm))
+                error ("enumeration member '%s' defined more than once in class '%s'", nm.c_str (), full_class_name.c_str ());
+
+              octave_value_list args;
+
+              tree_argument_list *arg_list = en_p->arg_list ();
+
+              if (arg_list)
+                {
+                  try
+                    {
+                      args = tw.convert_to_const_vector (arg_list);
+                    }
+                  catch (const execution_exception& ee)
+                    {
+                      error ("invalid arguments for enumeration member '%s' in class '%s': %s", nm.c_str (), full_class_name.c_str (), ee.message ().c_str ());
+                    }
+                }
+
+              retval.add_enum_member (nm, args, hidden);
+            }
+        }
+
+      retval.set_enum_defining (false);
+
+      if (retval.is_enumeration ())
+        {
+          retval.put ("Enumeration", true);
+
+          install_enum_methods (retval);
+        }
     }
 
   complete = true;

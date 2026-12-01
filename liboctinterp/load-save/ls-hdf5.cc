@@ -1417,6 +1417,9 @@ add_hdf5_data (octave_hdf5_id loc_id, const octave_value& tc_in,
   octave_value tc;
   if (tc_in.is_classdef_object ())
     {
+      if (tc_in.classdef_object_value ()->is_enum_value ())
+        error ("save: saving members of the enumeration class '%s' is not supported", tc_in.class_name ().c_str ());
+
       warning_with_id ("Octave:save:classdef:unsupported",
                        "Saving classdef objects is not supported.  "
                        "Attempting to save '%s' as struct.",

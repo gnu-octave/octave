@@ -31,6 +31,7 @@
 #include <functional>
 #include <iomanip>
 #include <ranges>
+#include <vector>
 
 #include "boolNDArray.h"
 #include "byte-swap.h"
@@ -60,6 +61,13 @@ std::vector<std::tuple<octave_map, uint32_t, bool>>
 octave_classdef::saveobj (std::vector<bool>& is_new)
 {
   octave::cdef_class cls = m_object.get_class ();
+
+  // An object saved with its properties would load as an object that is no
+  // member of its enumeration class.
+
+  if (is_enum_value ())
+    error ("save: saving members of the enumeration class '%s' is not supported", class_name ().c_str ());
+
   octave::cdef_method meth = cls.find_method ("saveobj");
 
   // Vector with tuples consisting of a map with property values, the object ID,
@@ -1020,10 +1028,156 @@ size_dims (const octave::cdef_object& obj)
   return dv;
 }
 
+// The members of an enumeration class are shown by their names, as in
+// Matlab: the class goes with the name of the variable, and disp shows only
+// the names, row by row, each in a column as wide as the longest name plus
+// four.
+
+static bool
+is_enum_object (const octave::cdef_object& obj)
+{
+  octave::cdef_class cls = obj.get_class ();
+
+  return cls.ok () && cls.is_enumeration ();
+}
+
+bool
+octave_classdef::is_enum_value () const
+{
+  return is_enum_object (m_object);
+}
+
+bool
+octave_classdef::print_name_tag (std::ostream& os,
+                                 const std::string& name) const
+{
+  // A class with its own disp method shows what that method shows.
+
+  if (! is_enum_object (m_object)
+      || m_object.get_class ().find_method ("disp").ok ())
+    return octave_base_value::print_name_tag (os, name);
+
+  indent (os);
+  os << name << " =";
+  newline (os);
+  if (! Vcompact_format)
+    newline (os);
+
+  increment_indent_level ();
+  indent (os);
+
+  dim_vector dv = m_object.dims ();
+
+  if (dv.numel () == 0)
+    os << dv.str () << " empty " << class_name () << " enumeration.";
+  else if (dv.numel () == 1)
+    os << class_name () << " enumeration";
+  else
+    os << dv.str () << " " << class_name () << " enumeration array";
+
+  newline (os);
+  if (! Vcompact_format && dv.numel () > 0)
+    newline (os);
+
+  decrement_indent_level ();
+
+  return true;
+}
+
+// The rows of names that display shows for the NR-by-NC page of the members
+// in ARR that starts at OFFSET, each name in a column of WIDTH plus four.
+
+static std::vector<std::string>
+enum_name_rows (const Array<octave::cdef_object>& arr, octave_idx_type nr,
+                octave_idx_type nc, octave_idx_type offset, std::size_t width)
+{
+  std::vector<std::string> rows;
+
+  for (octave_idx_type i = 0; i < nr; i++)
+    {
+      std::string line;
+
+      for (octave_idx_type j = 0; j < nc; j++)
+        {
+          std::string nm = arr.xelem (offset + i + j*nr).enum_member_name ();
+
+          line += nm;
+
+          if (j < nc - 1)
+            line += std::string (width + 4 - nm.size (), ' ');
+        }
+
+      rows.push_back (line);
+    }
+
+  return rows;
+}
+
 void
 octave_classdef::print_raw (std::ostream& os, bool) const
 {
   octave::cdef_class cls = m_object.get_class ();
+
+  if (is_enum_object (m_object))
+    {
+      // An array of more than two dimensions is shown page by page, each
+      // page tagged as Octave tags the pages of a numeric array.
+
+      Array<octave::cdef_object> arr = m_object.array_value ();
+
+      dim_vector dv = arr.dims ();
+
+      octave_idx_type nr = dv(0);
+      octave_idx_type nc = dv(1);
+      octave_idx_type page_size = nr * nc;
+      octave_idx_type npages = (page_size > 0 ? arr.numel () / page_size : 0);
+
+      std::size_t width = 0;
+
+      for (octave_idx_type i = 0; i < arr.numel (); i++)
+        width = std::max (width, arr.xelem (i).enum_member_name ().size ());
+
+      for (octave_idx_type p = 0; p < npages; p++)
+        {
+          if (dv.ndims () > 2)
+            {
+              std::string tag = "ans(:,:";
+
+              octave_idx_type rest = p;
+
+              for (int k = 2; k < dv.ndims (); k++)
+                {
+                  tag += ',' + std::to_string (rest % dv(k) + 1);
+                  rest /= dv(k);
+                }
+
+              indent (os);
+              os << tag << ") =";
+              newline (os);
+              if (! Vcompact_format)
+                newline (os);
+            }
+
+          increment_indent_level ();
+          increment_indent_level ();
+
+          for (const auto& line : enum_name_rows (arr, nr, nc, p * page_size,
+                                                  width))
+            {
+              indent (os);
+              os << line;
+              newline (os);
+            }
+
+          decrement_indent_level ();
+          decrement_indent_level ();
+
+          if (dv.ndims () > 2 && p < npages - 1 && ! Vcompact_format)
+            newline (os);
+        }
+
+      return;
+    }
 
   if (cls.ok ())
     {
@@ -1126,6 +1280,14 @@ octave_classdef::print_raw (std::ostream& os, bool) const
 void
 octave_classdef::short_disp (std::ostream& os) const
 {
+  // A single enumeration member is shown by its name, as in Matlab.
+
+  if (is_enum_object (m_object) && m_object.dims ().numel () == 1)
+    {
+      os << m_object.array_value ()(0).enum_member_name ();
+      return;
+    }
+
   // As in Matlab, give the size that the size function returns.
 
   os << "[" << size_dims (m_object).str () << " " << class_name () << "]";
@@ -1495,6 +1657,155 @@ is public and if the @code{Hidden} attribute is false.
 %!        {"CaseSensitive"; "FunctionName"; "KeepUnmatched"; "PartialMatching";
 %!         "StructExpand"; "Parameters"; "Results"; "Unmatched";
 %!         "UsingDefaults"});
+*/
+
+DEFUN (enumeration, args, nargout,
+       doc: /* -*- texinfo -*-
+@deftypefn  {} {} enumeration @var{class_name}
+@deftypefnx {} {} enumeration (@var{obj})
+@deftypefnx {} {[@var{m}, @var{s}] =} enumeration (@dots{})
+Display or return the members of the enumeration class @var{class_name}, or
+of the class of the object @var{obj}.
+
+With no output, list the names of the members.  Otherwise return the members
+in a column array @var{m} and their names in a column cell array @var{s}, both
+in the order in which the class defines them.  Members defined in an
+@code{enumeration} block with the @code{Hidden} attribute are left out.
+
+For a class that is not an enumeration class, display a message saying so,
+or return an empty @var{m} and an empty column cell array @var{s}.
+@seealso{isenum, properties, methods}
+@end deftypefn */)
+{
+  if (args.length () != 1)
+    print_usage ();
+
+  octave_value arg = args(0);
+
+  std::string class_name;
+
+  if (arg.is_string ())
+    class_name = arg.string_value ();
+  else
+    class_name = arg.class_name ();
+
+  cdef_class cls = lookup_class (class_name, false, true);
+
+  if (! cls.ok () || ! cls.is_enumeration ())
+    {
+      if (nargout > 0)
+        return ovl (Matrix (), Cell (0, 0));
+
+      // A classdef class, a built-in class, or an old-style class with a
+      // constructor in an @-folder.
+
+      bool is_class = cls.ok ();
+
+      for (int i = 0; i < btyp_num_types && ! is_class; i++)
+        is_class = (class_name == btyp_class_name[i]);
+
+      if (! is_class)
+        {
+          load_path& lp = __get_load_path__ ();
+
+          is_class = ! lp.find_method (class_name, class_name).empty ();
+        }
+
+      if (is_class)
+        octave_stdout << "No enumerations for class " << class_name << ".\n\n";
+      else
+        octave_stdout << "No class '" << class_name << "'.\n";
+
+      return ovl ();
+    }
+
+  // Members of an enumeration block with the Hidden attribute are left out.
+
+  std::vector<std::string> names;
+
+  for (const auto& nm : cls.enum_member_names ())
+    if (! cls.is_hidden_enum_member (nm))
+      names.push_back (nm);
+
+  octave_idx_type n = names.size ();
+
+  if (n == 0)
+    {
+      if (nargout > 0)
+        return ovl (Matrix (), Cell (0, 0));
+
+      octave_stdout << "No enumerations for class " << class_name << ".\n\n";
+
+      return ovl ();
+    }
+
+  if (nargout == 0)
+    {
+      octave_stdout << "enumerations for class " << class_name << ":\n\n";
+
+      for (const auto& nm : names)
+        octave_stdout << "  " << nm << "\n";
+
+      octave_stdout << std::endl;
+
+      return ovl ();
+    }
+
+  Array<cdef_object> arr (dim_vector (n, 1));
+
+  Cell nms (n, 1);
+
+  for (octave_idx_type i = 0; i < n; i++)
+    {
+      arr(i) = cls.enum_member (names[i]);
+      nms(i) = names[i];
+    }
+
+  octave_value m = (n == 1 ? to_ov (arr(0)) : to_ov (cdef_object (arr, cls)));
+
+  return ovl (m, nms);
+}
+
+/*
+%!test
+%! [m, s] = enumeration ("double");
+%! assert (m, []);
+%! assert (s, cell (0, 0));
+
+%!error <Invalid call> enumeration ()
+%!error <Invalid call> enumeration ("double", 1)
+*/
+
+DEFUN (isenum, args, ,
+       doc: /* -*- texinfo -*-
+@deftypefn {} {@var{tf} =} isenum (@var{x})
+Return true if @var{x} is a member, or an array of members, of an enumeration
+class.
+
+An empty array of an enumeration class counts as well.
+@seealso{enumeration, isobject}
+@end deftypefn */)
+{
+  if (args.length () != 1)
+    print_usage ();
+
+  octave_value arg = args(0);
+
+  if (! arg.is_classdef_object ())
+    return ovl (false);
+
+  cdef_class cls = to_cdef (arg).get_class ();
+
+  return ovl (cls.ok () && cls.is_enumeration ());
+}
+
+/*
+%!assert (isenum (5), false)
+%!assert (isenum ("Red"), false)
+%!assert (isenum (inputParser ()), false)
+
+%!error <Invalid call> isenum ()
+%!error <Invalid call> isenum (1, 2)
 */
 
 // FIXME: Need to implement the -full option.

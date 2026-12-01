@@ -519,9 +519,9 @@ the error that was caught.
 @deftypefn {} {} classdef
 Begin a classdef block.
 @c NOTE: Use Octave @xseealso macro in order to point at the keyword
-@c       documentation for "properties" and "methods" rather than the function
-@c       documentation.
-@xseealso{@ref{XREFkwpropertyproperties,,properties}, @ref{XREFkwpropertymethods,,methods}, @ref{XREFevents,,events}, @ref{XREFenumeration,,enumeration}}
+@c       documentation for "properties", "methods", and "enumeration" rather
+@c       than the function documentation.
+@xseealso{@ref{XREFkwpropertyproperties,,properties}, @ref{XREFkwpropertymethods,,methods}, @ref{XREFevents,,events}, @ref{XREFkwpropertyenumeration,,enumeration}}
 @end deftypefn
 continue
 @c liboctinterp/parse-tree/oct-parse.yy
@@ -609,7 +609,9 @@ Terminate a classdef definition.
 -*- texinfo -*-
 @deftypefn {} {} endenumeration
 Terminate an enumeration block in a classdef definition.
-@seealso{enumeration}
+@c NOTE: Use Octave @xseealso macro in order to point at keyword 'enumeration',
+@c       rather than function.
+@xseealso{@ref{XREFkwpropertyenumeration,,enumeration}}
 @end deftypefn
 endevents
 @c liboctinterp/parse-tree/oct-parse.yy
@@ -697,12 +699,15 @@ Terminate a while loop.
 See @code{while} for an example.
 @seealso{do, while}
 @end deftypefn
-enumeration
-@c liboctinterp/parse-tree/oct-parse.yy
--*- texinfo -*-
-@deftypefn {} {} enumeration
-Begin an enumeration block in a classdef definition.
-@end deftypefn
+@c ## FIXME: Can't have duplicate DOCSTRING entries.  The function enumeration()
+@c ##        already has a docstring which overrides this keyword definition.
+@c ##        If this is fixed, place \x1d char before keyword "enumeration".
+@c ## enumeration
+@c ## @c liboctinterp/parse-tree/oct-parse.yy
+@c ## -*- texinfo -*-
+@c ## @deftypefn {} {} enumeration
+@c ## Begin an enumeration block in a classdef definition.
+@c ## @end deftypefn
 events
 @c liboctinterp/parse-tree/oct-parse.yy
 -*- texinfo -*-

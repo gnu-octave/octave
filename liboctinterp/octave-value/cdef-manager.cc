@@ -627,6 +627,37 @@ cdef_manager::initialize ()
   meta_dynamicproperty.set_class (m_meta_class);
   register_class (meta_dynamicproperty);
 
+  // A member of an enumeration class, as listed in the EnumerationMemberList
+  // of its class.  Matlab now names this class
+  // matlab.metadata.EnumerationMember and keeps this name as an alias.
+
+  m_meta_enumerated_value
+    = cdef_class ("meta.EnumeratedValue", metadata_properties);
+  m_meta_enumerated_value.mark_as_meta_class ();
+  m_meta_enumerated_value.set_class (m_meta_class);
+  register_class (m_meta_enumerated_value);
+
+  const std::vector<std::pair<const char *, octave_value>> enum_value_props {
+    {"Name", ""},
+    {"Description", ""},
+    {"DetailedDescription", ""},
+    {"Hidden", false},
+    {"DefiningClass", Matrix ()}
+  };
+
+  for (const auto& [pname, dflt] : enum_value_props)
+    m_meta_enumerated_value.install_property (
+      cdef_property (
+        m_meta_enumerated_value,
+        pname,
+        cdef_property_opt_properties {
+          .default_value = dflt,
+          .get_access = "public",
+          .set_access = "private"
+        }
+      )
+    );
+
   m_meta_class.install_property (
     cdef_property (
       m_meta_class,
@@ -692,6 +723,17 @@ cdef_manager::initialize ()
       "Enumeration",
       cdef_property_opt_properties {
         .default_value = false,
+        .get_access = "public",
+        .set_access = "private"
+      }
+    )
+  );
+
+  m_meta_class.install_property (
+    cdef_property (
+      m_meta_class,
+      "EnumerationMemberList",
+      cdef_property_opt_properties {
         .get_access = "public",
         .set_access = "private"
       }
@@ -1541,6 +1583,7 @@ cdef_manager::initialize ()
   m_meta_package.put ("InferiorClasses", empty_class_list);
   meta_event.put ("InferiorClasses", empty_class_list);
   meta_dynamicproperty.put ("InferiorClasses", empty_class_list);
+  m_meta_enumerated_value.put ("InferiorClasses", empty_class_list);
 
   m_meta.install_class (m_meta_class, "class");
   m_meta.install_class (m_meta_property, "property");
@@ -1548,6 +1591,7 @@ cdef_manager::initialize ()
   m_meta.install_class (m_meta_package, "package");
   m_meta.install_class (meta_event, "event");
   m_meta.install_class (meta_dynamicproperty, "dynamicproperty");
+  m_meta.install_class (m_meta_enumerated_value, "EnumeratedValue");
 
   symbol_table& symtab = m_interpreter.get_symbol_table ();
 

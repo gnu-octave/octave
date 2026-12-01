@@ -2948,6 +2948,14 @@ attempt_type_conversion (const octave_value& ov, const std::string& dtype)
     }
   else
     {
+      // An enumeration class converts the name of a member to that member,
+      // whether or not it defines a constructor.
+
+      cdef_class enum_cls = lookup_class (dtype, false, false);
+
+      if (enum_cls.ok () && enum_cls.is_enumeration ())
+        return enum_cls.construct (ovl (ov));
+
       // No conversion function available.  Try the constructor for the
       // dispatch type.
       // We can't go purely through the symbol table here, we have to

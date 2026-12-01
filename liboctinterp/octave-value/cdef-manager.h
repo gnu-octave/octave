@@ -117,6 +117,10 @@ public:
   const cdef_class& meta_property () const { return m_meta_property; }
   const cdef_class& meta_method () const { return m_meta_method; }
   const cdef_class& meta_package () const { return m_meta_package; }
+  const cdef_class& meta_enumerated_value () const
+  {
+    return m_meta_enumerated_value;
+  }
 
   const cdef_package& meta () const { return m_meta; }
 
@@ -152,6 +156,7 @@ private:
   cdef_class m_meta_property;
   cdef_class m_meta_method;
   cdef_class m_meta_package;
+  cdef_class m_meta_enumerated_value;
   cdef_package m_meta;
 
 };

@@ -136,6 +136,7 @@ include bug-67403/module.mk
 include bug-67964/module.mk
 include class-concat/module.mk
 include classdef-breakpoints/module.mk
+include classdef-enum/module.mk
 include classdef-load-save/module.mk
 include classdef-methods/module.mk
 include classdef-methods-folder/module.mk

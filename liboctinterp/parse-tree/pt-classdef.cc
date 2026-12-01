@@ -205,8 +205,8 @@ tree_classdef_event_list::~tree_classdef_event_list ()
 
 // Classdef enum
 
-tree_classdef_enum::tree_classdef_enum (tree_identifier *i, const token& open_paren, tree_expression *e, const token& close_paren)
-  : m_id (i), m_open_paren (open_paren), m_expr (e), m_close_paren (close_paren)
+tree_classdef_enum::tree_classdef_enum (tree_identifier *i, const token& open_paren, tree_argument_list *args, const token& close_paren)
+  : m_id (i), m_open_paren (open_paren), m_args (args), m_close_paren (close_paren)
 { }
 
 // Classdef enum_list

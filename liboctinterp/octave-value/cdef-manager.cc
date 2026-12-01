@@ -28,6 +28,7 @@
 #endif
 
 #include <algorithm>
+#include <set>
 #include <vector>
 
 #include "boolNDArray.h"
@@ -1685,6 +1686,33 @@ cdef_manager::find_class (const std::string& name, bool error_if_not_found,
     }
 
   return cdef_class ();
+}
+
+//! Return the class that stands for the built-in class @p name as the
+//! superclass of an enumeration class, or an invalid class if @p name is not
+//! a numeric or logical class.  The class has no properties and no methods,
+//! and it is not registered, so that only such a superclass list reaches it.
+cdef_class
+cdef_manager::builtin_superclass (const std::string& name)
+{
+  static const std::set<std::string> names
+    = {"double", "single", "logical", "int8", "int16", "int32", "int64",
+       "uint8", "uint16", "uint32", "uint64"};
+
+  if (names.find (name) == names.end ())
+    return cdef_class ();
+
+  auto it = m_builtin_superclasses.find (name);
+
+  if (it != m_builtin_superclasses.end ())
+    return it->second;
+
+  cdef_class cls (name, cdef_class_opt_properties {});
+  cls.set_class (m_meta_class);
+
+  m_builtin_superclasses[name] = cls;
+
+  return cls;
 }
 
 octave_value

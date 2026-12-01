@@ -122,9 +122,11 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `==`, `isequal`, `ismember`, `switch`, and the `strcmp` functions, and the
   set functions return members in the order in which the class defines them.
   The new functions `enumeration` and `isenum` list and test members, and
-  `mc.EnumerationMemberList` holds `meta.EnumeratedValue` objects.
-  Enumerations derived from built-in types, such as `int32`, and saving
-  members to files are not supported yet.
+  `mc.EnumerationMemberList` holds `meta.EnumeratedValue` objects.  An
+  enumeration class may derive from a numeric class or from `logical`, as in
+  `classdef Level < int32`: its members have values, behave as those values
+  in operators and built-in functions, and sort and compare by value.  Saving
+  members to files is not supported yet.
 
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also

@@ -1203,22 +1203,85 @@ through every reference to that member.  Calling the class creates no new
 object: it converts the name of a member, or a cell array of names, to the
 members, so @code{Color ("Green")} is @code{Color.Green}, and so is the text
 @qcode{"Green"} in a concatenation with members, as in
-@code{[Color.Red, "Green"]}.  An array of members grows with the first member
-of the class.
+@code{[Color.Red, "Green"]}.  A member of the class converts to itself.  An
+array of members grows with the first member of the class.
 
 A member equals itself, and its own name given as text, with @code{==},
 @code{!=}, @code{isequal}, @code{ismember}, and the @code{strcmp} family of
-functions.  A @code{switch} statement matches a member against a member or
-against its name.  @code{char} and @code{cellstr} return the names of members.
+functions.  A @code{switch} statement compares a member, given either as the
+value or as a @code{case} label, with @code{==}, so a member matches itself and
+its name.  @code{char} and @code{cellstr} return the names of members.
 
 The set functions @code{union}, @code{intersect}, @code{setdiff}, and
-@code{setxor} accept arrays of members.  They return the members in the order
-in which the class defines them, or in the order of their arguments with the
+@code{setxor} accept arrays of members.  Unless the class derives from a
+built-in class, as described below, they return the members in the order in
+which the class defines them, or in the order of their arguments with the
 @qcode{"stable"} option.  Given text as well, they return names.
 
-Members cannot be sorted, and arithmetic operators are not defined for them.
-Members of a value class have no ordering operators either, while members of
-a handle class are ordered as any handle objects are.
+Unless the class derives from a built-in class, members cannot be sorted, and
+arithmetic operators are not defined for them.  Members of a value class have
+no ordering operators either, while members of a handle class are ordered as
+any handle objects are.  The colon operator is not defined for members of any
+enumeration class.
+
+An enumeration class may derive from a numeric class or from @code{logical}.
+Each member then has one real value of that class: the argument of the member,
+converted by the built-in class, or the value that the constructor passes to the
+built-in class:
+
+@example
+@group
+classdef Level < int32
+  enumeration
+    Low (1)
+    High (10)
+  endenumeration
+endclassdef
+
+classdef Doubled < int32
+  methods
+    function obj = Doubled (x)
+      obj@@int32 (2 * x);
+    endfunction
+  endmethods
+
+  enumeration
+    One (1)
+    Two (2)
+  endenumeration
+endclassdef
+@end group
+@end example
+
+@noindent
+Such a class cannot have properties, and it cannot derive from more than one
+built-in class.  Onlay a built-in class can be the superclass of an enumeration
+class.  A name whose value equals that of a member defined before it is another
+name for that member; NaN counts as the value of a member whose value is NaN.
+A method of the class cannot call a method of the built-in class as in
+@code{plus@@int32 (a, b)}; it calls the function on the values instead, as in
+@code{plus (int32 (a), int32 (b))}.
+
+A member is an object of its class, as @code{class} and @code{isobject} report,
+e.g., @code{isa (Level.High, "int32")} is true.  In most other uses it behaves
+as its value.  Conversion functions such as @code{double} and @code{int32}
+return the value.  Operators and functions that the class does not define, such
+as @code{+}, @code{<}, @code{mod}, @code{sum}, or @code{max}, work on the values
+using the values of the built-in class, so @code{Level.High + 1} is
+@code{int32 (11)}.  A member can be used as an index, and the bit functions,
+@code{sprintf}, and @code{num2str} use these values.  A function that tests the
+class name of its argument, rather than its type, may refuse a member, and a MEX
+file receives a member as an object.
+
+Members remain members in concatenation, indexing, @code{sort}, @code{unique},
+@code{mode}, and @code{num2cell}, and so does the median of an odd number of
+members; they sort by value.  A member equals a number with its value and text
+with its name, with @code{==}, @code{isequal}, @code{ismember}, and in a
+@code{switch} statement.  Calling the class converts a number to the member
+with that value, after the built-in class has converted it, so
+@code{Level (10)} is @code{Level.High}; concatenation and indexed assignment
+convert numbers in the same way.  The set functions return members sorted by
+value.
 
 @DOCSTRING(enumeration)
 

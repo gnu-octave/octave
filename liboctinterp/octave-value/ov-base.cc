@@ -1243,6 +1243,13 @@ octave_base_value::numeric_assign (const std::string& type,
 
       octave_value tmp_rhs = octave::attempt_type_conversion (rhs, cname);
 
+      // A member of an enumeration class derived from a built-in class has
+      // the conversion methods of its built-in class in Matlab: convert its
+      // value with the built-in function.
+
+      if (! tmp_rhs.is_defined () && (rhs.isnumeric () || rhs.islogical ()))
+        tmp_rhs = octave::feval (cname, ovl (rhs), 1)(0);
+
       if (! tmp_rhs.is_defined () || tmp_rhs.isobject ())
         error ("operator =: value of class '%s' is not convertible to '%s'",
                rhs.class_name ().c_str (), cname.c_str ());

@@ -2,9 +2,15 @@ classdef_enum_TEST_FILES = \
   %reldir%/+enumpk/PColor.m \
   %reldir%/BadArgEnum.m \
   %reldir%/BadAttrEnum.m \
+  %reldir%/Byte.m \
+  %reldir%/CharEnum.m \
   %reldir%/classdef-enum.tst \
   %reldir%/Coin.m \
   %reldir%/Color.m \
+  %reldir%/CtorSum.m \
+  %reldir%/DblComplex.m \
+  %reldir%/DblEnum.m \
+  %reldir%/DblNaNEnum.m \
   %reldir%/DerivedEnum.m \
   %reldir%/DispEnum.m \
   %reldir%/DupEnum.m \
@@ -12,14 +18,36 @@ classdef_enum_TEST_FILES = \
   %reldir%/EnumBase.m \
   %reldir%/EnumEmptyCtor.m \
   %reldir%/EnumForeignCtor.m \
+  %reldir%/EnumMixin.m \
   %reldir%/HColor.m \
   %reldir%/HDelEnum.m \
   %reldir%/HidEnum.m \
   %reldir%/HidFalseEnum.m \
   %reldir%/HState.m \
+  %reldir%/Int64Enum.m \
+  %reldir%/IntColon.m \
+  %reldir%/IntCtorEarly.m \
+  %reldir%/IntCtorNoSuper.m \
+  %reldir%/IntCtorOtherVar.m \
+  %reldir%/IntCtorTwice.m \
+  %reldir%/IntHandle.m \
+  %reldir%/IntMixin.m \
+  %reldir%/IntNotEnum.m \
+  %reldir%/IntNoValue.m \
+  %reldir%/IntProp.m \
+  %reldir%/IntPropMixin.m \
+  %reldir%/IntSingle.m \
+  %reldir%/IntTwoArgs.m \
+  %reldir%/IntVecArg.m \
   %reldir%/LazyFail.m \
+  %reldir%/Level.m \
+  %reldir%/LevelAlias.m \
   %reldir%/NameInCtor.m \
+  %reldir%/OnOff.m \
   %reldir%/OtherRef.m \
+  %reldir%/PropMixin.m \
+  %reldir%/Rank.m \
+  %reldir%/Ratio.m \
   %reldir%/ReturnsMember.m \
   %reldir%/Rgb.m \
   %reldir%/SelfArgEnum.m \

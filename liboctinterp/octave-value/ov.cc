@@ -28,6 +28,7 @@
 #endif
 
 #include <cmath>
+#include <initializer_list>
 
 #include <type_traits>
 
@@ -3391,6 +3392,19 @@ colon_op (const octave_value& base, const octave_value& increment_arg,
       interpreter& interp = __get_interpreter__ ();
 
       symbol_table& symtab = interp.get_symbol_table ();
+
+      // An enumeration class has no colon operator unless it defines one,
+      // even an enumeration class derived from a built-in class.
+
+      for (const octave_value *arg : {&base, &increment_arg, &limit})
+        {
+          if (arg->is_classdef_object ()
+              && arg->classdef_object_value ()->is_enum_value ()
+              && symtab.find_method ("colon",
+                                     arg->class_name ()).is_undefined ())
+            error ("colon operator not defined for the enumeration class '%s'",
+                   arg->class_name ().c_str ());
+        }
 
       octave_value fcn = symtab.find_function ("colon", tmp1);
 

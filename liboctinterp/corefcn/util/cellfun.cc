@@ -2051,7 +2051,12 @@ num2cell (x, [1, 2])
   if (nargin > 1)
     dimv = args(1).int_vector_value (true);
 
-  if (array.islogical ())
+  // An object, even a member of an enumeration class derived from a
+  // built-in class, stays an object.
+
+  if (array.isobject ())
+    retval = do_object2cell (array, dimv);
+  else if (array.islogical ())
     retval = do_num2cell (array.bool_array_value (), dimv);
   else if (array.is_char_matrix ())
     retval = do_num2cell (array.char_array_value (), dimv);
@@ -2091,8 +2096,6 @@ num2cell (x, [1, 2])
             retval = do_num2cell (array.array_value (), dimv);
         }
     }
-  else if (array.isobject ())
-    retval = do_object2cell (array, dimv);
   else if (array.isstruct ())
     retval = do_num2cell (array.map_value (), dimv);
   else if (array.iscell ())
@@ -2454,7 +2457,10 @@ mat2cell (x, [3,1])
   if (sparse && nargin > 3)
     error ("mat2cell: sparse arguments only support 2-D indexing");
 
-  switch (a.builtin_type ())
+  // An object, even a member of an enumeration class derived from a
+  // built-in class, is split as an object.
+
+  switch (a.isobject () ? btyp_unknown : a.builtin_type ())
     {
     case btyp_double:
       {

@@ -351,7 +351,20 @@ private:
 
     OCTINTERP_API cdef_object create_enum_member (const std::string& nm);
 
+    OCTINTERP_API cdef_object enum_member_by_value (const octave_value& val);
+
     OCTINTERP_API octave_value enum_member_list () const;
+
+    //! Record that this enumeration class derives from the built-in class
+    //! @p nm.
+    void set_builtin_base (const std::string& nm) { m_builtin_base = nm; }
+
+    //! The built-in class this enumeration class derives from, or an empty
+    //! string.
+    const std::string& builtin_base () const { return m_builtin_base; }
+
+    OCTINTERP_API void set_member_value (cdef_object& obj,
+                                         const octave_value_list& args);
 
     //! Mark the definition of the enumeration members as under way or
     //! finished.
@@ -501,6 +514,10 @@ private:
     // member used in the arguments of another member is then created alone.
 
     bool m_enum_defining = false;
+
+    // The built-in class this enumeration class derives from, if any.
+
+    std::string m_builtin_base;
 
     // Utility iterator typedefs.
 
@@ -780,9 +797,29 @@ public:
     return get_rep ()->enum_member (nm);
   }
 
+  cdef_object enum_member_by_value (const octave_value& val)
+  {
+    return get_rep ()->enum_member_by_value (val);
+  }
+
   void set_enum_defining (bool flag)
   {
     get_rep ()->set_enum_defining (flag);
+  }
+
+  void set_builtin_base (const std::string& nm)
+  {
+    get_rep ()->set_builtin_base (nm);
+  }
+
+  const std::string& builtin_base () const
+  {
+    return get_rep ()->builtin_base ();
+  }
+
+  void set_member_value (cdef_object& obj, const octave_value_list& args)
+  {
+    get_rep ()->set_member_value (obj, args);
   }
 
   void mark_as_meta_class () { get_rep ()->mark_as_meta_class (); }

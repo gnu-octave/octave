@@ -179,6 +179,15 @@ public:
     err_invalid_object ("set_enum_member_name");
   }
 
+  //! The built-in value of a member of an enumeration class derived from a
+  //! built-in class, or an undefined value for any other object.
+  virtual octave_value builtin_value () const { return octave_value (); }
+
+  virtual void set_builtin_value (const octave_value&)
+  {
+    err_invalid_object ("set_builtin_value");
+  }
+
   OCTINTERP_API std::string class_name () const;
 
   virtual void mark_for_construction (const cdef_class&)
@@ -337,6 +346,13 @@ public:
   void set_enum_member_name (const std::string& nm)
   {
     m_rep->set_enum_member_name (nm);
+  }
+
+  octave_value builtin_value () const { return m_rep->builtin_value (); }
+
+  void set_builtin_value (const octave_value& val)
+  {
+    m_rep->set_builtin_value (val);
   }
 
   Array<cdef_object> array_value () const
@@ -767,6 +783,10 @@ public:
     m_enum_member_name = nm;
   }
 
+  octave_value builtin_value () const { return m_builtin_value; }
+
+  void set_builtin_value (const octave_value& val) { m_builtin_value = val; }
+
 protected:
 
   // Object property values
@@ -779,12 +799,17 @@ protected:
   //! member is the same member.
   std::string m_enum_member_name;
 
+  //! The value of a member of an enumeration class derived from a built-in
+  //! class, undefined for any other object.
+  octave_value m_builtin_value;
+
 protected:
 
   // Restricted object copying!
   cdef_object_scalar (const cdef_object_scalar& obj)
     : cdef_object_base (obj), m_map (obj.m_map), m_ctor_list (obj.m_ctor_list),
-      m_enum_member_name (obj.m_enum_member_name)
+      m_enum_member_name (obj.m_enum_member_name),
+      m_builtin_value (obj.m_builtin_value)
   { }
 };
 

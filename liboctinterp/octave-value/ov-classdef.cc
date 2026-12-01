@@ -37,6 +37,7 @@
 #include "byte-swap.h"
 
 #include "cdef-class.h"
+#include "cdef-manager.h"
 #include "cdef-method.h"
 #include "cdef-package.h"
 #include "cdef-property.h"
@@ -1293,9 +1294,261 @@ octave_classdef::short_disp (std::ostream& os) const
   os << "[" << size_dims (m_object).str () << " " << class_name () << "]";
 }
 
+//! The values of a member, or of an array of members, of an enumeration
+//! class derived from a built-in class, as an array of that class, or an
+//! undefined value for any other object.
+octave_value
+octave_classdef::builtin_value () const
+{
+  builtin_type_t btyp = builtin_type ();
+
+  if (btyp == btyp_unknown)
+    return octave_value ();
+
+  if (! m_object.is_array ())
+    return m_object.builtin_value ();
+
+  Array<octave::cdef_object> arr = m_object.array_value ();
+
+  octave_idx_type n = arr.numel ();
+
+  switch (btyp)
+    {
+#define BUILTIN_VALUE_ARRAY(BTYP, NDA, FCN)                             \
+    case BTYP:                                                          \
+      {                                                                 \
+        NDA val (arr.dims ());                                          \
+                                                                        \
+        for (octave_idx_type i = 0; i < n; i++)                         \
+          val.xelem (i) = arr.xelem (i).builtin_value ().FCN ();        \
+                                                                        \
+        return octave_value (val);                                      \
+      }
+
+      BUILTIN_VALUE_ARRAY (btyp_double, NDArray, double_value)
+      BUILTIN_VALUE_ARRAY (btyp_float, FloatNDArray, float_value)
+      BUILTIN_VALUE_ARRAY (btyp_int8, int8NDArray, int8_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_int16, int16NDArray, int16_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_int32, int32NDArray, int32_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_int64, int64NDArray, int64_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_uint8, uint8NDArray, uint8_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_uint16, uint16NDArray, uint16_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_uint32, uint32NDArray, uint32_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_uint64, uint64NDArray, uint64_scalar_value)
+      BUILTIN_VALUE_ARRAY (btyp_bool, boolNDArray, bool_value)
+
+#undef BUILTIN_VALUE_ARRAY
+
+    default:
+      return octave_value ();
+    }
+}
+
+builtin_type_t
+octave_classdef::builtin_type () const
+{
+  if (! m_object.ok ())
+    return btyp_unknown;
+
+  std::string base = m_object.get_class ().builtin_base ();
+
+  if (base.empty ())
+    return btyp_unknown;
+
+  for (int i = 0; i < btyp_num_types; i++)
+    if (btyp_class_name[i] == base)
+      return static_cast<builtin_type_t> (i);
+
+  return btyp_unknown;
+}
+
+bool
+octave_classdef::is_true () const
+{
+  octave_value val = builtin_value ();
+
+  return val.is_defined () ? val.is_true () : octave_base_value::is_true ();
+}
+
+octave_value
+octave_classdef::all (int dim) const
+{
+  octave_value val = builtin_value ();
+
+  return val.is_defined () ? val.all (dim) : octave_base_value::all (dim);
+}
+
+octave_value
+octave_classdef::any (int dim) const
+{
+  octave_value val = builtin_value ();
+
+  return val.is_defined () ? val.any (dim) : octave_base_value::any (dim);
+}
+
+#define FORWARD_TO_BUILTIN_VALUE_ARG(TYPE, FCN)                         \
+  TYPE                                                                  \
+  octave_classdef::FCN (bool flag) const                                \
+  {                                                                     \
+    octave_value val = builtin_value ();                                \
+                                                                        \
+    return (val.is_defined () ? val.FCN (flag)                          \
+            : octave_base_value::FCN (flag));                           \
+  }
+
+FORWARD_TO_BUILTIN_VALUE_ARG (double, double_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (float, float_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (Matrix, matrix_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (FloatMatrix, float_matrix_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (NDArray, array_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (FloatNDArray, float_array_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (Complex, complex_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (FloatComplex, float_complex_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (ComplexMatrix, complex_matrix_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (FloatComplexMatrix, float_complex_matrix_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (ComplexNDArray, complex_array_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (FloatComplexNDArray, float_complex_array_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (bool, bool_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (boolMatrix, bool_matrix_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (boolNDArray, bool_array_value)
+FORWARD_TO_BUILTIN_VALUE_ARG (octave::idx_vector, index_vector)
+
+#undef FORWARD_TO_BUILTIN_VALUE_ARG
+
+#define FORWARD_TO_BUILTIN_VALUE(TYPE, FCN)                             \
+  TYPE                                                                  \
+  octave_classdef::FCN () const                                         \
+  {                                                                     \
+    octave_value val = builtin_value ();                                \
+                                                                        \
+    return val.is_defined () ? val.FCN () : octave_base_value::FCN ();  \
+  }
+
+FORWARD_TO_BUILTIN_VALUE (octave_idx_type, nnz)
+FORWARD_TO_BUILTIN_VALUE (octave_int8, int8_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_int16, int16_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_int32, int32_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_int64, int64_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_uint8, uint8_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_uint16, uint16_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_uint32, uint32_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (octave_uint64, uint64_scalar_value)
+FORWARD_TO_BUILTIN_VALUE (int8NDArray, int8_array_value)
+FORWARD_TO_BUILTIN_VALUE (int16NDArray, int16_array_value)
+FORWARD_TO_BUILTIN_VALUE (int32NDArray, int32_array_value)
+FORWARD_TO_BUILTIN_VALUE (int64NDArray, int64_array_value)
+FORWARD_TO_BUILTIN_VALUE (uint8NDArray, uint8_array_value)
+FORWARD_TO_BUILTIN_VALUE (uint16NDArray, uint16_array_value)
+FORWARD_TO_BUILTIN_VALUE (uint32NDArray, uint32_array_value)
+FORWARD_TO_BUILTIN_VALUE (uint64NDArray, uint64_array_value)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_double)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_single)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_int8)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_int16)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_int32)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_int64)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_uint8)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_uint16)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_uint32)
+FORWARD_TO_BUILTIN_VALUE (octave_value, as_uint64)
+
+#undef FORWARD_TO_BUILTIN_VALUE
+
+octave_value
+octave_classdef::map (unary_mapper_t umap) const
+{
+  octave_value val = builtin_value ();
+
+  return val.is_defined () ? val.map (umap) : octave_base_value::map (umap);
+}
+
+octave_value
+builtin_value_or_self (const octave_value& val)
+{
+  if (val.is_classdef_object ())
+    {
+      octave_value bval = val.classdef_object_value ()->builtin_value ();
+
+      if (bval.is_defined ())
+        return bval;
+    }
+
+  return val;
+}
+
+octave_value
+octave_classdef::sort (octave_idx_type dim, sortmode mode) const
+{
+  Array<octave_idx_type> sidx;
+
+  return sort (sidx, dim, mode);
+}
+
+//! Sort a member, or an array of members, of an enumeration class derived
+//! from a built-in class by value along dimension @p dim, returning the
+//! members in that order and their positions in @p sidx.
+octave_value
+octave_classdef::sort (Array<octave_idx_type>& sidx, octave_idx_type dim,
+                       sortmode mode) const
+{
+  octave_value val = builtin_value ();
+
+  if (val.is_undefined ())
+    return octave_base_value::sort (sidx, dim, mode);
+
+  val.sort (sidx, dim, mode);
+
+  if (! m_object.is_array ())
+    return octave_value (new octave_classdef (m_object));
+
+  // Element I of the result is the element of the same position along every
+  // other dimension and at position SIDX(I) along DIM.
+
+  Array<octave::cdef_object> arr = m_object.array_value ();
+
+  const dim_vector& dv = arr.dims ();
+
+  octave_idx_type stride = 1;
+  for (octave_idx_type k = 0; k < dim && k < dv.ndims (); k++)
+    stride *= dv(k);
+
+  octave_idx_type len = (dim < dv.ndims () ? dv(dim) : 1);
+
+  Array<octave::cdef_object> out (dv);
+
+  for (octave_idx_type i = 0; i < arr.numel (); i++)
+    {
+      octave_idx_type pos = (i / stride) % len;
+
+      out.xelem (i) = arr.xelem (i + (sidx.xelem (i) - pos) * stride);
+    }
+
+  return octave::to_ov (octave::cdef_object (out, m_object.get_class ()));
+}
+
+sortmode
+octave_classdef::issorted (sortmode mode) const
+{
+  octave_value val = builtin_value ();
+
+  return (val.is_defined () ? val.issorted (mode)
+          : octave_base_value::issorted (mode));
+}
+
 bool
 octave_classdef::is_instance_of (const std::string& cls_name) const
 {
+  // The built-in class that an enumeration class derives from is not
+  // registered.
+
+  if (m_object.ok ())
+    {
+      std::string base = m_object.get_class ().builtin_base ();
+
+      if (! base.empty () && cls_name == base)
+        return true;
+    }
+
   octave::cdef_class cls = octave::lookup_class (cls_name, false, false);
 
   if (cls.ok ())
@@ -1433,11 +1686,32 @@ octave_classdef_superclass_ref::execute (octave::tree_evaluator& tw,
   std::string cname = m_class_name;
 
   // CLS is the superclass.  The lookup_class function handles
-  // pkg.class names.
+  // pkg.class names.  The built-in class that an enumeration class derives
+  // from is not registered.
 
-  octave::cdef_class cls = octave::lookup_class (cname);
+  bool builtin_super = (cname == ctx.builtin_base ());
 
-  if (in_constructor)
+  octave::cdef_class cls
+    = (builtin_super
+       ? octave::__get_cdef_manager__ ().builtin_superclass (cname)
+       : octave::lookup_class (cname));
+
+  if (in_constructor && builtin_super)
+    {
+      // Calling the constructor of the built-in class sets the value of the
+      // object.
+
+      if (! is_constructed_object (tw, mname))
+        error ("cannot call superclass constructor with variable '%s'",
+               mname.c_str ());
+
+      octave_value sym = tw.varval (mname);
+
+      ctx.set_member_value (octave::to_cdef_ref (sym), idx);
+
+      retval(0) = sym;
+    }
+  else if (in_constructor)
     {
       if (! is_direct_superclass (cls, ctx))
         error ("'%s' is not a direct superclass of '%s'",
@@ -1672,6 +1946,11 @@ in a column array @var{m} and their names in a column cell array @var{s}, both
 in the order in which the class defines them.  Members defined in an
 @code{enumeration} block with the @code{Hidden} attribute are left out.
 
+In a class derived from a built-in class, a name whose value equals that of a
+member defined before it is an alias of that member.  The list leaves the
+alias out, while @var{s} includes its name and @var{m} the member it refers
+to.
+
 For a class that is not an enumeration class, display a message saying so,
 or return an empty @var{m} and an empty column cell array @var{s}.
 @seealso{isenum, properties, methods}
@@ -1743,8 +2022,14 @@ or return an empty @var{m} and an empty column cell array @var{s}.
     {
       octave_stdout << "enumerations for class " << class_name << ":\n\n";
 
+      // An alias, a member of a class derived from a built-in class with the
+      // value of a member defined earlier, is left out.
+
+      bool has_aliases = ! cls.builtin_base ().empty ();
+
       for (const auto& nm : names)
-        octave_stdout << "  " << nm << "\n";
+        if (! has_aliases || cls.enum_member (nm).enum_member_name () == nm)
+          octave_stdout << "  " << nm << "\n";
 
       octave_stdout << std::endl;
 

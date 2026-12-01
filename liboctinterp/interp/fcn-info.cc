@@ -270,6 +270,16 @@ static builtin_type_t (* build_sup_table ())[btyp_num_types]
   return sup_table;
 }
 
+// An object dispatches on its class, even a member of an enumeration class
+// derived from a built-in class, which answers the built-in type of its
+// value.
+
+static builtin_type_t
+dispatch_builtin_type (const octave_value& val)
+{
+  return val.isobject () ? btyp_unknown : val.builtin_type ();
+}
+
 std::string
 get_dispatch_type (const octave_value_list& args,
                    builtin_type_t& builtin_type)
@@ -282,12 +292,12 @@ get_dispatch_type (const octave_value_list& args,
   if (n > 0)
     {
       int i = 0;
-      builtin_type = args(0).builtin_type ();
+      builtin_type = dispatch_builtin_type (args(0));
       if (builtin_type != btyp_unknown)
         {
           for (i = 1; i < n; i++)
             {
-              builtin_type_t bti = args(i).builtin_type ();
+              builtin_type_t bti = dispatch_builtin_type (args(i));
               if (bti != btyp_unknown)
                 builtin_type = sup_table[builtin_type][bti];
               else
@@ -309,7 +319,7 @@ get_dispatch_type (const octave_value_list& args,
             {
               octave_value arg = args(j);
 
-              if (arg.builtin_type () == btyp_unknown)
+              if (dispatch_builtin_type (arg) == btyp_unknown)
                 {
                   std::string cname = arg.class_name ();
 

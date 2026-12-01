@@ -452,6 +452,351 @@
 %! assert (str, ["x =\n\n  1x1x2 Color enumeration array\n\n", ...
 %!               "ans(:,:,1) =\n\n    Red\n\nans(:,:,2) =\n\n    Blue\n\n"]);
 %!assert (evalc ("x = DispEnum.A"), "x =\n\ncustom disp\n\n")
+
+## An enumeration class may derive from a numeric or logical class.  Each
+## member is an object of the class whose value is of the built-in class.
+%!assert (class (Level.High), "Level")
+%!assert (isobject (Level.High))
+%!assert (isenum (Level.High))
+%!assert (isa (Level.High, "int32"))
+%!assert (isa (Level.High, "integer"))
+%!assert (isa (Level.High, "numeric"))
+%!assert (isa (Level.High, "float"), false)
+%!assert (isa (Ratio.Half, "float"))
+%!assert (isinteger (Level.High))
+%!assert (isnumeric (Level.High))
+%!assert (islogical (OnOff.On))
+%!assert (isnumeric (Color.Red), false)
+%!assert (isa (DblEnum.Half, "double"))
+%!assert (isfloat (DblEnum.Half))
+%!assert (isa (inputParser (), {""}), false)
+%!test
+%! mc = ?Level;
+%! assert (mc.SuperclassList.Name, "int32");
+%!assert (evalc ("x = Level.High"), "x =\n\n  Level enumeration\n\n    High\n\n")
+%!assert (hello (IntMixin.A), "hello")
+
+## The value of a member is its argument converted by the built-in class, or
+## what the constructor gives the built-in class with obj@int32 (...).  A
+## member with the value of a member defined before it is that member.
+%!assert (int32 (Level.High), int32 (10))
+%!assert (int32 (LevelAlias.On), int32 (1))
+%!assert (int32 (CtorSum.B), int32 (4))
+%!assert (LevelAlias.None == LevelAlias.Off)
+%!assert (char (LevelAlias.None), "Off")
+%!assert (char (CtorSum.C), "B")
+%!assert (LevelAlias.None == "None", false)
+%!test
+%! [m, s] = enumeration ("LevelAlias");
+%! assert (cellstr (m), {"Off"; "Off"; "On"});
+%! assert (s, {"Off"; "None"; "On"});
+%!assert (evalc ("enumeration LevelAlias"),
+%!        "enumerations for class LevelAlias:\n\n  Off\n  On\n\n")
+
+%!error <in definition of enumeration member 'A' in class 'IntTwoArgs': too many input arguments: a member of an enumeration class derived from a built-in class has one value>
+%! IntTwoArgs.A;
+%!error <in definition of enumeration member 'A' in class 'IntVecArg': the value of a member of an enumeration class must be a scalar>
+%! IntVecArg.A;
+%!error <in definition of enumeration member 'A' in class 'IntNoValue': no value provided: an enumeration class derived from a built-in class needs one value for each member>
+%! IntNoValue.A;
+%!error <in definition of enumeration member 'A' in class 'IntCtorNoSuper': no value provided: an enumeration class derived from a built-in class needs one value for each member>
+%! IntCtorNoSuper.A;
+%!error <in definition of enumeration member 'A' in class 'IntCtorTwice': the constructor of the built-in class 'int32' can be called only once>
+%! IntCtorTwice.A;
+%!error <'IntNotEnum' cannot subclass the built-in class 'int32' because only an enumeration class can>
+%! IntNotEnum ();
+%!error <'CharEnum' cannot inherit from 'char', because it is sealed>
+%! CharEnum.A;
+%!error <non handle-compatible class: cannot mix handle and non-HandleCompatible classes>
+%! IntHandle.A;
+%!error <'IntSingle' cannot subclass both 'int32' and 'single' because a class can derive from only one built-in class>
+%! IntSingle.A;
+%!error <'IntProp' cannot define or inherit properties because it is an enumeration class derived from the built-in class 'int32'>
+%! IntProp.A;
+%!error <'IntPropMixin' cannot define or inherit properties because it is an enumeration class derived from the built-in class 'int32'>
+%! IntPropMixin.A;
+%!error <in definition of enumeration member 'A' in class 'DblComplex': the value of a member of an enumeration class must be real>
+%! DblComplex.A;
+%!error <in definition of enumeration member 'A' in class 'IntCtorEarly': the value of an object of the enumeration class 'IntCtorEarly' is not set yet>
+%! IntCtorEarly.A;
+%!error <in definition of enumeration member 'A' in class 'IntCtorOtherVar': cannot call superclass constructor with variable 'y'>
+%! IntCtorOtherVar.A;
+%!assert (int64 (Int64Enum.B) - int64 (Int64Enum.A), int64 (1))
+%!assert (Int64Enum.B == Int64Enum.A, false)
+
+## NaN is the value of a member whose value is NaN, so a later NaN member is
+## an alias and NaN converts to that member.  Members compare as their values
+## do, so a NaN member equals nothing, as in Matlab.
+%!assert (char (DblNaNEnum.Bad2), "Bad")
+%!assert (char (DblNaNEnum (NaN)), "Bad")
+%!test
+%! y = [DblNaNEnum.One, NaN];
+%! assert (char (y(2)), "Bad");
+%!assert (DblNaNEnum.Bad == DblNaNEnum.Bad, false)
+%!assert (isequal (DblNaNEnum.Bad, DblNaNEnum.Bad), false)
+%!assert (isequaln (DblNaNEnum.Bad, DblNaNEnum.Bad))
+%!assert (ismember (DblNaNEnum.Bad, [DblNaNEnum.One, DblNaNEnum.Bad]), false)
+%!test
+%! s = sort ([DblNaNEnum.Bad, DblNaNEnum.Two, DblNaNEnum.One]);
+%! assert (cellstr (s), {"One", "Two", "Bad"});
+%!test
+%! m = median ([DblNaNEnum.One, DblNaNEnum.Two, DblNaNEnum.Bad]);
+%! assert (char (m), "Bad");
+%!assert (median ([DblNaNEnum.One, DblNaNEnum.Two, DblNaNEnum.Bad], "omitnan"),
+%!        1.5)
+%!test
+%! m = median ([DblNaNEnum.One, DblNaNEnum.Bad, DblNaNEnum.Two, DblNaNEnum.Two],
+%!             "omitnan");
+%! assert (class (m), "DblNaNEnum");
+%! assert (char (m), "Two");
+
+## Functions and operators that the class does not define work on the
+## values, and give values of the built-in class.
+%!assert (double (Level.High), 10)
+%!assert (double ([Level.Low, Level.High]), [1, 10])
+%!assert (logical (Level.Low), true)
+%!assert (sprintf ("%d", Level.High), "10")
+%!assert (num2str ([Level.Low, Level.High]), num2str (int32 ([1, 10])))
+%!assert (Level.High + 1, int32 (11))
+%!assert (Level.High * 2.5, int32 (25))
+%!assert (Level.High + Level.Low, int32 (11))
+%!assert (-Level.High, int32 (-10))
+%!assert (Level.High > Level.Low)
+%!assert (Level.High > 5)
+%!assert (! Level.Low, false)
+%!assert (OnOff.On & true, true)
+%!assert (Byte.Big + 100, uint8 (255))
+%!assert (Ratio.Half + 1, single (1.5))
+%!assert (DblEnum.Half + 1, 1.5)
+%!assert (twice (Level.High), int32 (20))
+%!assert (mod (Level.High, 3), int32 (1))
+%!assert (abs (Level.High), int32 (10))
+%!assert (max ([Level.Low, Level.High]), int32 (10))
+%!assert (min ([Level.Low, Level.High]), int32 (1))
+%!assert (cumsum ([Level.Low, Level.High]), int32 ([1, 11]))
+%!assert (nnz ([Level.Low, Level.High]), 2)
+%!test
+%! x = (1:20) * 10;
+%! assert (x(Level.High), 100);
+%! assert (x([Level.Low, Level.High]), [10, 100]);
+%!test
+%! ok = false;
+%! if (Level.Low)
+%!   ok = true;
+%! endif
+%! assert (ok);
+%!test
+%! a = zeros (1, 3);
+%! a(2) = Level.High;
+%! assert (a, [0, 10, 0]);
+%!test
+%! a = zeros (1, 2, "int8");
+%! a(1) = Level.High;
+%! assert (a, int8 ([10, 0]));
+%!assert (logical (OnOff.On), true)
+%!test
+%! a = false (1, 2);
+%! a(1) = OnOff.On;
+%! assert (a, [true, false]);
+%!error <binary operator '\+' not implemented for 'int32 scalar' by 'int8 scalar' operations>
+%! x = Level.High + int8 (1);
+%!error <colon operator not defined for the enumeration class 'Level'>
+%! x = 1:Level.High;
+%!error <colon operator not defined for the enumeration class 'Level'>
+%! x = Level.Low:Level.High;
+%!error <colon operator not defined for the enumeration class 'Color'>
+%! x = 1:Color.Red;
+%!assert (IntColon.A:IntColon.B, "own colon")
+
+## The bit functions work on the values, as the methods of the built-in class
+## do in Matlab.
+%!assert (bitand (Level.High, 2), int32 (2))
+%!assert (bitor (Level.High, 1), int32 (11))
+%!assert (bitxor (Level.High, 3), int32 (9))
+%!assert (bitshift (Level.High, 1), int32 (20))
+%!assert (bitcmp (Byte.Big), uint8 (55))
+%!assert (bitset (Level.High, 1), int32 (11))
+
+## Members stay members in concatenation, indexing, sort, unique, mode, and
+## the median of an odd number of members.  They sort by value.
+%!test
+%! s = sort ([Level.High, Level.Low]);
+%! assert (class (s), "Level");
+%! assert (s == [Level.Low, Level.High]);
+%!test
+%! [~, i] = sort ([Level.High, Level.Low]);
+%! assert (i, [2, 1]);
+%!assert (sort ([Level.Low, Level.High], "descend") == [Level.High, Level.Low])
+%!assert (sort ([Rank.Three, Rank.One, Rank.Two]) == [Rank.One, Rank.Two, Rank.Three])
+%!test
+%! m = [Level.High, Level.Low; Level.Low, Level.High];
+%! assert (sort (m) == [Level.Low, Level.Low; Level.High, Level.High]);
+%! assert (sort (m, 2) == [Level.Low, Level.High; Level.Low, Level.High]);
+%!assert (issorted ([Level.Low, Level.High]))
+%!assert (issorted ([Level.High, Level.Low]), false)
+%!test
+%! x = cat (3, Level.High, Level.Low);
+%! [s, i] = sort (x, 3);
+%! assert (class (s), "Level");
+%! assert (s(1,1,1) == Level.Low);
+%! assert (s(1,1,2) == Level.High);
+%! assert (i, cat (3, 2, 1));
+%!test
+%! c = num2cell ([Level.Low, Level.High]);
+%! assert (class (c{1}), "Level");
+%! assert (c{2} == Level.High);
+%!test
+%! q = unique ([Level.High, Level.Low, Level.High]);
+%! assert (class (q), "Level");
+%! assert (q == [Level.Low, Level.High]);
+%!test
+%! [m, f, c] = mode ([Level.High, Level.Low, Level.High]);
+%! assert (class (m), "Level");
+%! assert (m == Level.High);
+%! assert (f, 2);
+%! assert (class (c{1}), "Level");
+%!assert (mode ([Level.Low, Level.High]) == Level.Low)
+%!assert (mode ([10, 10, 1], Level.Low), [10, 10, 1])
+%!test
+%! m = median ([Level.High, Level.Low, Level.High]);
+%! assert (class (m), "Level");
+%! assert (m == Level.High);
+%!assert (median ([Level.Low, Level.High]), int32 (6))
+%!assert (median ([Rank.One, Rank.Three]), int32 (2))
+%!test
+%! w = [Rank.One, Rank.Three; Rank.Three, Rank.Three; Rank.One, Rank.One];
+%! assert (class (median (w)), "Rank");
+%! assert (median (w, 2), int32 ([2; 3; 1]));
+%! assert (median (w, "all"), int32 (2));
+%! assert (median (w, [1, 2]), int32 (2));
+%!assert (median ([1, 2, 3], Level.Low), [1, 2, 3])
+%!assert (median ([Level.High, Level.Low, Level.High], "double"), 10)
+%!test
+%! v = [Level.Low, Level.High];
+%! assert (class (v), "Level");
+%! assert (class (v'), "Level");
+%! assert (class (v(2)), "Level");
+%! assert (class (repmat (Level.Low, 1, 2)), "Level");
+%!test
+%! x = Level.High;
+%! x(3) = Level.High;
+%! assert (x == [Level.High, Level.Low, Level.High]);
+
+## Calling the class converts a number to the member with that value, once
+## the built-in class has converted it, and so do concatenation and indexed
+## assignment.  A member of the class converts to itself.
+%!assert (Level (10) == Level.High)
+%!assert (Level (int8 (10)) == Level.High)
+%!assert (Level (10.4) == Level.High)
+%!assert (Level ([1, 10]) == [Level.Low, Level.High])
+%!assert (Level ("High") == Level.High)
+%!assert (Level (Level.High) == Level.High)
+%!assert (Color (Color.Red) == Color.Red)
+%!assert (OnOff (true) == OnOff.On)
+%!test
+%! y = [Level.Low, 10];
+%! assert (class (y), "Level");
+%! assert (y == [Level.Low, Level.High]);
+%!test
+%! e = [Level.Low, Level.Low];
+%! e(2) = 10;
+%! assert (e == [Level.Low, Level.High]);
+%!error <input does not correspond to a member of the enumeration class 'Level'>
+%! x = Level (3);
+%!error <input does not correspond to a member of the enumeration class 'Level'>
+%! x = [Level.Low, 5];
+%!error <input does not correspond to a member of the enumeration class 'Level'>
+%! e = [Level.Low, Level.Low];
+%! e(2) = 5;
+
+## A member equals a number with its value, and text with its name.
+%!assert (Level.High == 10)
+%!assert (Level.High == 5, false)
+%!assert (Level.High == [1, 10], [false, true])
+%!assert (Level.High == "High")
+%!assert (Level.High == "Low", false)
+%!assert (Level.High != 10, false)
+%!assert (Level.High != "High", false)
+%!assert (isequal (Level.High, 10))
+%!assert (isequal (10, Level.High))
+%!assert (isequal (Level.High, int32 (10)))
+%!assert (isequal (Level.High, "High"))
+%!assert (isequal ([Level.Low, Level.High], [1, 10]))
+%!assert (isequal ([Level.Low, Level.High], {"Low", "High"}))
+%!assert (isequaln (Level.High, 10))
+%!assert (isequaln (Level.High, "High"))
+%!assert (ismember (Level.High, [1, 10]))
+%!assert (ismember (10, [Level.Low, Level.High]))
+%!assert (ismember (5, [Level.Low, Level.High]), false)
+%!assert (ismember (Level.High, {"High"}))
+%!test
+%! [tf, loc] = ismember (10, [Level.Low, Level.High]);
+%! assert (tf);
+%! assert (loc, 2);
+%!assert (strcmp (Level.High, "High"))
+%!assert (strcmp (Level.High, 10), false)
+
+## switch matches a member, as the value or as a label, with eq.
+%!test
+%! x = "";
+%! switch (Level.High)
+%!   case 10
+%!     x = "ten";
+%! endswitch
+%! assert (x, "ten");
+%!test
+%! x = "";
+%! switch (10)
+%!   case Level.High
+%!     x = "member";
+%! endswitch
+%! assert (x, "member");
+%!test
+%! x = "";
+%! switch ("High")
+%!   case Level.High
+%!     x = "member";
+%! endswitch
+%! assert (x, "member");
+%!test
+%! x = "";
+%! switch ("Red")
+%!   case Color.Red
+%!     x = "member";
+%! endswitch
+%! assert (x, "member");
+%!test
+%! x = "";
+%! switch ([10, 10])
+%!   case Level.High
+%!     x = "member";
+%! endswitch
+%! assert (x, "");
+
+## The set functions take numbers that are values of members, and return
+## members sorted by value, or in the order of their arguments with "stable".
+## Given text, they return names.
+%!assert (union (Level.High, Level.Low) == [Level.Low, Level.High])
+%!assert (union ([Rank.Three, Rank.One], Rank.Two) == [Rank.One, Rank.Two, Rank.Three])
+%!assert (union ([Rank.Three, Rank.One], Rank.Two, "stable")
+%!        == [Rank.Three, Rank.One, Rank.Two])
+%!assert (union ([Level.High, Level.Low], [1, 10]) == [Level.Low, Level.High])
+%!assert (intersect ([Level.High, Level.Low], 10) == Level.High)
+%!assert (setdiff ([Level.Low, Level.High], 1) == Level.High)
+%!test
+%! s = setxor ([Level.Low, Level.High], [10, 1]);
+%! assert (class (s), "Level");
+%! assert (size (s), [1, 0]);
+%!test
+%! [c, ia, ib] = intersect ([Level.High, Level.Low], [1, 10]);
+%! assert (c == [Level.Low, Level.High]);
+%! assert (ia, [2; 1]);
+%! assert (ib, [1; 2]);
+%!assert (union (Level.High, "Low"), {"High", "Low"})
+%!error <input does not correspond to a member of the enumeration class 'Level'>
+%! union (Level.High, 5);
+%!error <union: members of different enumeration classes>
+%! union (Level.High, Rank.One);
 %!test
 %! [~, spacing] = format ();
 %! unwind_protect

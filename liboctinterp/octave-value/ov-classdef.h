@@ -98,6 +98,108 @@ public:
   //! True for a member, or an array of members, of an enumeration class.
   OCTINTERP_API bool is_enum_value () const;
 
+  //! The values of a member, or of an array of members, of an enumeration
+  //! class derived from a built-in class, as an array of that class, or an
+  //! undefined value for any other object.
+  OCTINTERP_API octave_value builtin_value () const;
+
+  // Such members behave as their values in built-in functions.  Any other
+  // object answers as before.
+
+  OCTINTERP_API builtin_type_t builtin_type () const;
+
+  bool isnumeric () const { return btyp_isnumeric (builtin_type ()); }
+  bool isinteger () const { return btyp_isinteger (builtin_type ()); }
+  bool isfloat () const { return btyp_isfloat (builtin_type ()); }
+  bool islogical () const { return builtin_type () == btyp_bool; }
+  bool isreal () const { return builtin_type () != btyp_unknown; }
+
+  bool is_double_type () const { return builtin_type () == btyp_double; }
+  bool is_single_type () const { return builtin_type () == btyp_float; }
+  bool is_int8_type () const { return builtin_type () == btyp_int8; }
+  bool is_int16_type () const { return builtin_type () == btyp_int16; }
+  bool is_int32_type () const { return builtin_type () == btyp_int32; }
+  bool is_int64_type () const { return builtin_type () == btyp_int64; }
+  bool is_uint8_type () const { return builtin_type () == btyp_uint8; }
+  bool is_uint16_type () const { return builtin_type () == btyp_uint16; }
+  bool is_uint32_type () const { return builtin_type () == btyp_uint32; }
+  bool is_uint64_type () const { return builtin_type () == btyp_uint64; }
+
+  OCTINTERP_API bool is_true () const;
+
+  OCTINTERP_API octave_value all (int dim = 0) const;
+  OCTINTERP_API octave_value any (int dim = 0) const;
+
+  OCTINTERP_API octave_idx_type nnz () const;
+
+  OCTINTERP_API double double_value (bool frc_str_conv = false) const;
+  OCTINTERP_API float float_value (bool frc_str_conv = false) const;
+  OCTINTERP_API Matrix matrix_value (bool frc_str_conv = false) const;
+  OCTINTERP_API FloatMatrix
+  float_matrix_value (bool frc_str_conv = false) const;
+  OCTINTERP_API NDArray array_value (bool frc_str_conv = false) const;
+  OCTINTERP_API FloatNDArray
+  float_array_value (bool frc_str_conv = false) const;
+  OCTINTERP_API Complex complex_value (bool frc_str_conv = false) const;
+  OCTINTERP_API FloatComplex
+  float_complex_value (bool frc_str_conv = false) const;
+  OCTINTERP_API ComplexMatrix
+  complex_matrix_value (bool frc_str_conv = false) const;
+  OCTINTERP_API FloatComplexMatrix
+  float_complex_matrix_value (bool frc_str_conv = false) const;
+  OCTINTERP_API ComplexNDArray
+  complex_array_value (bool frc_str_conv = false) const;
+  OCTINTERP_API FloatComplexNDArray
+  float_complex_array_value (bool frc_str_conv = false) const;
+  OCTINTERP_API bool bool_value (bool warn = false) const;
+  OCTINTERP_API boolMatrix bool_matrix_value (bool warn = false) const;
+  OCTINTERP_API boolNDArray bool_array_value (bool warn = false) const;
+
+  OCTINTERP_API octave_int8 int8_scalar_value () const;
+  OCTINTERP_API octave_int16 int16_scalar_value () const;
+  OCTINTERP_API octave_int32 int32_scalar_value () const;
+  OCTINTERP_API octave_int64 int64_scalar_value () const;
+  OCTINTERP_API octave_uint8 uint8_scalar_value () const;
+  OCTINTERP_API octave_uint16 uint16_scalar_value () const;
+  OCTINTERP_API octave_uint32 uint32_scalar_value () const;
+  OCTINTERP_API octave_uint64 uint64_scalar_value () const;
+
+  OCTINTERP_API int8NDArray int8_array_value () const;
+  OCTINTERP_API int16NDArray int16_array_value () const;
+  OCTINTERP_API int32NDArray int32_array_value () const;
+  OCTINTERP_API int64NDArray int64_array_value () const;
+  OCTINTERP_API uint8NDArray uint8_array_value () const;
+  OCTINTERP_API uint16NDArray uint16_array_value () const;
+  OCTINTERP_API uint32NDArray uint32_array_value () const;
+  OCTINTERP_API uint64NDArray uint64_array_value () const;
+
+  OCTINTERP_API octave_value as_double () const;
+  OCTINTERP_API octave_value as_single () const;
+  OCTINTERP_API octave_value as_int8 () const;
+  OCTINTERP_API octave_value as_int16 () const;
+  OCTINTERP_API octave_value as_int32 () const;
+  OCTINTERP_API octave_value as_int64 () const;
+  OCTINTERP_API octave_value as_uint8 () const;
+  OCTINTERP_API octave_value as_uint16 () const;
+  OCTINTERP_API octave_value as_uint32 () const;
+  OCTINTERP_API octave_value as_uint64 () const;
+
+  OCTINTERP_API octave::idx_vector
+  index_vector (bool require_integers = false) const;
+
+  OCTINTERP_API octave_value map (unary_mapper_t umap) const;
+
+  // Members sort by value and stay members.
+
+  OCTINTERP_API octave_value
+  sort (octave_idx_type dim = 0, sortmode mode = ASCENDING) const;
+
+  OCTINTERP_API octave_value
+  sort (Array<octave_idx_type>& sidx, octave_idx_type dim = 0,
+        sortmode mode = ASCENDING) const;
+
+  OCTINTERP_API sortmode issorted (sortmode mode = UNSORTED) const;
+
   OCTINTERP_API bool is_instance_of (const std::string& cls_name) const;
 
   void break_closure_cycles (const std::shared_ptr<octave::stack_frame>& frame)
@@ -223,6 +325,11 @@ private:
 };
 
 void install_classdef (octave::interpreter& interp);
+
+//! The values of @p val if it is a member, or an array of members, of an
+//! enumeration class derived from a built-in class, or else @p val itself.
+extern OCTINTERP_API octave_value
+builtin_value_or_self (const octave_value& val);
 
 class octave_classdef_meta : public octave_function
 {

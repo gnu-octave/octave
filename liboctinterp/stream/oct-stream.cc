@@ -61,6 +61,7 @@
 #include "oct-stdstrm.h"
 #include "oct-string.h"
 #include "oct-stream.h"
+#include "ov-classdef.h"
 #include "ov.h"
 #include "ovl.h"
 #include "pager.h"
@@ -5522,6 +5523,20 @@ base_stream::flush ()
   return retval;
 }
 
+// A member of an enumeration class derived from a built-in class prints as
+// its value.
+
+static octave_value_list
+printf_values (const octave_value_list& args)
+{
+  octave_value_list retval = args;
+
+  for (octave_idx_type i = 0; i < args.length (); i++)
+    retval(i) = builtin_value_or_self (args(i));
+
+  return retval;
+}
+
 class printf_value_cache
 {
 public:
@@ -5529,7 +5544,7 @@ public:
   enum state { ok, conversion_error };
 
   printf_value_cache (const octave_value_list& args, const std::string& who)
-    : m_values (args), m_val_idx (0), m_elt_idx (0),
+    : m_values (printf_values (args)), m_val_idx (0), m_elt_idx (0),
       m_n_vals (m_values.length ()), m_n_elts (0), m_have_data (false),
       m_curr_state (ok)
   {

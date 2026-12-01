@@ -2430,20 +2430,32 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
 
   octave_value label_value = label->evaluate (*this);
 
-  // An enumeration member matches its own name, as text of any size, so it
-  // is compared with eq rather than with is_equal, which first requires
-  // equal sizes.  The eq of an enumeration class is false for any value it
-  // cannot equal.
+  // An enumeration member matches its own name, as text of any size, and
+  // a member of a class derived from a built-in class matches its value.  So
+  // a member, as the value or as a label, is compared with eq rather than
+  // with is_equal, which first requires equal sizes.  The eq of an
+  // enumeration class is false for any value it cannot equal.
 
-  bool enum_member = (val.is_classdef_object ()
-                      && to_cdef (val).is_enum_member ());
+  auto is_enum_member = [] (const octave_value& v)
+  {
+    return v.is_classdef_object () && to_cdef (v).is_enum_member ();
+  };
 
-  auto matches = [&val, enum_member] (const octave_value& lbl)
+  bool enum_member = is_enum_member (val);
+
+  auto matches = [&val, enum_member, &is_enum_member]
+                 (const octave_value& lbl)
   {
     // A cell array inside a cell array label holds no names.
 
     if (enum_member)
       return (! lbl.iscell ()
+              && binary_op (octave_value::op_eq, val, lbl).is_true ());
+
+    // A member as a label matches a single value or a name.
+
+    if (is_enum_member (lbl))
+      return ((val.numel () == 1 || (val.is_string () && val.rows () == 1))
               && binary_op (octave_value::op_eq, val, lbl).is_true ());
 
     return val.is_equal (lbl);

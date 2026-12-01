@@ -28,9 +28,11 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "mappers.h"
+#include "oct-string.h"
 #include "unwind-prot.h"
 
 #include "cdef-class.h"
@@ -1419,6 +1421,40 @@ cdef_class::cdef_class_rep::construct_object (const octave_value_list& args,
   if (! m_enumeration)
     return make_object (args, nargout, default_initialize);
 
+  // A member, or an array of members, of the class is itself.
+
+  if (args.length () == 1 && args(0).is_classdef_object ()
+      && to_cdef (args(0)).get_class () == wrap ())
+    return ovl (args(0));
+
+  // A number is the member with that value, once the built-in class that
+  // the class derives from has converted it.
+
+  if (args.length () == 1 && ! m_builtin_base.empty ()
+      && (args(0).isnumeric () || args(0).islogical ()))
+    {
+      interpreter& interp = __get_interpreter__ ();
+
+      octave_value vals = interp.feval (m_builtin_base, args(0), 1)(0);
+
+      Array<cdef_object> arr (vals.dims ());
+
+      for (octave_idx_type i = 0; i < arr.numel (); i++)
+        {
+          cdef_object obj = enum_member_by_value (vals.fast_elem_extract (i));
+
+          if (! obj.ok ())
+            error ("input does not correspond to a member of the enumeration class '%s'", get_name ().c_str ());
+
+          arr.xelem (i) = obj;
+        }
+
+      if (arr.numel () == 1)
+        return ovl (to_ov (arr.xelem (0)));
+
+      return ovl (to_ov (cdef_object (arr, wrap ())));
+    }
+
   if (args.length () == 1 && ((args(0).is_string () && args(0).rows () == 1)
                               || args(0).iscellstr ()))
     {
@@ -1510,6 +1546,19 @@ cdef_class::cdef_class_rep::enum_member (const std::string& nm)
   return create_enum_member (nm);
 }
 
+// True if the scalar values A and B are the value of the same member: equal,
+// or both NaN, as in Matlab.
+
+static bool
+same_member_value (const octave_value& a, const octave_value& b)
+{
+  if (a.is_equal (b))
+    return true;
+
+  return (a.isfloat () && b.isfloat ()
+          && math::isnan (a.double_value ()) && math::isnan (b.double_value ()));
+}
+
 //! Create the enumeration member named @p nm by calling the constructor with
 //! the member's arguments, and keep it.
 cdef_object
@@ -1527,7 +1576,22 @@ cdef_class::cdef_class_rep::create_enum_member (const std::string& nm)
 
   try
     {
-      result = make_object (m_enum_args[nm], 1);
+      // A member of a class derived from a built-in class has one value.
+      // Without a constructor, it is the member's argument, converted by the
+      // built-in class.  A constructor sets it through obj@int32 (...).
+
+      bool has_ctor = find_method (get_base_name (get_name ())).ok ();
+
+      if (m_builtin_base.empty () || has_ctor)
+        result = make_object (m_enum_args[nm], 1);
+      else
+        {
+          result = make_object (octave_value_list (), 1);
+
+          cdef_object tmp = to_cdef (result(0));
+
+          set_member_value (tmp, m_enum_args[nm]);
+        }
     }
   catch (execution_exception& ee)
     {
@@ -1545,6 +1609,30 @@ cdef_class::cdef_class_rep::create_enum_member (const std::string& nm)
 
   if (obj.is_enum_member ())
     error ("in definition of enumeration member '%s' in class '%s': the constructor returned the existing member '%s'", nm.c_str (), get_name ().c_str (), obj.enum_member_name ().c_str ());
+
+  if (! m_builtin_base.empty () && obj.builtin_value ().is_undefined ())
+    error ("in definition of enumeration member '%s' in class '%s': no value provided: an enumeration class derived from a built-in class needs one value for each member", nm.c_str (), get_name ().c_str ());
+
+  // A member whose value equals that of a member defined earlier is the same
+  // member, under another name.
+
+  if (! m_builtin_base.empty ())
+    {
+      octave_value val = obj.builtin_value ();
+
+      for (const auto& name : m_enum_names)
+        {
+          auto it = m_enum_members.find (name);
+
+          if (it != m_enum_members.end ()
+              && same_member_value (it->second.builtin_value (), val))
+            {
+              m_enum_members[nm] = it->second;
+
+              return it->second;
+            }
+        }
+    }
 
   obj.set_enum_member_name (nm);
 
@@ -1586,6 +1674,51 @@ cdef_class::cdef_class_rep::static_count () const
       n++;
 
   return n;
+}
+
+//! Return the member of this enumeration class derived from a built-in class
+//! whose value is @p val, the first one defined, or an invalid object if
+//! there is none.  NaN is the value of a member whose value is NaN.
+cdef_object
+cdef_class::cdef_class_rep::enum_member_by_value (const octave_value& val)
+{
+  for (const auto& nm : m_enum_names)
+    {
+      cdef_object obj = enum_member (nm);
+
+      if (same_member_value (obj.builtin_value (), val))
+        return obj;
+    }
+
+  return cdef_object ();
+}
+
+//! Set the value of @p obj, an object of this enumeration class derived from
+//! a built-in class, to @p args converted by the built-in class.
+void
+cdef_class::cdef_class_rep::set_member_value (cdef_object& obj,
+                                              const octave_value_list& args)
+{
+  if (obj.builtin_value ().is_defined ())
+    error ("the constructor of the built-in class '%s' can be called only once", m_builtin_base.c_str ());
+
+  if (args.length () == 0)
+    error ("no value provided: an enumeration class derived from a built-in class needs one value for each member");
+
+  if (args.length () > 1)
+    error ("too many input arguments: a member of an enumeration class derived from a built-in class has one value");
+
+  interpreter& interp = __get_interpreter__ ();
+
+  octave_value val = interp.feval (m_builtin_base, args, 1)(0);
+
+  if (val.numel () != 1)
+    error ("the value of a member of an enumeration class must be a scalar");
+
+  if (val.iscomplex ())
+    error ("the value of a member of an enumeration class must be real");
+
+  obj.set_builtin_value (val);
 }
 
 //! The EnumerationMemberList of this class: a column of meta.EnumeratedValue
@@ -2172,30 +2305,373 @@ enum_setxor (const octave_value_list& args, int nargout)
   return enum_set_fcn (args, nargout, "setxor", true);
 }
 
+// The default methods of an enumeration class derived from a built-in class.
+// Members compare by value with numbers and with the members of their class,
+// and by name with text, as above.  The set functions order them by value.
+
+// The class of the first argument in ARGS that is a member, or an array of
+// members, of an enumeration class derived from a built-in class.
+
+static cdef_class
+builtin_enum_class (const octave_value_list& args)
+{
+  for (octave_idx_type i = 0; i < args.length (); i++)
+    {
+      if (args(i).is_classdef_object ())
+        {
+          cdef_class cls = to_cdef (args(i)).get_class ();
+
+          if (cls.ok () && ! cls.builtin_base ().empty ())
+            return cls;
+        }
+    }
+
+  return cdef_class ();
+}
+
+// True if V is a member, or an array of members, of CLS, or a number.
+
+static bool
+is_enum_value_operand (const octave_value& v, const cdef_class& cls)
+{
+  if (v.is_classdef_object ())
+    return to_cdef (v).get_class () == cls;
+
+  return v.isnumeric () || v.islogical ();
+}
+
+// Replace each member, or array of members, in ARGS by its values.  An
+// object whose value its constructor has not set yet has none to give.
+
+static octave_value_list
+enum_args_to_values (const octave_value_list& args)
+{
+  octave_value_list retval = args;
+
+  for (octave_idx_type i = 0; i < args.length (); i++)
+    {
+      octave_value val = builtin_value_or_self (args(i));
+
+      if (val.is_classdef_object ())
+        {
+          cdef_class cls = to_cdef (val).get_class ();
+
+          if (cls.ok () && ! cls.builtin_base ().empty ())
+            error ("the value of an object of the enumeration class '%s' is not set yet", cls.get_name ().c_str ());
+        }
+
+      retval(i) = val;
+    }
+
+  return retval;
+}
+
+static octave_value_list
+builtin_enum_compare (const octave_value_list& args, const char *name,
+                      const char *op, bool if_equal)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  if (args.length () == 2 && is_enum_value_operand (args(0), cls)
+      && is_enum_value_operand (args(1), cls))
+    {
+      octave_value_list vals = enum_args_to_values (args);
+
+      return ovl (binary_op (if_equal ? octave_value::op_eq
+                                      : octave_value::op_ne,
+                             vals(0), vals(1)));
+    }
+
+  return enum_compare (args, name, op, if_equal);
+}
+
+static octave_value_list
+builtin_enum_eq (const octave_value_list& args, int)
+{
+  return builtin_enum_compare (args, "eq", "==", true);
+}
+
+static octave_value_list
+builtin_enum_ne (const octave_value_list& args, int)
+{
+  return builtin_enum_compare (args, "ne", "!=", false);
+}
+
+static octave_value_list
+builtin_enum_isequal_fcn (const octave_value_list& args,
+                          const std::string& fcn)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  bool by_value = (args.length () >= 2);
+
+  for (octave_idx_type i = 0; i < args.length () && by_value; i++)
+    by_value = is_enum_value_operand (args(i), cls);
+
+  if (by_value)
+    return feval (fcn, enum_args_to_values (args), 1);
+
+  return enum_isequal_fcn (args, fcn.c_str ());
+}
+
+static octave_value_list
+builtin_enum_isequal (const octave_value_list& args, int)
+{
+  return builtin_enum_isequal_fcn (args, "isequal");
+}
+
+static octave_value_list
+builtin_enum_isequaln (const octave_value_list& args, int)
+{
+  return builtin_enum_isequal_fcn (args, "isequaln");
+}
+
+static octave_value_list
+builtin_enum_ismember (const octave_value_list& args, int nargout)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  if (args.length () >= 2 && is_enum_value_operand (args(0), cls)
+      && is_enum_value_operand (args(1), cls))
+    return feval ("ismember", enum_args_to_values (args), nargout);
+
+  return enum_ismember (args, nargout);
+}
+
+// The set functions take numbers that are the values of members, and return
+// members, sorted by value unless asked otherwise.
+
+static octave_value_list
+builtin_enum_set_fcn (const octave_value_list& args, int nargout,
+                      const std::string& fcn)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  if (args.length () < 2 || ! is_enum_value_operand (args(0), cls)
+      || ! is_enum_value_operand (args(1), cls))
+    return enum_set_fcn (args, nargout, fcn, true);
+
+  octave_value_list fargs = args;
+
+  for (int k = 0; k < 2; k++)
+    {
+      octave_value members = (args(k).is_classdef_object ()
+                              ? args(k) : cls.construct (ovl (args(k))));
+
+      fargs(k) = members.classdef_object_value ()->builtin_value ();
+    }
+
+  octave_value_list retval = feval (fcn, fargs, std::max (nargout, 1));
+
+  retval(0) = cls.construct (ovl (retval(0)));
+
+  return retval;
+}
+
+static octave_value_list
+builtin_enum_intersect (const octave_value_list& args, int nargout)
+{
+  return builtin_enum_set_fcn (args, nargout, "intersect");
+}
+
+static octave_value_list
+builtin_enum_union (const octave_value_list& args, int nargout)
+{
+  return builtin_enum_set_fcn (args, nargout, "union");
+}
+
+static octave_value_list
+builtin_enum_setdiff (const octave_value_list& args, int nargout)
+{
+  return builtin_enum_set_fcn (args, nargout, "setdiff");
+}
+
+static octave_value_list
+builtin_enum_setxor (const octave_value_list& args, int nargout)
+{
+  return builtin_enum_set_fcn (args, nargout, "setxor");
+}
+
+// mode returns members: its most frequent values, and the cell array of all
+// values that are as frequent.
+
+// True if V, the first argument of a call, is a member, or an array of
+// members, of CLS: the members that the call is about, rather than an
+// argument such as a dimension.
+
+static bool
+is_enum_data (const octave_value& v, const cdef_class& cls)
+{
+  return v.is_classdef_object () && to_cdef (v).get_class () == cls;
+}
+
+static octave_value_list
+builtin_enum_mode (const octave_value_list& args, int nargout)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  if (args.length () == 0 || ! is_enum_data (args(0), cls))
+    return feval ("mode", enum_args_to_values (args), nargout);
+
+  octave_value_list retval
+    = feval ("mode", enum_args_to_values (args), std::max (nargout, 1));
+
+  retval(0) = cls.construct (ovl (retval(0)));
+
+  if (retval.length () > 2)
+    {
+      Cell c = retval(2).cell_value ();
+
+      for (octave_idx_type i = 0; i < c.numel (); i++)
+        c.xelem (i) = cls.construct (ovl (c.xelem (i)));
+
+      retval(2) = c;
+    }
+
+  return retval;
+}
+
+// The median of an odd number of members is one of them, so it is a member.
+// That of an even number is the mean of two values, a value of the built-in
+// class, as in Matlab.
+
+static octave_value_list
+builtin_enum_median (const octave_value_list& args, int nargout)
+{
+  cdef_class cls = builtin_enum_class (args);
+
+  octave_value_list vals = enum_args_to_values (args);
+
+  octave_value_list retval = feval ("median", vals, std::max (nargout, 1));
+
+  if (! is_enum_data (args(0), cls))
+    return retval;
+
+  // The median of each slice is a member when it is taken from an odd number
+  // of values: those along the dimensions that median works on, less any NaN
+  // left out with "omitnan".  An output type asks for a value of that type.
+
+  const octave_value& data = vals(0);
+
+  octave_value dim_arg;
+  bool omit_nan = false;
+
+  for (octave_idx_type i = 1; i < args.length (); i++)
+    {
+      if (args(i).is_string ())
+        {
+          std::string opt = args(i).string_value ();
+
+          if (string::strcmpi (opt, "default") || string::strcmpi (opt, "double")
+              || string::strcmpi (opt, "native"))
+            return retval;
+
+          if (string::strcmpi (opt, "omitnan"))
+            omit_nan = true;
+          else if (string::strcmpi (opt, "all"))
+            dim_arg = opt;
+        }
+      else if (dim_arg.is_undefined ())
+        dim_arg = args(i);
+    }
+
+  octave_value used = (omit_nan
+                       ? unary_op (octave_value::op_not,
+                                   feval ("isnan", data, 1)(0))
+                       : octave_value (boolNDArray (data.dims (), true)));
+
+  octave_value_list sum_args (used);
+
+  if (dim_arg.is_defined ())
+    sum_args.append (dim_arg);
+
+  NDArray counts = feval ("sum", sum_args, 1)(0).array_value ();
+
+  for (octave_idx_type i = 0; i < counts.numel (); i++)
+    if (std::fmod (counts.xelem (i), 2) != 1)
+      return retval;
+
+  retval(0) = cls.construct (ovl (retval(0)));
+
+  return retval;
+}
+
+// The bit functions take the values of members, as the methods of the
+// built-in class do in Matlab.
+
+#define BUILTIN_ENUM_VALUE_FCN(NAME)                                    \
+  static octave_value_list                                              \
+  builtin_enum_ ## NAME (const octave_value_list& args, int nargout)    \
+  {                                                                     \
+    return feval (#NAME, enum_args_to_values (args), nargout);          \
+  }
+
+BUILTIN_ENUM_VALUE_FCN (bitand)
+BUILTIN_ENUM_VALUE_FCN (bitor)
+BUILTIN_ENUM_VALUE_FCN (bitxor)
+BUILTIN_ENUM_VALUE_FCN (bitshift)
+BUILTIN_ENUM_VALUE_FCN (bitcmp)
+BUILTIN_ENUM_VALUE_FCN (bitset)
+
+#undef BUILTIN_ENUM_VALUE_FCN
+
 // Install the default methods in the enumeration class CLS, except those
-// the class defines itself.
+// the class defines or inherits.  A class derived from a built-in class
+// compares and orders its members by value.
 
 static void
 install_enum_methods (cdef_class& cls)
 {
-  static const std::vector<std::pair<const char *, octave_builtin::fcn>>
-    methods {
-      {"eq", enum_eq},
-      {"ne", enum_ne},
-      {"isequal", enum_isequal},
-      {"isequaln", enum_isequaln},
-      {"char", enum_char},
-      {"cellstr", enum_cellstr},
-      {"strcmp", enum_strcmp},
-      {"strcmpi", enum_strcmpi},
-      {"strncmp", enum_strncmp},
-      {"strncmpi", enum_strncmpi},
-      {"ismember", enum_ismember},
-      {"intersect", enum_intersect},
-      {"union", enum_union},
-      {"setdiff", enum_setdiff},
-      {"setxor", enum_setxor}
-    };
+  using method_list
+    = std::vector<std::pair<const char *, octave_builtin::fcn>>;
+
+  static const method_list common_methods {
+    {"char", enum_char},
+    {"cellstr", enum_cellstr},
+    {"strcmp", enum_strcmp},
+    {"strcmpi", enum_strcmpi},
+    {"strncmp", enum_strncmp},
+    {"strncmpi", enum_strncmpi}
+  };
+
+  static const method_list plain_methods {
+    {"eq", enum_eq},
+    {"ne", enum_ne},
+    {"isequal", enum_isequal},
+    {"isequaln", enum_isequaln},
+    {"ismember", enum_ismember},
+    {"intersect", enum_intersect},
+    {"union", enum_union},
+    {"setdiff", enum_setdiff},
+    {"setxor", enum_setxor}
+  };
+
+  static const method_list builtin_methods {
+    {"eq", builtin_enum_eq},
+    {"ne", builtin_enum_ne},
+    {"isequal", builtin_enum_isequal},
+    {"isequaln", builtin_enum_isequaln},
+    {"ismember", builtin_enum_ismember},
+    {"intersect", builtin_enum_intersect},
+    {"union", builtin_enum_union},
+    {"setdiff", builtin_enum_setdiff},
+    {"setxor", builtin_enum_setxor},
+    {"mode", builtin_enum_mode},
+    {"median", builtin_enum_median},
+    {"bitand", builtin_enum_bitand},
+    {"bitor", builtin_enum_bitor},
+    {"bitxor", builtin_enum_bitxor},
+    {"bitshift", builtin_enum_bitshift},
+    {"bitcmp", builtin_enum_bitcmp},
+    {"bitset", builtin_enum_bitset}
+  };
+
+  method_list methods = common_methods;
+
+  const method_list& kind_methods
+    = (cls.builtin_base ().empty () ? plain_methods : builtin_methods);
+
+  methods.insert (methods.end (), kind_methods.begin (), kind_methods.end ());
 
   for (const auto& [name, f] : methods)
     {
@@ -2252,6 +2728,8 @@ cdef_class::make_meta_class (interpreter& interp,
 
   std::vector<cdef_object> growable_superclass_list;
 
+  std::string builtin_base;
+
   if (t->superclass_list ())
     {
       for (auto& scls : (*t->superclass_list ()))
@@ -2262,7 +2740,28 @@ cdef_class::make_meta_class (interpreter& interp,
           std::cerr << "superclass: " << sclass_name << std::endl;
 #endif
 
-          cdef_class sclass = lookup_class (sclass_name);
+          // A numeric or logical class can be the superclass of an
+          // enumeration class.  Its members then have a value of that class.
+
+          cdef_class sclass = cdm.builtin_superclass (sclass_name);
+
+          if (sclass.ok ())
+            {
+              tree_classdef_body *body = t->body ();
+
+              if (! body || body->enum_list ().empty ())
+                error ("'%s' cannot subclass the built-in class '%s' because only an enumeration class can", full_class_name.c_str (), sclass_name.c_str ());
+
+              if (! builtin_base.empty ())
+                error ("'%s' cannot subclass both '%s' and '%s' because a class can derive from only one built-in class", full_class_name.c_str (), builtin_base.c_str (), sclass_name.c_str ());
+
+              builtin_base = sclass_name;
+            }
+          else if (sclass_name == "char")
+            error ("'%s' cannot inherit from '%s', because it is sealed",
+                   full_class_name.c_str (), sclass_name.c_str ());
+          else
+            sclass = lookup_class (sclass_name);
 
           if (sclass.get ("Sealed").bool_value ())
             error ("'%s' cannot inherit from '%s', because it is sealed",
@@ -2347,6 +2846,8 @@ cdef_class::make_meta_class (interpreter& interp,
   };
 
   cdef_class retval = cdef_class (full_class_name, opt_args);
+
+  retval.set_builtin_base (builtin_base);
 
   cdm.register_class (retval);
 
@@ -2479,6 +2980,13 @@ cdef_class::make_meta_class (interpreter& interp,
 
   retval.get_rep ()->check_method_conflicts ();
   retval.get_rep ()->check_property_conflicts ();
+
+  // The value of a member of a class derived from a built-in class is its
+  // only data.
+
+  if (! builtin_base.empty ()
+      && ! retval.get_property_map (member_mode::all).empty ())
+    error ("'%s' cannot define or inherit properties because it is an enumeration class derived from the built-in class '%s'", full_class_name.c_str (), builtin_base.c_str ());
 
   // A class that declares no constructor has an implicit one, public and
   // taking no arguments, which MethodList and methods() list as Matlab does.

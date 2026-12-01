@@ -1972,6 +1972,42 @@ octave_classdef_meta::file_name () const
 
       return cls.file_name ();
     }
+  else if (m_object.is_method ())
+    {
+      octave::cdef_method meth (m_object);
+
+      octave_value ov_fcn = meth.get_function ();
+
+      // A method defined in a file of its own is read from that file only
+      // when it is first called.  Until then the class holds just its
+      // signature, so find the file without reading it.
+
+      if (meth.is_external () && octave::is_dummy_method (ov_fcn))
+        {
+          std::string cls_name = meth.get_defining_class ().get_name ();
+          std::string pack_name;
+
+          std::size_t pos = cls_name.rfind ('.');
+
+          if (pos != std::string::npos)
+            {
+              pack_name = cls_name.substr (0, pos);
+              cls_name = cls_name.substr (pos + 1);
+            }
+
+          octave::load_path& lp = octave::__get_load_path__ ();
+
+          std::string dir_name;
+
+          return lp.find_method (cls_name, meth.get_name (), dir_name,
+                                 pack_name);
+        }
+
+      octave_function *fcn = ov_fcn.function_value (true);
+
+      if (fcn)
+        return fcn->fcn_file_name ();
+    }
 
   return "";
 }

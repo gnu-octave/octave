@@ -361,15 +361,19 @@ help_system::get_which_info_from_fcn (const std::string& name, const octave_valu
 // probably be useful.
 
 std::string
-help_system::which (const std::string& name,
+help_system::which (const std::string& name_arg,
                     std::string& type) const
 {
   std::string file;
 
-  if (name.empty ())
+  if (name_arg.empty ())
     return file;
 
   type = "";
+
+  // Accept a class member written in any of the ways that help accepts.
+
+  std::string name = normalize_member_name (name_arg);
 
   symbol_table& symtab = m_interpreter.get_symbol_table ();
 
@@ -377,6 +381,32 @@ help_system::which (const std::string& name,
 
   if (pos == std::string::npos)
     {
+      // A class member written with '>' has been rewritten above, so what
+      // remains is FILE>LOCALFUNCTION.  Look the local function up in its
+      // file, and nowhere else.
+
+      std::size_t sep = name.find ('>');
+
+      if (sep != std::string::npos)
+        {
+          if (sep > 0 && sep + 1 < name.length ())
+            {
+              octave_value ov_fcn = symtab.find_function (name.substr (0, sep));
+
+              octave_user_function *ufcn = ov_fcn.user_function_value (true);
+
+              if (ufcn)
+                {
+                  octave_value ov_sub
+                    = ufcn->find_subfunction (name.substr (sep+1));
+
+                  get_which_info_from_fcn (name, ov_sub, file, type);
+                }
+            }
+
+          return file;
+        }
+
       // Simple name.  If not found, continue looking for packages and
       // classes.
 

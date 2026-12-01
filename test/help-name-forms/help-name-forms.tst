@@ -64,6 +64,29 @@
 ## The @ form applies only to a class which really is in an @ directory.
 %!error <not found> help ("@PlainCls/zorkify")
 
+## which finds the file of a member written in any of the ways that help
+## accepts, so that help can print it (bug #68965).
+%!assert <*68965> (which ("PlainCls/zorkify"), which ("PlainCls"))
+%!assert <*68965> (which ("PlainCls>zorkify"), which ("PlainCls"))
+%!assert <*68965> (which ("PlainCls/zcount"), which ("PlainCls"))
+%!assert <*68965> (which ("pk.NsCls/m1"), which ("pk.NsCls"))
+%!assert <*68965> (which ("pk.NsCls>pcount"), which ("pk.NsCls"))
+%!assert <*68965> (which ("oldC.om"), which ("@oldC/om"))
+%!assert <*68965> (which ("oldC/om"), which ("@oldC/om"))
+%!assert <*68965> (which ("oldC>om"), which ("@oldC/om"))
+%!assert <*68965> (which ("AtCls.ameth"), file_in_loadpath ("@AtCls/ameth.m"))
+%!assert <*68965> (which ("subfun>helper"), which ("subfun"))
+%!assert <*68965> (which ("subfun>nosuchlocalfunction"), "")
+%!assert <*68965> (which ("subfun/helper"), "")
+
+## help prints the file a member comes from, however the member is written.
+%!test <*68965>
+%! str = evalc ("help oldC.om");
+%! assert (! isempty (strfind (str, "is a function from the file")));
+%!test <*68965>
+%! str = evalc ("help subfun>helper");
+%! assert (! isempty (strfind (str, "is a function from the file")));
+
 ## Asking for help on a member must leave the class working.  A name of the
 ## form CLASS>MEMBER used to reparse the class file and discard every method
 ## the class had.
@@ -77,3 +100,14 @@
 %! assert (zorkify (PlainCls ()), 0);
 %! fail ('help ("PlainCls>nosuchmember")');
 %! assert (zorkify (PlainCls ()), 0);
+
+## A method in a file of its own keeps that file once its class is loaded,
+## both before and after the method is first called (bug #68965).
+%!test <*68965>
+%! file = file_in_loadpath ("@AtCls/ameth.m");
+%! obj = AtCls ();
+%! assert (which ("AtCls.ameth"), file);
+%! assert (which ("@AtCls/ameth"), file);
+%! assert (! isempty (strfind (evalc ("help AtCls.ameth"), file)));
+%! assert (ameth (obj), 1);
+%! assert (which ("AtCls.ameth"), file);

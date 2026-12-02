@@ -28,6 +28,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -54,6 +55,7 @@
 #include "quit.h"
 #include "str-vec.h"
 #include "strftime-wrapper.h"
+#include "unistd-wrappers.h"
 
 #include "Cell.h"
 #include "cmd-edit.h"
@@ -1528,6 +1530,28 @@ load_save_system::load (const octave_value_list& args, int nargout)
   return retval;
 }
 
+// Cut the file FNAME back to SIZE bytes, unless it has that size already.
+// Return false if that fails.
+
+static bool
+truncate_file (const std::string& fname, off_t size)
+{
+  sys::file_stat fs (fname);
+
+  if (fs.exists () && fs.size () == size)
+    return true;
+
+  std::FILE *fid = sys::fopen (fname, "r+b");
+
+  if (! fid)
+    return false;
+
+  bool ok = (octave_ftruncate_wrapper (fileno (fid), size) == 0);
+  std::fclose (fid);
+
+  return ok;
+}
+
 octave_value_list
 load_save_system::save (const octave_value_list& args, int nargout)
 {
@@ -1614,6 +1638,44 @@ load_save_system::save (const octave_value_list& args, int nargout)
       bool new_file = ! append || ! append_prefix.empty ();
       std::string fname = desiredname + (new_file ? ".saving_in_progress" : "");
 
+      // If the save fails once its file is open, leave the file as it was:
+      // remove the temporary file, or cut a file appended to in place back to
+      // its size before the save, and remove it if the save created it.  The
+      // action is set after each open below, and the streams are closed
+      // before it runs.
+
+      bool existed = false;
+      off_t size_before = 0;
+
+      if (! new_file)
+        {
+          sys::file_stat fs (fname);
+          existed = fs.exists ();
+          size_before = (existed ? fs.size () : 0);
+        }
+
+      // A file the save created is removed by its resolved name: FNAME may be
+      // a link to a file that did not exist, and the link must stay.
+
+      auto restore = [fname, existed, size_before] ()
+        {
+          bool ok;
+
+          if (existed)
+            ok = truncate_file (fname, size_before);
+          else
+            {
+              std::string created = sys::canonicalize_file_name (fname);
+              ok = (sys::unlink (created.empty () ? fname : created) == 0);
+            }
+
+          if (! ok)
+            warning ("save: unable to restore '%s' after the failed save",
+                     fname.c_str ());
+        };
+
+      unwind_action_safe restore_file;
+
       i++;
 
       // Matlab v7 files are always compressed
@@ -1666,6 +1728,8 @@ load_save_system::save (const octave_value_list& args, int nargout)
           if (hdf5_file.file_id == -1)
             err_file_open ("save", fname);
 
+          restore_file.set (restore);
+
           save_vars (argv, i, argc, hdf5_file, format, save_as_floats,
                      write_header_info);
 
@@ -1684,12 +1748,17 @@ load_save_system::save (const octave_value_list& args, int nargout)
               if (! file)
                 err_file_open ("save", fname);
 
+              restore_file.set (restore);
+
               bool write_header_info = ! file.tellp ();
 
               save_vars (argv, i, argc, file, format, save_as_floats,
                          write_header_info);
 
               file.close ();
+
+              if (! file)
+                error ("save: error writing to file '%s'", fname.c_str ());
             }
           else
 #endif
@@ -1699,6 +1768,8 @@ load_save_system::save (const octave_value_list& args, int nargout)
               if (! file)
                 err_file_open ("save", fname);
 
+              restore_file.set (restore);
+
               file.write (append_prefix.data (), append_prefix.size ());
 
               bool write_header_info = ! file.tellp ();
@@ -1707,6 +1778,9 @@ load_save_system::save (const octave_value_list& args, int nargout)
                          write_header_info);
 
               file.close ();
+
+              if (! file)
+                error ("save: error writing to file '%s'", fname.c_str ());
             }
         }
 
@@ -1714,7 +1788,10 @@ load_save_system::save (const octave_value_list& args, int nargout)
       // out of memory, etc., then we can say that writing to the
       // temporary file was successful.  So now we try to rename it to
       // the actual file that was specified, unless we wrote to that file
-      // directly in append mode.
+      // directly in append mode.  If the rename fails, the temporary file
+      // holds the only complete copy of the data, so it is kept.
+
+      restore_file.discard ();
 
       if (new_file)
         {

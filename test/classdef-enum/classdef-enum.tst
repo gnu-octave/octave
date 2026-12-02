@@ -917,17 +917,34 @@
 %! s = load ("mat-enum-missing.mat");
 %! assert (isfield (s.x, "EnumerationInstanceTag"));
 
-## Members cannot be saved to an HDF5 file.
+## Members cannot be saved to an HDF5 file.  The failed save leaves no file
+## behind and does not keep the file open, also when the member is nested:
+## the second test sees an open file through /proc on Linux.
 %!testif HAVE_HDF5
-%! c = Color.Red;
+%! s.c = Color.Red;
+%! a = 1;
 %! f = tempname ();
 %! msg = ["save: saving members of the enumeration class 'Color' ", ...
 %!        "is not supported"];
+%! fail ("save ('-hdf5', f, 's')", msg);
+%! assert (! exist ([f, ".saving_in_progress"], "file"));
 %! unwind_protect
-%!   fail ("save ('-hdf5', f, 'c')", msg);
+%!   save ("-hdf5", f, "a");
+%!   x = load (f);
+%!   assert (x.a, 1);
 %! unwind_protect_cleanup
-%!   unlink ([f, ".saving_in_progress"]);
+%!   unlink (f);
 %! end_unwind_protect
+%!testif HAVE_HDF5; exist ("/proc/self/fd", "dir")
+%! s.c = Color.Red;
+%! f = tempname ();
+%! msg = ["save: saving members of the enumeration class 'Color' ", ...
+%!        "is not supported"];
+%! fail ("save ('-hdf5', f, 's')", msg);
+%! fds = readdir ("/proc/self/fd");
+%! links = cellfun (@(fd) readlink (fullfile ("/proc/self/fd", fd)), fds,
+%!                  "UniformOutput", false);
+%! assert (! any (strncmp (links, f, numel (f))));
 
 %!error <no such method or property 'Purple'> Color.Purple
 %!error <enumeration member 'A' defined more than once in class 'DupEnum'>

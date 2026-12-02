@@ -5,6 +5,7 @@ classdef_load_save_TEST_FILES = \
   %reldir%/classdef-load-save-v6.tst \
   %reldir%/classdef-load-save-v7.tst \
   %reldir%/custom_saveobj.m \
+  %reldir%/failing_saveobj_class.m \
   %reldir%/invalid_saveobj_class.m \
   %reldir%/loadobj_changed_class.m \
   %reldir%/loadobj_class.m \

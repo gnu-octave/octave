@@ -676,3 +676,87 @@
 %! unwind_protect_cleanup
 %!   delete (savefile);
 %! end_unwind_protect
+
+## A failed save leaves no file behind, and an existing file as it was.
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-v7', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%!   if (exist ([savefile, ".saving_in_progress"], "file"))
+%!     delete ([savefile, ".saving_in_progress"]);
+%!   endif
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'a');
+%! unwind_protect
+%!   a = 2;
+%!   fail ("save ('-v7', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## A failed save -append, which writes to the file in place, cuts the file
+## back to its size before the save, and removes a file it created.
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'a');
+%! unwind_protect
+%!   nbytes = dir (savefile).bytes;
+%!   fail ("save ('-v7', '-append', savefile, 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (dir (savefile).bytes, nbytes);
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-v7', '-append', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%! end_unwind_protect
+
+## A failed save -append to a MAT-file with a subsystem data block, which is
+## written anew, leaves the file as it was.
+%!testif HAVE_ZLIB
+%! obj = regular_class ();
+%! obj.a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'obj');
+%! unwind_protect
+%!   fail ("save ('-v7', '-append', savefile, 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%!   s = load (savefile);
+%!   assert (fieldnames (s), {"obj"});
+%!   assert (s.obj.a, 1);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect

@@ -697,3 +697,113 @@
 %! unwind_protect_cleanup
 %!   delete (savefile);
 %! end_unwind_protect
+
+## A failed save leaves no file behind, and an existing file as it was.
+%!test
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-text', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%!   if (exist ([savefile, ".saving_in_progress"], "file"))
+%!     delete ([savefile, ".saving_in_progress"]);
+%!   endif
+%! end_unwind_protect
+%!test
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-text', savefile, 'a');
+%! unwind_protect
+%!   a = 2;
+%!   fail ("save ('-text', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## A failed save -append, which writes to the file in place, cuts the file
+## back to its size before the save, and removes a file it created.
+%!test
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-text', savefile, 'a');
+%! unwind_protect
+%!   nbytes = dir (savefile).bytes;
+%!   fail ("save ('-text', '-append', savefile, 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (dir (savefile).bytes, nbytes);
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+%!test
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-text', '-append', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%! end_unwind_protect
+
+## A failed save -append to a link to a file that does not exist removes the
+## file it created, and leaves the link.
+%!testif ; ! ispc ()
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! target = tempname ();
+%! savefile = tempname ();
+%! symlink (target, savefile);
+%! unwind_protect
+%!   fail ("save ('-text', '-append', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (target, "file"));
+%!   [info, err] = lstat (savefile);
+%!   assert (err, 0);
+%!   assert (S_ISLNK (info.mode));
+%! unwind_protect_cleanup
+%!   unlink (savefile);
+%!   if (exist (target, "file"))
+%!     delete (target);
+%!   endif
+%! end_unwind_protect
+
+## An error in writing is a failed save.
+%!testif ; exist ("/dev/full", "file")
+%! a = 1;
+%! fail ("save ('-text', '-append', '/dev/full', 'a')",
+%!       "save: error writing to file '/dev/full'");
+
+## If only the final rename fails, the temporary file, which then holds the
+## only complete copy of the data, is kept.
+%!test
+%! a = 1;
+%! savefile = tempname ();
+%! mkdir (savefile);
+%! unwind_protect
+%!   fail ("save ('-text', savefile, 'a')", "save: unable to save to");
+%!   s = load ([savefile, ".saving_in_progress"]);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   rmdir (savefile);
+%!   if (exist ([savefile, ".saving_in_progress"], "file"))
+%!     delete ([savefile, ".saving_in_progress"]);
+%!   endif
+%! end_unwind_protect

@@ -2939,8 +2939,10 @@ cdef_class::make_meta_class (interpreter& interp,
           // However, this is easier to implement it that way at the moment.
           load_path& lp = interp.get_load_path ();
 
+          // The load path keeps the methods of a class in a namespace under
+          // the namespace, by the class name alone.
           std::list<std::string> external_methods
-            = lp.methods (full_class_name);
+            = lp.methods (class_name, t->package_name ());
 
           for (const auto& mth_name : external_methods)
             {

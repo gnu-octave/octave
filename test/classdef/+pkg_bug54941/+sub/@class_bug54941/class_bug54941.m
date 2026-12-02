@@ -1,0 +1,2 @@
+classdef class_bug54941
+endclassdef

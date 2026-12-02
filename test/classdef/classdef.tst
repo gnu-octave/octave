@@ -2812,6 +2812,33 @@
 %!test <*54941>
 %! obj = class_bug54941 ();
 
+## External methods of a class in a namespace, with no signature declared
+%!test <*54941>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! assert (obj.report_pi (), pi);
+%! assert (report_pi (obj), pi);
+
+%!test <*54941>
+%! obj = pkg_bug54941.sub.class_bug54941 ();
+%! assert (obj.report_pi (), pi);
+%! assert (report_pi (obj), pi);
+
+## Such a method reaches the private directory of its class folder, but not
+## the private directory of the namespace
+%!test <*54941>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! assert (obj.report_class_private (), "class private");
+%! assert (report_class_private (obj), "class private");
+%!error <'ns_private_bug54941' undefined>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! obj.report_ns_private ();
+
+## An external method of a class in a namespace overloads a function
+%!test <*64976>
+%! obj = pkg_bug64976.class_bug64976 ();
+%! assert (get (obj, "A"), 1);
+%! assert (obj.get ("A"), 1);
+
 ## cellfun with classdef objects
 %!test <53811>
 %! assert (cellfun ('numel', {class_bug53811, class_bug53811}), [6, 6]);

@@ -580,6 +580,30 @@ load_path::get_all_package_names (bool only_top_level) const
 }
 
 std::string
+load_path::find_private_fcn (const std::string& dir, const std::string& fcn,
+                             const std::string& pack_name)
+{
+  std::string retval = get_package (pack_name).find_private_fcn (dir, fcn);
+
+  // A caller that names no namespace, such as a function handle restored by
+  // load, may refer to the private directory of a namespace directory, which
+  // is recorded with that namespace.
+
+  if (retval.empty () && pack_name.empty ())
+    {
+      for (const auto& [name, pkg] : m_package_map)
+        {
+          retval = pkg.find_private_fcn (dir, fcn);
+
+          if (! retval.empty ())
+            break;
+        }
+    }
+
+  return retval;
+}
+
+std::string
 load_path::find_file (const std::string& file) const
 {
   std::string retval;

@@ -159,6 +159,7 @@ include jupyter-notebook/module.mk
 include load-path/module.mk
 include local-functions/module.mk
 include mex/module.mk
+include namespace-private/module.mk
 include nest/module.mk
 include pkg/module.mk
 include private-functions/module.mk

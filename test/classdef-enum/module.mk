@@ -3,6 +3,13 @@ classdef_enum_TEST_FILES = \
   %reldir%/BadArgEnum.m \
   %reldir%/BadAttrEnum.m \
   %reldir%/Byte.m \
+  %reldir%/changed-enum/SaveColor.m \
+  %reldir%/changed-enum/SaveHolder.m \
+  %reldir%/changed-enum/SaveLevel.m \
+  %reldir%/changed-enum/SaveNowEnum.m \
+  %reldir%/changed-enum/SaveRank.m \
+  %reldir%/changed-enum/SaveWasDerived.m \
+  %reldir%/changed-enum/SaveWasEnum.m \
   %reldir%/CharEnum.m \
   %reldir%/classdef-enum.tst \
   %reldir%/Coin.m \
@@ -42,6 +49,15 @@ classdef_enum_TEST_FILES = \
   %reldir%/LazyFail.m \
   %reldir%/Level.m \
   %reldir%/LevelAlias.m \
+  %reldir%/mat-enum-color.mat \
+  %reldir%/mat-enum-holder.mat \
+  %reldir%/mat-enum-level.mat \
+  %reldir%/mat-enum-missing.mat \
+  %reldir%/mat-enum-nowenum.mat \
+  %reldir%/mat-enum-rank.mat \
+  %reldir%/mat-enum-v6.mat \
+  %reldir%/mat-enum-v7.mat \
+  %reldir%/mat-enum-wasenum.mat \
   %reldir%/NameInCtor.m \
   %reldir%/OnOff.m \
   %reldir%/OtherRef.m \
@@ -50,6 +66,15 @@ classdef_enum_TEST_FILES = \
   %reldir%/Ratio.m \
   %reldir%/ReturnsMember.m \
   %reldir%/Rgb.m \
+  %reldir%/SaveColor.m \
+  %reldir%/SaveFraction.m \
+  %reldir%/SaveHolder.m \
+  %reldir%/SaveLevel.m \
+  %reldir%/SaveNowEnum.m \
+  %reldir%/SaveObjEnum.m \
+  %reldir%/SaveRank.m \
+  %reldir%/SaveWasDerived.m \
+  %reldir%/SaveWasEnum.m \
   %reldir%/SelfArgEnum.m \
   %reldir%/SelfRef.m \
   %reldir%/SubColor.m \

@@ -1120,11 +1120,8 @@ read_mat5_binary_element (std::istream& is, const std::string& filename,
           }
         else if (objmetadata.isstruct ())
           {
-            warning_with_id ("Octave:load:classdef-not-supported",
-                             "load: MATLAB enumeration classes are not "
-                             "supported.  Loading as %s",
-                             objmetadata.class_name ().c_str ());
-            tc = objmetadata;
+            // Members of an enumeration class are stored as a struct.
+            tc = octave::load_mcos_enum (objmetadata);
           }
         else
           {
@@ -2259,7 +2256,7 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
     INT_LEN (tc.uint32_array_value ().numel (), 4)
   else if (cname == "uint64")
     INT_LEN (tc.uint64_array_value ().numel (), 8)
-  else if (tc.islogical ())
+  else if (tc.islogical () && ! tc.is_classdef_object ())
     INT_LEN (tc.bool_array_value ().numel (), 1)
   else if (tc.is_real_scalar () || tc.is_real_matrix () || tc.is_range ())
     {
@@ -2317,9 +2314,17 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
             = lss.get_subsystem_handler ()->get_serialized_data ();
           ret += 8 + save_mat5_element_length (fwrap_data, "", save_as_floats, false);
         }
+      else if (tc.classdef_object_value ()->is_enum_value ())
+        {
+          // Members of an enumeration class are stored as a struct.
+          octave::load_save_system& lss = octave::__get_load_save_system__ ();
+          octave_value layout
+            = lss.get_subsystem_handler ()->mcos_enum_metadata (tc, false);
+          ret += 8 + save_mat5_element_length (layout, "", save_as_floats,
+                                               mat7_format);
+        }
       else
         {
-          //! Does not work for enumerations
           uint32NDArray mcos_metadata_arr (dim_vector (ndims + nobjs + 3, 1));
           ret += 8 + save_mat5_element_length (mcos_metadata_arr, "",
                                                save_as_floats, mat7_format);
@@ -2522,7 +2527,9 @@ save_mat5_binary_element (std::ostream& os,
   // array flags subelement
   write_mat5_tag (os, miUINT32, 8);
 
-  if (tc.islogical ())
+  // A member of an enumeration class derived from logical is logical, but
+  // is saved as an object.
+  if (tc.islogical () && ! tc.is_classdef_object ())
     flags |= 0x0200;
 
   if (mark_global)
@@ -2541,7 +2548,8 @@ save_mat5_binary_element (std::ostream& os,
     flags |= MAT_FILE_INT32_CLASS;
   else if (cname == "int64")
     flags |= MAT_FILE_INT64_CLASS;
-  else if (cname == "uint8" || tc.islogical ())
+  else if (cname == "uint8"
+           || (tc.islogical () && ! tc.is_classdef_object ()))
     flags |= MAT_FILE_UINT8_CLASS;
   else if (cname == "uint16")
     flags |= MAT_FILE_UINT16_CLASS;
@@ -2768,7 +2776,7 @@ save_mat5_binary_element (std::ostream& os,
 
       write_mat5_integer_data (os, m.data (), 8, m.numel ());
     }
-  else if (tc.islogical ())
+  else if (tc.islogical () && ! tc.is_classdef_object ())
     {
       uint8NDArray m (tc.bool_array_value ());
 
@@ -2835,6 +2843,8 @@ save_mat5_binary_element (std::ostream& os,
                            cname.c_str ());
           objmetadata = Cell (dim_vector (0, 0));
         }
+      else if (tc.classdef_object_value ()->is_enum_value ())
+        objmetadata = sh->mcos_enum_metadata (tc, true);
       else
         objmetadata = sh->set_mcos_object_metadata (tc);
 

@@ -144,49 +144,780 @@
 %! x(3) = Color.Green;
 %! assert (x == [Color.Blue, Color.Red, Color.Green]);
 
-## Members cannot be saved to a file, alone or inside a struct.
+## Members are saved by their names, in Octave's text and binary formats and
+## in MAT-files.
+## An array keeps its size; an alias is the member it names.
 %!test
-%! c = Color.Red;
-%! s.c = Color.Blue;
+%! r = [Color.Red, Color.Red; Color.Blue, Color.Green];
+%! d = [Level.High, Level.Low, Level.High];
+%! a = [LevelAlias.Off, LevelAlias.None];
 %! f = tempname ();
-%! msg = ["save: saving members of the enumeration class 'Color' ", ...
-%!        "is not supported"];
 %! unwind_protect
-%!   fail ("save ('-text', f, 'c')", msg);
-%!   fail ("save ('-text', f, 's')", msg);
+%!   save ("-text", f, "r", "d", "a");
+%!   s = load (f);
+%!   assert (isequal (s.r, r));
+%!   assert (isequal (s.d, d));
+%!   assert (int32 (s.d), int32 ([10, 1, 10]));
+%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
-%!   unlink ([f, ".saving_in_progress"]);
+%!   unlink (f);
 %! end_unwind_protect
 %!test
-%! c = Color.Red;
+%! r = [Color.Red, Color.Red; Color.Blue, Color.Green];
+%! d = [Level.High, Level.Low, Level.High];
+%! a = [LevelAlias.Off, LevelAlias.None];
 %! f = tempname ();
-%! msg = ["save: saving members of the enumeration class 'Color' ", ...
-%!        "is not supported"];
 %! unwind_protect
-%!   fail ("save ('-binary', f, 'c')", msg);
+%!   save ("-v6", f, "r", "d", "a");
+%!   s = load (f);
+%!   assert (isequal (s.r, r));
+%!   assert (isequal (s.d, d));
+%!   assert (int32 (s.d), int32 ([10, 1, 10]));
+%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
-%!   unlink ([f, ".saving_in_progress"]);
+%!   unlink (f);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! r = [Color.Red, Color.Red; Color.Blue, Color.Green];
+%! d = [Level.High, Level.Low, Level.High];
+%! a = [LevelAlias.Off, LevelAlias.None];
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "r", "d", "a");
+%!   s = load (f);
+%!   assert (isequal (s.r, r));
+%!   assert (isequal (s.d, d));
+%!   assert (int32 (s.d), int32 ([10, 1, 10]));
+%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%! unwind_protect_cleanup
+%!   unlink (f);
 %! end_unwind_protect
 %!test
-%! c = {Color.Red};
+%! e = Color.empty (0, 3);
+%! n = repmat (Color.Red, [1, 2, 2]);
+%! n(1,2,2) = Color.Blue;
 %! f = tempname ();
-%! msg = ["save: saving members of the enumeration class 'Color' ", ...
-%!        "is not supported"];
 %! unwind_protect
-%!   fail ("save ('-v6', f, 'c')", msg);
+%!   save ("-text", f, "e", "n");
+%!   s = load (f);
+%!   assert (class (s.e), "Color");
+%!   assert (size (s.e), [0, 3]);
+%!   assert (isequal (s.n, n));
 %! unwind_protect_cleanup
-%!   unlink ([f, ".saving_in_progress"]);
+%!   unlink (f);
 %! end_unwind_protect
 %!test
-%! c = Color.Red;
+%! e = Color.empty (0, 3);
+%! n = repmat (Color.Red, [1, 2, 2]);
+%! n(1,2,2) = Color.Blue;
 %! f = tempname ();
-%! msg = ["save: saving members of the enumeration class 'Color' ", ...
-%!        "is not supported"];
 %! unwind_protect
-%!   fail ("save ('-v7', f, 'c')", msg);
+%!   save ("-v6", f, "e", "n");
+%!   s = load (f);
+%!   assert (class (s.e), "Color");
+%!   assert (size (s.e), [0, 3]);
+%!   assert (isequal (s.n, n));
 %! unwind_protect_cleanup
-%!   unlink ([f, ".saving_in_progress"]);
+%!   unlink (f);
 %! end_unwind_protect
+%!testif HAVE_ZLIB
+%! e = Color.empty (0, 3);
+%! n = repmat (Color.Red, [1, 2, 2]);
+%! n(1,2,2) = Color.Blue;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "e", "n");
+%!   s = load (f);
+%!   assert (class (s.e), "Color");
+%!   assert (size (s.e), [0, 3]);
+%!   assert (isequal (s.n, n));
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! p = enumpk.PColor.Down;
+%! h = HidEnum.Y;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-text", f, "p", "h");
+%!   s = load (f);
+%!   assert (s.p == enumpk.PColor.Down);
+%!   assert (s.h == HidEnum.Y);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! p = enumpk.PColor.Down;
+%! h = HidEnum.Y;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "p", "h");
+%!   s = load (f);
+%!   assert (s.p == enumpk.PColor.Down);
+%!   assert (s.h == HidEnum.Y);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! p = enumpk.PColor.Down;
+%! h = HidEnum.Y;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "p", "h");
+%!   s = load (f);
+%!   assert (s.p == enumpk.PColor.Down);
+%!   assert (s.h == HidEnum.Y);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! r = [Color.Red, Color.Red; Color.Blue, Color.Green];
+%! d = [Level.High, Level.Low, Level.High];
+%! a = [LevelAlias.Off, LevelAlias.None];
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-binary", f, "r", "d", "a");
+%!   s = load (f);
+%!   assert (isequal (s.r, r));
+%!   assert (isequal (s.d, d));
+%!   assert (int32 (s.d), int32 ([10, 1, 10]));
+%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! e = Color.empty (0, 3);
+%! n = repmat (Color.Red, [1, 2, 2]);
+%! n(1,2,2) = Color.Blue;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-binary", f, "e", "n");
+%!   s = load (f);
+%!   assert (class (s.e), "Color");
+%!   assert (size (s.e), [0, 3]);
+%!   assert (isequal (s.n, n));
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! p = enumpk.PColor.Down;
+%! h = HidEnum.Y;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-binary", f, "p", "h");
+%!   s = load (f);
+%!   assert (s.p == enumpk.PColor.Down);
+%!   assert (s.h == HidEnum.Y);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## A member of a handle class is the one member, so a load keeps its current
+## state: its properties are not saved.
+%!test
+%! h = HState.On;
+%! h.Count = 5;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-text", f, "h");
+%!   h.Count = 9;
+%!   s = load (f);
+%!   assert (s.h == h);
+%!   assert (s.h.Count, 9);
+%! unwind_protect_cleanup
+%!   h.Count = 0;
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! h = HState.On;
+%! h.Count = 5;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "h");
+%!   h.Count = 9;
+%!   s = load (f);
+%!   assert (s.h == h);
+%!   assert (s.h.Count, 9);
+%! unwind_protect_cleanup
+%!   h.Count = 0;
+%!   unlink (f);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! h = HState.On;
+%! h.Count = 5;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "h");
+%!   h.Count = 9;
+%!   s = load (f);
+%!   assert (s.h == h);
+%!   assert (s.h.Count, 9);
+%! unwind_protect_cleanup
+%!   h.Count = 0;
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! h = HState.On;
+%! h.Count = 5;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-binary", f, "h");
+%!   h.Count = 9;
+%!   s = load (f);
+%!   assert (s.h == h);
+%!   assert (s.h.Count, 9);
+%! unwind_protect_cleanup
+%!   h.Count = 0;
+%!   unlink (f);
+%! end_unwind_protect
+
+## Members inside a struct, a cell, and a property of an object.
+%!test
+%! st.c = Color.Blue;
+%! k = {Color.Red, 5};
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-text", f, "st", "k", "o");
+%!   s = load (f);
+%!   assert (s.st.c == Color.Blue);
+%!   assert (s.k{1} == Color.Red);
+%!   assert (s.k{2}, 5);
+%!   assert (s.o.c == SaveColor.Green);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! st.c = Color.Blue;
+%! k = {Color.Red, 5};
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "st", "k", "o");
+%!   s = load (f);
+%!   assert (s.st.c == Color.Blue);
+%!   assert (s.k{1} == Color.Red);
+%!   assert (s.k{2}, 5);
+%!   assert (s.o.c == SaveColor.Green);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! st.c = Color.Blue;
+%! k = {Color.Red, 5};
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "st", "k", "o");
+%!   s = load (f);
+%!   assert (s.st.c == Color.Blue);
+%!   assert (s.k{1} == Color.Red);
+%!   assert (s.k{2}, 5);
+%!   assert (s.o.c == SaveColor.Green);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! st.c = Color.Blue;
+%! k = {Color.Red, 5};
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-binary", f, "st", "k", "o");
+%!   s = load (f);
+%!   assert (s.st.c == Color.Blue);
+%!   assert (s.k{1} == Color.Red);
+%!   assert (s.k{2}, 5);
+%!   assert (s.o.c == SaveColor.Green);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## Members appended to a MAT-file, before and after an object.
+%!test
+%! r = [Color.Red, Color.Blue];
+%! d = [Level.High, Level.Low];
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "r");
+%!   save ("-v6", "-append", f, "o");
+%!   save ("-v6", "-append", f, "d");
+%!   s = load (f);
+%!   assert (isequal (s.r, r));
+%!   assert (isequal (s.d, d));
+%!   assert (s.o.c == SaveColor.Green);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## The value of a member of a class derived from double is saved in full
+## precision, also as floats, so that it does not look changed on load.
+%!test
+%! t = SaveFraction.Tenth;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", f, "t");
+%!   lastwarn ("");
+%!   s = load (f);
+%!   assert (lastwarn (), "");
+%!   assert (s.t == SaveFraction.Tenth);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+%!test
+%! t = SaveFraction.Third;
+%! f = tempname ();
+%! old_precision = save_precision (6);
+%! unwind_protect
+%!   save ("-text", f, "t");
+%!   lastwarn ("");
+%!   s = load (f);
+%!   assert (lastwarn (), "");
+%!   assert (s.t == SaveFraction.Third);
+%! unwind_protect_cleanup
+%!   save_precision (old_precision);
+%!   unlink (f);
+%! end_unwind_protect
+
+## A member of a class derived from logical is saved as an object, also in a
+## MAT-file, and the variables after it load.
+%!test
+%! a = 1;
+%! x = OnOff.On;
+%! k = {OnOff.Off};
+%! b = 2;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "a", "x", "k", "b");
+%!   s = load (f);
+%!   assert (s.x == OnOff.On);
+%!   assert (s.k{1} == OnOff.Off);
+%!   assert (s.b, 2);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! x = OnOff.On;
+%! b = 2;
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v7", f, "x", "b");
+%!   s = load (f);
+%!   assert (s.x == OnOff.On);
+%!   assert (s.b, 2);
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## An alias is saved as the member it names.
+%!test
+%! a = [LevelAlias.Off, LevelAlias.None];
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-text", f, "a");
+%!   txt = fileread (f);
+%!   assert (numel (strfind (txt, "# member: Off")), 2);
+%!   assert (isempty (strfind (txt, "None")));
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## The saveobj and loadobj methods of an enumeration class are not called.
+%!test
+%! x = [SaveObjEnum.A, SaveObjEnum.B];
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-text", f, "x");
+%!   s = load (f);
+%!   assert (isequal (s.x, x));
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+%!test
+%! x = [SaveObjEnum.A, SaveObjEnum.B];
+%! f = tempname ();
+%! unwind_protect
+%!   save ("-v6", f, "x");
+%!   s = load (f);
+%!   assert (isequal (s.x, x));
+%! unwind_protect_cleanup
+%!   unlink (f);
+%! end_unwind_protect
+
+## A saved value is not compared once the class no longer derives from a
+## built-in class.
+%!test
+%! clear classes;
+%! x = SaveWasDerived.High;
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   f = fullfile (tempdir (), "oct-enum-save.text");
+%!   lastwarn ("");
+%!   s = load (f);
+%!   assert (lastwarn (), "");
+%!   assert (s.x == SaveWasDerived.High);
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+
+## A member the class no longer has loads, as in Matlab, as a struct with the
+## distinct names, the saved values of a class derived from a built-in class,
+## and an index into the names for each element.  An enclosing object loads.
+## The changed definitions are in changed-enum.
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveColor.Red, SaveColor.Green; SaveColor.Blue, SaveColor.Red];
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%!   assert (s.x.ValueNames, {"Red"; "Blue"; "Green"});
+%!   assert (size (s.x.Values), [3, 1]);
+%!   assert (isstruct (s.x.Values));
+%!   assert (fieldnames (s.x.Values), cell (0, 1));
+%!   assert (s.x.ValueIndices, uint32 ([1, 3; 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveColor.Red, SaveColor.Green; SaveColor.Blue, SaveColor.Red];
+%! save ("-v6", fullfile (tempdir (), "oct-enum-save.mat"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.mat"));
+%!   assert (s.x.ValueNames, {"Red"; "Blue"; "Green"});
+%!   assert (size (s.x.Values), [3, 1]);
+%!   assert (isstruct (s.x.Values));
+%!   assert (fieldnames (s.x.Values), cell (0, 1));
+%!   assert (s.x.ValueIndices, uint32 ([1, 3; 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.mat"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveRank' has no member 'High'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveRank.High, SaveRank.Low, SaveRank.High];
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%!   assert (s.x.ValueNames, {"High"; "Low"});
+%!   assert (s.x.Values, int32 ([10; 1]));
+%!   assert (s.x.ValueIndices, uint32 ([1, 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveRank' has no member 'High'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveRank.High, SaveRank.Low, SaveRank.High];
+%! save ("-v6", fullfile (tempdir (), "oct-enum-save.mat"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.mat"));
+%!   assert (s.x.ValueNames, {"High"; "Low"});
+%!   assert (s.x.Values, int32 ([10; 1]));
+%!   assert (s.x.ValueIndices, uint32 ([1, 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.mat"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! o.n = 3;
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "o");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%!   assert (class (s.o), "SaveHolder");
+%!   assert (s.o.c.ValueNames, {"Green"});
+%!   assert (s.o.n, 3);
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveColor.Red, SaveColor.Green; SaveColor.Blue, SaveColor.Red];
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%!   assert (s.x.ValueNames, {"Red"; "Blue"; "Green"});
+%!   assert (size (s.x.Values), [3, 1]);
+%!   assert (isstruct (s.x.Values));
+%!   assert (fieldnames (s.x.Values), cell (0, 1));
+%!   assert (s.x.ValueIndices, uint32 ([1, 3; 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveRank' has no member 'High'.  Element loaded as struct>
+%! clear classes;
+%! x = [SaveRank.High, SaveRank.Low, SaveRank.High];
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%!   assert (s.x.ValueNames, {"High"; "Low"});
+%!   assert (s.x.Values, int32 ([10; 1]));
+%!   assert (s.x.ValueIndices, uint32 ([1, 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! o = SaveHolder ();
+%! o.c = SaveColor.Green;
+%! o.n = 3;
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "o");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%!   assert (class (s.o), "SaveHolder");
+%!   assert (s.o.c.ValueNames, {"Green"});
+%!   assert (s.o.n, 3);
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+
+## A member whose value has changed loads by its name, with its new value.
+%!warning <load: the value of member 'High' of the enumeration class 'SaveLevel' differs from the saved value; loaded with the current value>
+%! clear classes;
+%! x = SaveLevel.High;
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%!   assert (s.x == SaveLevel.High);
+%!   assert (int32 (s.x), int32 (20));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!warning <load: the value of member 'High' of the enumeration class 'SaveLevel' differs from the saved value; loaded with the current value>
+%! clear classes;
+%! x = SaveLevel.High;
+%! save ("-v6", fullfile (tempdir (), "oct-enum-save.mat"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.mat"));
+%!   assert (s.x == SaveLevel.High);
+%!   assert (int32 (s.x), int32 (20));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.mat"));
+%! end_unwind_protect
+%!warning <load: the value of member 'High' of the enumeration class 'SaveLevel' differs from the saved value; loaded with the current value>
+%! clear classes;
+%! x = SaveLevel.High;
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%!   assert (s.x == SaveLevel.High);
+%!   assert (int32 (s.x), int32 (20));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+
+## A class that is an enumeration class on saving but not on loading, or the
+## other way round, is not the class that was saved.
+%!error <load: the file holds members of class 'SaveWasEnum', which is not an enumeration class>
+%! clear classes;
+%! x = SaveWasEnum.A;
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!error <load: the file holds objects of the enumeration class 'SaveNowEnum' that are not members>
+%! clear classes;
+%! x = SaveNowEnum ();
+%! save ("-text", fullfile (tempdir (), "oct-enum-save.text"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.text"));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.text"));
+%! end_unwind_protect
+%!error <load: the file holds members of class 'SaveWasEnum', which is not an enumeration class>
+%! clear classes;
+%! x = SaveWasEnum.A;
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+%!error <load: the file holds objects of the enumeration class 'SaveNowEnum' that are not members>
+%! clear classes;
+%! x = SaveNowEnum ();
+%! save ("-binary", fullfile (tempdir (), "oct-enum-save.binary"), "x");
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile (tempdir (), "oct-enum-save.binary"));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%!   unlink (fullfile (tempdir (), "oct-enum-save.binary"));
+%! end_unwind_protect
+
+## Members in MAT-files written by Matlab R2024a, from the classes in this
+## folder and the commands:
+##   r = [Color.Red, Color.Red; Color.Blue, Color.Green];
+##   d = [Level.High, Level.Low, Level.High];
+##   a = [LevelAlias.Off, LevelAlias.None];
+##   e = Color.empty(0, 3);
+##   n = repmat(Color.Red, [1 2 2]); n(1, 2, 2) = Color.Blue;
+##   p = enumpk.PColor.Down;  h = HidEnum.Y;  hs = HState.On;  hs.Count = 5;
+##   st.c = Color.Blue;  k = {Color.Red, 5};
+##   o = SaveHolder;  o.c = SaveColor.Green;  o.n = 3;
+##   save('mat-enum-v6.mat', 'r', 'd', 'a', 'e', 'n', 'p', 'h', 'hs', ...
+##        'st', 'k', 'o', '-v6');
+##   save('mat-enum-v7.mat', 'r', 'd', '-v7');
+## and, each as x saved with '-v6', [SaveColor.Red, SaveColor.Green;
+## SaveColor.Blue, SaveColor.Red] in mat-enum-color.mat, [SaveRank.High,
+## SaveRank.Low, SaveRank.High] in mat-enum-rank.mat, SaveLevel.High in
+## mat-enum-level.mat, NoSuchEnum.B (a class not here) in mat-enum-missing.mat,
+## SaveWasEnum.A in mat-enum-wasenum.mat and SaveNowEnum in
+## mat-enum-nowenum.mat; o in mat-enum-holder.mat.
+%!test
+%! s = load ("mat-enum-v6.mat");
+%! assert (isequal (s.r, [Color.Red, Color.Red; Color.Blue, Color.Green]));
+%! assert (isequal (s.d, [Level.High, Level.Low, Level.High]));
+%! assert (int32 (s.d), int32 ([10, 1, 10]));
+%! assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%! assert (class (s.e), "Color");
+%! assert (size (s.e), [0, 3]);
+%! assert (size (s.n), [1, 2, 2]);
+%! assert (s.n(:).' == [Color.Red, Color.Red, Color.Red, Color.Blue]);
+%! assert (s.p == enumpk.PColor.Down);
+%! assert (s.h == HidEnum.Y);
+%! assert (s.hs == HState.On);
+%! assert (s.st.c == Color.Blue);
+%! assert (s.k{1} == Color.Red);
+%! assert (s.k{2}, 5);
+%! assert (s.o.c == SaveColor.Green);
+%! assert (s.o.n, 3);
+%!testif HAVE_ZLIB
+%! s = load ("mat-enum-v7.mat");
+%! assert (isequal (s.r, [Color.Red, Color.Red; Color.Blue, Color.Green]));
+%! assert (isequal (s.d, [Level.High, Level.Low, Level.High]));
+
+## A member the class no longer has, a changed value, a missing class, and a
+## class that changed kind, in Matlab's files.  The changed definitions are
+## in changed-enum.
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-color.mat"));
+%!   assert (s.x.ValueNames, {"Red"; "Blue"; "Green"});
+%!   assert (size (s.x.Values), [3, 1]);
+%!   assert (fieldnames (s.x.Values), cell (0, 1));
+%!   assert (s.x.ValueIndices, uint32 ([1, 3; 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveRank' has no member 'High'.  Element loaded as struct>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-rank.mat"));
+%!   assert (s.x.ValueNames, {"High"; "Low"});
+%!   assert (s.x.Values, int32 ([10; 1]));
+%!   assert (s.x.ValueIndices, uint32 ([1, 2, 1]));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: enumeration class 'SaveColor' has no member 'Green'.  Element loaded as struct>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-holder.mat"));
+%!   assert (class (s.o), "SaveHolder");
+%!   assert (s.o.c.ValueNames, {"Green"});
+%!   assert (s.o.n, 3);
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: the value of member 'High' of the enumeration class 'SaveLevel' differs from the saved value; loaded with the current value>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-level.mat"));
+%!   assert (s.x == SaveLevel.High);
+%!   assert (int32 (s.x), int32 (20));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: the file holds members of class 'SaveWasEnum', which is not an enumeration class.  Element loaded as struct>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-wasenum.mat"));
+%!   assert (isfield (s.x, "EnumerationInstanceTag"));
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: the file holds objects of the enumeration class 'SaveNowEnum' that are not members.  Element loaded as uint32>
+%! clear classes;
+%! unwind_protect
+%!   cd ("changed-enum");
+%!   clear classes;
+%!   s = load (fullfile ("..", "mat-enum-nowenum.mat"));
+%!   assert (class (s.x), "uint32");
+%! unwind_protect_cleanup
+%!   cd ("..");
+%! end_unwind_protect
+%!warning <load: class 'NoSuchEnum' not found.  Element loaded as struct>
+%! s = load ("mat-enum-missing.mat");
+%! assert (isfield (s.x, "EnumerationInstanceTag"));
+
+## Members cannot be saved to an HDF5 file.
 %!testif HAVE_HDF5
 %! c = Color.Red;
 %! f = tempname ();

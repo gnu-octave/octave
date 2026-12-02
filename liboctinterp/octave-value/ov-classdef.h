@@ -275,6 +275,31 @@ public:
   load_binary (std::istream& is, bool swap,
                octave::mach_info::float_format fmt);
 
+  //! Load the members of the enumeration class @p cls that save_ascii wrote,
+  //! or the struct that stands for them if the class no longer has a member
+  //! of one of their names.
+  static OCTINTERP_API octave_value
+  load_enum_ascii (std::istream& is, const octave::cdef_class& cls);
+
+  //! Load the members of the enumeration class @p cls that save_binary
+  //! wrote, or the struct that stands for them if the class no longer has a
+  //! member of one of their names.
+  static OCTINTERP_API octave_value
+  load_enum_binary (std::istream& is, bool swap,
+                    octave::mach_info::float_format fmt,
+                    const octave::cdef_class& cls);
+
+  //! The members of the enumeration class @p cls named @p names, as loaded
+  //! from a file, with the saved value of each in @p values for a class
+  //! derived from a built-in class, undefined otherwise.  A member is loaded
+  //! by its name, with a warning if its value has changed since it was
+  //! saved.  If the class no longer has a member of one of the names, they
+  //! load, as in Matlab, as a struct with the distinct names, their saved
+  //! values and the index of each element's name.
+  static OCTINTERP_API octave_value
+  enum_from_names (octave::cdef_class cls, const Array<std::string>& names,
+                   const Cell& values);
+
   octave_value
   permute (const Array<int>& vec, bool inv = false) const
   {

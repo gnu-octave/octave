@@ -30,12 +30,15 @@
 #include <algorithm>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <ranges>
 #include <vector>
 
 #include "boolNDArray.h"
 #include "byte-swap.h"
+#include "uint32NDArray.h"
 
+#include "builtin-defun-decls.h"
 #include "cdef-class.h"
 #include "cdef-manager.h"
 #include "cdef-method.h"
@@ -62,13 +65,6 @@ std::vector<std::tuple<octave_map, uint32_t, bool>>
 octave_classdef::saveobj (std::vector<bool>& is_new)
 {
   octave::cdef_class cls = m_object.get_class ();
-
-  // An object saved with its properties would load as an object that is no
-  // member of its enumeration class.
-
-  if (is_enum_value ())
-    error ("save: saving members of the enumeration class '%s' is not supported", class_name ().c_str ());
-
   octave::cdef_method meth = cls.find_method ("saveobj");
 
   // Vector with tuples consisting of a map with property values, the object ID,
@@ -414,6 +410,106 @@ octave_classdef::loadobj (std::vector<std::tuple<octave_map, uint32_t, bool>>& m
     }
 }
 
+// The elements of OBJ, an object or an object array.
+
+static Array<octave::cdef_object>
+object_elements (const octave::cdef_object& obj)
+{
+  if (obj.is_array ())
+    return obj.array_value ();
+
+  return Array<octave::cdef_object> (dim_vector (1, 1), obj);
+}
+
+octave_value
+octave_classdef::enum_from_names (octave::cdef_class cls,
+                                  const Array<std::string>& names,
+                                  const Cell& values)
+{
+  std::string cls_nm = cls.get_name ();
+
+  std::vector<std::string> distinct;
+  std::vector<octave_idx_type> first;
+  uint32NDArray indices (names.dims ());
+
+  for (octave_idx_type i = 0; i < names.numel (); i++)
+    {
+      const std::string& nm = names.xelem (i);
+
+      auto it = std::ranges::find (distinct, nm);
+
+      if (it == distinct.end ())
+        {
+          distinct.push_back (nm);
+          first.push_back (i);
+          it = distinct.end () - 1;
+        }
+
+      indices.xelem (i) = it - distinct.begin () + 1;
+    }
+
+  octave_idx_type k = distinct.size ();
+
+  auto missing = std::ranges::find_if (distinct, [&cls] (const std::string& nm)
+                                       { return ! cls.has_enum_member (nm); });
+
+  if (missing != distinct.end ())
+    {
+      warning_with_id ("Octave:load:classdef-not-found",
+                       "load: enumeration class '%s' has no member '%s'.  Element loaded as struct",
+                       cls_nm.c_str (), missing->c_str ());
+
+      Cell value_names (dim_vector (k, 1));
+      octave_value_list saved (k);
+
+      for (octave_idx_type j = 0; j < k; j++)
+        {
+          value_names(j) = distinct[j];
+          saved(j) = values(first[j]);
+        }
+
+      octave_scalar_map s;
+
+      s.assign ("ValueNames", value_names);
+
+      if (k > 0 && saved(0).is_defined ())
+        s.assign ("Values", octave::Fvertcat (saved, 1)(0));
+      else
+        s.assign ("Values", octave_map (dim_vector (k, 1)));
+
+      s.assign ("ValueIndices", indices);
+
+      return s;
+    }
+
+  std::vector<octave::cdef_object> members (k);
+
+  for (octave_idx_type j = 0; j < k; j++)
+    {
+      members[j] = cls.enum_member (distinct[j]);
+
+      // A saved value is compared only with a value that the member still
+      // has: a class may no longer derive from a built-in class.
+
+      const octave_value& val = values(first[j]);
+
+      if (val.is_defined () && members[j].builtin_value ().is_defined ()
+          && ! cls.enum_member_by_value (val).is (members[j]))
+        warning ("load: the value of member '%s' of the enumeration class '%s' differs from the saved value; loaded with the current value",
+                 distinct[j].c_str (), cls_nm.c_str ());
+    }
+
+  if (names.numel () == 1)
+    return octave::to_ov (members[0]);
+
+  Array<octave::cdef_object> arr (names.dims ());
+
+  for (octave_idx_type i = 0; i < arr.numel (); i++)
+    arr.xelem (i) = members[indices.xelem (i).value () - 1];
+
+  return octave::to_ov (octave::cdef_object (arr, cls));
+}
+
 bool
 octave_classdef::save_ascii (std::ostream& os)
 {
@@ -425,6 +521,35 @@ octave_classdef::save_ascii (std::ostream& os)
   for (int i = 0; i < dv.ndims (); i++)
     os << ' ' << dv(i);
   os << "\n";
+
+  // A member of an enumeration class is saved by its name, never by its
+  // properties, and with its value for a class derived from a built-in
+  // class, so that loading can tell whether the class has changed it.  The
+  // value is saved in full precision, whatever save_precision is, or a member
+  // of a class derived from double could look changed.
+
+  if (is_enum_value ())
+    {
+      Array<octave::cdef_object> elems = object_elements (m_object);
+
+      for (octave_idx_type i = 0; i < elems.numel (); i++)
+        {
+          const octave::cdef_object& elem = elems.xelem (i);
+          octave_value val = elem.builtin_value ();
+
+          os << "# id: 0\n";
+          os << "# length: " << (val.is_defined () ? 2 : 1) << "\n";
+          os << "# metadata: enumeration\n";
+          os << "# member: " << elem.enum_member_name () << "\n";
+
+          if (val.is_defined ()
+              && ! save_text_data (os, val, "value", false,
+                                   std::numeric_limits<double>::max_digits10))
+            return ! os.fail ();
+        }
+
+      return true;
+    }
 
   std::vector<bool> is_new (numel ());
   std::vector<std::tuple<octave_map, uint32_t, bool>> m
@@ -509,6 +634,9 @@ octave_classdef::load_ascii (std::istream& is)
       if (! extract_keyword (is, "metadata", metadata, true))
         error ("load: failed to extract keyword 'metadata' for classdef object");
 
+      if (metadata.find ("enumeration") != std::string::npos)
+        error ("load: the file holds members of class '%s', which is not an enumeration class", class_name ().c_str ());
+
       size_t pos = metadata.find ("saveobj_defined");
       std::get<bool> (m[i]) = (pos != std::string::npos);
 
@@ -535,11 +663,72 @@ octave_classdef::load_ascii (std::istream& is)
   return true;
 }
 
+octave_value
+octave_classdef::load_enum_ascii (std::istream& is,
+                                  const octave::cdef_class& cls)
+{
+  std::string cls_nm = cls.get_name ();
+  octave_idx_type len = 0;
+  dim_vector dv;
+
+  if (! extract_keyword (is, "ndims", len, true))
+    error ("load: failed to extract keyword 'ndims' for classdef object");
+
+  int mdims = std::max (static_cast<int> (len), 2);
+  dv.resize (mdims);
+  for (int i = 0; i < mdims; i++)
+    is >> dv(i);
+
+  // The saved values stay undefined for a class not derived from a built-in
+  // class.
+
+  Array<std::string> names (dv);
+  Cell values (dv, octave_value ());
+
+  for (octave_idx_type i = 0; i < dv.numel (); i++)
+    {
+      uint32_t id;
+      std::string metadata;
+
+      if (! extract_keyword (is, "id", id, true)
+          || ! extract_keyword (is, "length", len, true))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+      // A member has its name, so a length of at least one.
+
+      if (len < 1 || ! extract_keyword (is, "metadata", metadata, true)
+          || metadata.find ("enumeration") == std::string::npos)
+        error ("load: the file holds objects of the enumeration class '%s' that are not members", cls_nm.c_str ());
+
+      if (! extract_keyword (is, "member", names.xelem (i), true))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+      for (octave_idx_type j = 1; j < len; j++)
+        {
+          octave_value val;
+          bool dummy;
+
+          std::string nm = read_text_data (is, "", dummy, val, j, false);
+
+          if (! is)
+            error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+          if (nm == "value")
+            values(i) = val;
+        }
+    }
+
+  return enum_from_names (cls, names, values);
+}
+
 // Binary format of a classdef object, after the type name "object": the
 // class name, the dimensions, and for each element its object ID, a byte of
 // flags (1: first occurrence of the object in the file, 2: custom saveobj
 // return type), and for a first occurrence the number of saved properties
-// followed by the properties as named elements.
+// followed by the properties as named elements.  A member of an enumeration
+// class has the ID 0 and the flag 4, followed by the length of its name, its
+// name, and the number of named elements that follow: one, its value, for a
+// class derived from a built-in class, or else none.
 
 bool
 octave_classdef::save_binary (std::ostream& os, bool save_as_floats)
@@ -556,6 +745,41 @@ octave_classdef::save_binary (std::ostream& os, bool save_as_floats)
     {
       int32_t dim = dv(i);
       os.write (reinterpret_cast<char *> (&dim), 4);
+    }
+
+  // A member of an enumeration class is saved by its name, never by its
+  // properties, and with its value for a class derived from a built-in
+  // class, so that loading can tell whether the class has changed it.  The
+  // value is saved in full precision, or every member of a class derived
+  // from double would look changed.
+
+  if (is_enum_value ())
+    {
+      Array<octave::cdef_object> elems = object_elements (m_object);
+
+      for (octave_idx_type i = 0; i < elems.numel (); i++)
+        {
+          const octave::cdef_object& elem = elems.xelem (i);
+          octave_value val = elem.builtin_value ();
+          std::string nm = elem.enum_member_name ();
+
+          uint32_t id = 0;
+          char flags = 4;
+          int32_t nm_len = nm.length ();
+          int32_t nf = (val.is_defined () ? 1 : 0);
+
+          os.write (reinterpret_cast<char *> (&id), 4);
+          os.write (&flags, 1);
+          os.write (reinterpret_cast<char *> (&nm_len), 4);
+          os.write (nm.data (), nm_len);
+          os.write (reinterpret_cast<char *> (&nf), 4);
+
+          if (val.is_defined ()
+              && ! save_binary_data (os, val, "value", "", false, false))
+            return ! os.fail ();
+        }
+
+      return true;
     }
 
   std::vector<bool> is_new (numel ());
@@ -630,6 +854,9 @@ octave_classdef::load_binary (std::istream& is, bool swap,
       if (swap)
         swap_bytes<4> (&id);
 
+      if (flags & 4)
+        error ("load: the file holds members of class '%s', which is not an enumeration class", class_name ().c_str ());
+
       std::get<uint32_t> (m[n]) = id;
       std::get<bool> (m[n]) = (flags & 2);
 
@@ -662,6 +889,89 @@ octave_classdef::load_binary (std::istream& is, bool swap,
   loadobj (m, dv);
 
   return true;
+}
+
+octave_value
+octave_classdef::load_enum_binary (std::istream& is, bool swap,
+                                   octave::mach_info::float_format fmt,
+                                   const octave::cdef_class& cls)
+{
+  std::string cls_nm = cls.get_name ();
+
+  int32_t ndims;
+  if (! is.read (reinterpret_cast<char *> (&ndims), 4))
+    error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+  if (swap)
+    swap_bytes<4> (&ndims);
+  if (ndims < 2)
+    error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+  dim_vector dv;
+  dv.resize (ndims);
+  for (int i = 0; i < ndims; i++)
+    {
+      int32_t dim;
+      if (! is.read (reinterpret_cast<char *> (&dim), 4))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+      if (swap)
+        swap_bytes<4> (&dim);
+      dv(i) = dim;
+    }
+
+  // The saved values stay undefined for a class not derived from a built-in
+  // class.
+
+  Array<std::string> names (dv);
+  Cell values (dv, octave_value ());
+
+  for (octave_idx_type n = 0; n < dv.numel (); n++)
+    {
+      uint32_t id;
+      char flags;
+      if (! is.read (reinterpret_cast<char *> (&id), 4)
+          || ! is.read (&flags, 1))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+      if (! (flags & 4))
+        error ("load: the file holds objects of the enumeration class '%s' that are not members", cls_nm.c_str ());
+
+      int32_t nm_len;
+      if (! is.read (reinterpret_cast<char *> (&nm_len), 4))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+      if (swap)
+        swap_bytes<4> (&nm_len);
+      if (nm_len < 0)
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+      std::string nm (nm_len, '\0');
+      int32_t nf;
+      if (! is.read (nm.data (), nm_len)
+          || ! is.read (reinterpret_cast<char *> (&nf), 4))
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+      if (swap)
+        swap_bytes<4> (&nf);
+      if (nf < 0)
+        error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+      names.xelem (n) = nm;
+
+      for (int32_t j = 0; j < nf; j++)
+        {
+          octave_value val;
+          bool global;
+          std::string doc;
+
+          std::string vnm = read_binary_data (is, swap, fmt, "", global, val,
+                                              doc);
+          if (! is)
+            error ("load: failed to load members of the enumeration class '%s'", cls_nm.c_str ());
+
+          if (vnm == "value")
+            values(n) = val;
+        }
+    }
+
+  return enum_from_names (cls, names, values);
 }
 
 static bool

@@ -80,12 +80,12 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   properties and methods.
 
 * The display of a `classdef` object now returns the value that `size` returns,
-  which may be that of the class's own `size` method, as in Matlab.  An object
-  of size 1x1 is shown as `myclass with properties:`, any other size as
-  `2x3 myclass array with properties:`.  A class without public properties is
-  shown as `myclass with no properties.`.  The short form, `[2x3 myclass]`, that
-  is used for a property value and in the Workspace window, return the same
-  size.
+  which may be that of the class's own `size` method if it is defined, as in
+  Matlab.  An object of size 1x1 is shown as `myclass with properties:`, any
+  other size as `2x3 myclass array with properties:`.  A class without public
+  properties is shown as `myclass with no properties.`.  The short form,
+  `[2x3 myclass]`, that is used for a property value and in the Workspace
+  window, return the same size.
 
 * `classdef` properties now support `SetAccess = immutable`.  These properties
   can be initialized by a default expression or assigned a value in the defining
@@ -96,7 +96,7 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   instead of cell arrays: for `mc = ?myclass`, `class (mc.MethodList)` returns
   `"meta.method"`, and `mc.SuperclassList` and `mc.InferiorClasses` hold
   `meta.class` objects.  Code that reads these lists with `cellfun` or with
-  `{}` indexing must change; `{mc.MethodList.Name}` gives the method names.
+  `{}` indexing **must change**; `{mc.MethodList.Name}` gives the method names.
   The historical names `SuperClasses` and `SuperClassList` remain available
   as hidden aliases of `SuperclassList`.
 
@@ -113,24 +113,25 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `>=`, as in Matlab.  Two handles are equal when they are the same object, and
   handles are ordered by the order in which they were created.  A class that
   declares no constructor now lists its implicit constructor in `MethodList`
-  and `methods`, and `MethodList` includes declared constructors.  `methods`
-  omits a private or hidden constructor.
+  and `methods`.  `MethodList` includes declared constructors while `methods`
+  omits any private or hidden constructor.
 
 * `classdef` classes can now be enumerations, with their members listed in an
-  `enumeration` block as `Red`, `Red ()`, or `Red (args)`, the arguments going
-  to the class constructor.  A member equals itself and its own name with
-  `==`, `isequal`, `ismember`, `switch`, and the `strcmp` functions, and the
-  set functions return members in the order in which the class defines them.
-  The new functions `enumeration` and `isenum` list and test members, and
+  `enumeration` block as `Red`, `Red ()`, or `Red (args)`.  Any arguments
+  present are passed as inputs to the class constructor.  A member equals
+  itself (an object) and its own name (text string) with `==`, `isequal`,
+  `ismember`, `switch`, and the `strcmp` functions, and the set functions
+  return members in the order in which the class defines them.  The new
+  functions `enumeration` and `isenum` list and test members, and
   `mc.EnumerationMemberList` holds `meta.EnumeratedValue` objects.  An
   enumeration class may derive from a numeric class or from `logical`, as in
-  `classdef Level < int32`: its members have values, behave as those values
-  in operators and built-in functions, and sort and compare by value.  Saving
-  members to files is not supported yet.
+  `classdef Level < int32`: its members have values from the inherited class,
+  and those values are used with operators and built-in functions, and sort and
+  compare by value.
 
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also
-  allows it when the superclass property is private (both its `GetAccess` and
+  allows this when the superclass property is private (both its `GetAccess` and
   `SetAccess`).  Octave does not support that case yet and emits an error
   message.
 
@@ -143,18 +144,19 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Octave does not support this case yet and emits an error message.
 
 * The values of the `Access`, `GetAccess`, and `SetAccess` attributes of
-  `classdef` members are now read as written, as in Matlab, and a name in them
-  is no longer evaluated as a function.  Valid inputs are access levels, a
-  quoted access level, `?ClassName`, and a cell array of `?ClassName` queries.
+  `classdef` members are now read as text and a name in them is no longer
+  evaluated as a function.  Valid inputs are access levels, a quoted access
+  level, `?ClassName`, and a cell array of `?ClassName` queries.
   Other attributes still accept expressions.
 
 * A `classdef` method that overrides an inherited one now takes precedence over
-  it, even when another superclass brings the inherited method too, as in
-  Matlab, instead of being a conflict.  A property may now share its name with
-  an inherited method, and a method with an inherited property: dot syntax
-  reaches the property and function-call syntax the method.  A property private
-  to a superclass does not hide a subclass method of the same name.  A property
-  and a method of the same name in one class remain an error.
+  it, even when another superclass brings the inherited method as well.
+  Previously this was a conflict in Octave, but now the behavior is
+  Matlab-compatible.  A property may now share its name with an inherited
+  method, or a method with an inherited property: dot syntax reaches the
+  property and function-call syntax reaches the method.  A property private to a
+  superclass does not hide a subclass method of the same name.  A property and
+  a method of the same name in one class remain an error.
 
 * A negated `classdef` attribute, written `~Name` or `!Name`, is now false,
   as in Matlab.  Previously, it was read as true and code such as
@@ -163,9 +165,9 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 * Default values of `classdef` properties are now evaluated once the class is
   defined so that they may refer to the class itself, as in Matlab.  Default
-  values may refer to a class's constant properties, in any order, and to its
-  static methods, with access to its private members (bugs #52582 and #65214).
-  A constant property whose default value depends on itself is an error.
+  values may refer to a class's constant properties and to its static methods,
+  with access to its private members (bugs #52582 and #65214).  A constant
+  property whose default value depends on itself is an error.
 
 * A handle object held by a constant `classdef` property can now be changed,
   as in Matlab, for example with `obj.Data.Value = 3` (bug #67512).  The

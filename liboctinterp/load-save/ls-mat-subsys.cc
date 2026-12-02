@@ -47,28 +47,7 @@ is_valid_mcos_object (const octave_value& metadata)
 {
   // Metadata must be N X 1 uint32 array, N>=3
   if (! metadata.is_uint32_type ())
-    {
-      if (metadata.isstruct () && metadata.is_scalar_type ())
-        {
-          // Metadata for enumeration class objects are stored as structs
-          // with a field "EnumerationInstanceTag" set to 0xDD000000.
-
-          const octave_scalar_map& md = metadata.scalar_map_value ();
-          if (md.contains ("EnumerationInstanceTag"))
-            {
-              const octave_value& enum_tag = md.contents ("EnumerationInstanceTag");
-              if (enum_tag.is_uint32_type () && enum_tag.is_scalar_type ()
-                  && static_cast<uint32_t> (enum_tag.uint32_scalar_value ())
-                       == MCOS_MAGIC_NUMBER)
-                warning_with_id ("Octave:load:classdef-not-supported",
-                    "load: MATLAB enumeration class object cannot be loaded.  "
-                    "Returning as %s",
-                    metadata.class_name ().c_str ());
-            }
-        }
-
-      return false;
-    }
+    return false;
 
   const uint32NDArray& md = metadata.uint32_array_value ();
   if (md.ndims () != 2)
@@ -88,6 +67,31 @@ is_valid_mcos_object (const octave_value& metadata)
   return true;
 }
 
+// Members of an enumeration class are stored as a scalar struct with the
+// field "EnumerationInstanceTag" set to 0xDD000000, followed by the fields
+// "ClassName", "ValueNames", "Values", "ValueIndices" and "BuiltinClassName".
+
+static inline bool
+is_mcos_enum (const octave_value& metadata)
+{
+  if (! metadata.isstruct () || metadata.numel () != 1)
+    return false;
+
+  const octave_scalar_map md = metadata.scalar_map_value ();
+
+  for (const char *field : {"EnumerationInstanceTag", "ClassName",
+                            "ValueNames", "Values", "ValueIndices",
+                            "BuiltinClassName"})
+    if (! md.contains (field))
+      return false;
+
+  const octave_value& tag = md.contents ("EnumerationInstanceTag");
+
+  return (tag.is_uint32_type () && tag.is_scalar_type ()
+          && static_cast<uint32_t> (tag.uint32_scalar_value ())
+             == MCOS_MAGIC_NUMBER);
+}
+
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 static octave_value
@@ -96,11 +100,19 @@ search_mcos_classdef_objects (const octave_value& val, bool save_mode)
   if (save_mode && val.is_classdef_object ())
     {
       subsystem_handler *sh = octave::__get_load_save_system__ ().get_subsystem_handler ();
+
+      if (val.classdef_object_value ()->is_enum_value ())
+        return octave_value (sh->mcos_enum_metadata (val, true));
+
       return octave_value (sh->set_mcos_object_metadata (val));
     }
   else if (! save_mode && is_valid_mcos_object (val))
     {
       return load_mcos_object (val);
+    }
+  else if (! save_mode && is_mcos_enum (val))
+    {
+      return load_mcos_enum (val);
     }
 
   // iterate through cell arrays
@@ -214,6 +226,19 @@ load_mcos_object (const octave_value& objmetadata, bool as_struct)
               return objmetadata;
             }
 
+          // The objects of an enumeration class are its members, which are
+          // stored by their names.
+
+          if (cls.is_enumeration ())
+            {
+              warning_with_id ("Octave:load:classdef-not-found",
+                               "load: the file holds objects of the enumeration class '%s' that are not members.  Element loaded as %s",
+                               classname.c_str (),
+                               objmetadata.class_name ().c_str ());
+
+              return objmetadata;
+            }
+
           skip_constructor = ! cls.get ("ConstructOnLoad").bool_value ();
         }
     }
@@ -297,6 +322,117 @@ load_mcos_object (const octave_value& objmetadata, bool as_struct)
 
       return obj;
     }
+}
+
+//! Load the members of an enumeration class from @p metadata, the struct a
+//! MAT-file stores them as: the class ID, the indices into the name table of
+//! the distinct member names, for each element the index of its name among
+//! them, starting at 0, and for a class derived from a built-in class the ID
+//! of that class and references to objects whose one property holds the
+//! saved value of each distinct member.
+
+octave_value
+load_mcos_enum (const octave_value& metadata)
+{
+  if (! is_mcos_enum (metadata))
+    {
+      warning_with_id ("Octave:load:invalid-mcos-object",
+                       "load: invalid MCOS object metadata.  Returning as %s",
+                       metadata.class_name ().c_str ());
+      return metadata;
+    }
+
+  subsystem_handler *sh = __get_load_save_system__ ().get_subsystem_handler ();
+
+  const octave_scalar_map md = metadata.scalar_map_value ();
+
+  uint32_t class_id = md.contents ("ClassName").uint32_scalar_value ().value ();
+  std::string classname = sh->get_class_name (class_id);
+
+  if (sh->is_missing_class (classname))
+    return metadata;
+
+  cdef_class cls = lookup_class (classname, false, true);
+
+  if (! cls.ok ())
+    {
+      sh->add_missing_class (classname);
+      warning_with_id ("Octave:load:classdef-not-found",
+                       "load: class '%s' not found.  Element loaded as %s",
+                       classname.c_str (), metadata.class_name ().c_str ());
+
+      return metadata;
+    }
+
+  if (! cls.is_enumeration ())
+    {
+      warning_with_id ("Octave:load:classdef-not-found",
+                       "load: the file holds members of class '%s', which is not an enumeration class.  Element loaded as %s",
+                       classname.c_str (), metadata.class_name ().c_str ());
+
+      return metadata;
+    }
+
+  uint32NDArray value_names = md.contents ("ValueNames").uint32_array_value ();
+  uint32NDArray value_indices
+    = md.contents ("ValueIndices").uint32_array_value ();
+  Cell refs = md.contents ("Values").cell_value ();
+  uint32_t builtin_id
+    = md.contents ("BuiltinClassName").uint32_scalar_value ().value ();
+
+  // The saved value of a member is the property BUILTIN.Data of the object
+  // its reference names, BUILTIN being the built-in class.
+
+  std::string value_prop;
+  if (builtin_id)
+    value_prop = sh->get_class_name (builtin_id) + ".Data";
+
+  octave_idx_type k = value_names.numel ();
+  std::vector<std::string> distinct (k);
+  Cell distinct_values (dim_vector (k, 1), octave_value ());
+
+  for (octave_idx_type j = 0; j < k; j++)
+    {
+      distinct[j] = sh->get_name (value_names(j).value ());
+
+      if (! builtin_id || j >= refs.numel () || ! is_valid_mcos_object (refs(j)))
+        continue;
+
+      const uint32NDArray ref = refs(j).uint32_array_value ();
+      uint32_t ndims = ref(1).value ();
+
+      if (ref.numel () != ndims + 4)
+        continue;
+
+      uint32_t obj_id = ref(2 + ndims).value ();
+      uint32_t obj_class_id = ref(3 + ndims).value ();
+
+      auto [saveobj_type, obj_type_id, obj_dep_id]
+        = sh->get_object_dependencies (obj_id);
+
+      octave_map props = sh->get_object_properties (obj_type_id, obj_class_id,
+                                                    saveobj_type, true);
+
+      if (props.isfield (value_prop))
+        distinct_values(j) = props.contents (value_prop)(0);
+    }
+
+  Array<std::string> names (value_indices.dims ());
+  Cell values (value_indices.dims (), octave_value ());
+
+  for (octave_idx_type i = 0; i < names.numel (); i++)
+    {
+      uint32_t idx = value_indices.xelem (i).value ();
+
+      if (idx >= k)
+        error ("load: invalid data for members of the enumeration class '%s'",
+               classname.c_str ());
+
+      names.xelem (i) = distinct[idx];
+      values.xelem (i) = distinct_values.xelem (idx);
+    }
+
+  return octave_classdef::enum_from_names (cls, names, values);
 }
 
 bool
@@ -496,14 +632,29 @@ subsystem_handler::get_class_name (const uint32_t class_id)
   // ordered by class ID
 
   constexpr int block_size = 4;
+
+  // Class ID 0 is a placeholder without a name.
+  if (class_id < 1 || (class_id + 1) * block_size > m_class_name_refs.size ())
+    error ("load: invalid class ID %u in MAT-file subsystem", class_id);
+
   uint32_t namespace_idx = m_class_name_refs[class_id * block_size];
   uint32_t class_idx = m_class_name_refs[class_id * block_size + 1];
 
   std::string classname;
   if (namespace_idx)
-    classname = m_prop_class_names[namespace_idx - 1] + ".";
-  classname += m_prop_class_names[class_idx - 1];
+    classname = get_name (namespace_idx) + ".";
+  classname += get_name (class_idx);
   return classname;
+}
+
+//! The name at the 1-based index @p name_idx of the name table.
+std::string
+subsystem_handler::get_name (const uint32_t name_idx) const
+{
+  if (name_idx < 1 || name_idx > m_prop_class_names.numel ())
+    error ("load: invalid name index %u in MAT-file subsystem", name_idx);
+
+  return m_prop_class_names[name_idx - 1];
 }
 
 std::tuple<bool, uint32_t, uint32_t>
@@ -514,6 +665,9 @@ subsystem_handler::get_object_dependencies (const uint32_t obj_id)
 
   constexpr int block_size = 6;
   bool saveobj_type = true;
+
+  if ((obj_id + 1) * block_size > m_object_id_refs.size ())
+    error ("load: invalid object ID %u in MAT-file subsystem", obj_id);
 
   uint32_t obj_dep_id = m_object_id_refs[obj_id * block_size + 5];
   uint32_t obj_con_id = m_object_id_refs[obj_id * block_size + 3];
@@ -884,6 +1038,115 @@ subsystem_handler::continue_subsystem (const octave_value& subsys)
     }
 
   return num_objects;
+}
+
+//! The struct a MAT-file stores @p obj, members of an enumeration class, as
+//! (see load_mcos_enum).  With @p record false, only its layout, for the
+//! length of the element: every ID and index 0, the subsystem unchanged.
+//! With @p record true, the class and the member names are recorded in the
+//! subsystem, and for a class derived from a built-in class an object of the
+//! class per member, holding its value in the property BUILTIN.Data, as
+//! Matlab does.  That object is shared by every occurrence of the member in
+//! the file.
+
+octave_scalar_map
+subsystem_handler::mcos_enum_metadata (const octave_value& obj, bool record)
+{
+  cdef_object co = obj.classdef_object_value ()->get_object ();
+  cdef_class cls = co.get_class ();
+
+  Array<cdef_object> elems
+    = (co.is_array () ? co.array_value ()
+                      : Array<cdef_object> (dim_vector (1, 1), co));
+
+  // The distinct members, in their first occurrence, and the index of each
+  // element's member among them, starting at 0.
+
+  std::vector<cdef_object> distinct;
+  uint32NDArray value_indices (elems.dims ());
+
+  for (octave_idx_type i = 0; i < elems.numel (); i++)
+    {
+      const cdef_object& elem = elems.xelem (i);
+
+      auto it = std::ranges::find_if (distinct, [&elem] (const cdef_object& m)
+                                      { return m.is (elem); });
+
+      if (it == distinct.end ())
+        {
+          distinct.push_back (elem);
+          it = distinct.end () - 1;
+        }
+
+      value_indices.xelem (i) = it - distinct.begin ();
+    }
+
+  octave_idx_type k = distinct.size ();
+  const std::string& builtin = cls.builtin_base ();
+
+  uint32_t class_id = 0;
+  uint32_t builtin_id = 0;
+
+  if (record)
+    {
+      m_has_enum_metadata = true;
+
+      auto [namespace_name, class_name] = parse_class_name (obj.class_name ());
+      class_id = get_or_create_class_id (namespace_name, class_name);
+
+      if (! builtin.empty ())
+        builtin_id = get_or_create_class_id ("", builtin);
+    }
+
+  uint32NDArray value_names (dim_vector (k, 1), octave_uint32 (0));
+  Cell values (dim_vector (builtin.empty () ? 0 : k, 1));
+
+  load_save_system& lss = __get_load_save_system__ ();
+  std::vector<std::tuple<octave_map, uint32_t, bool>> value_objects;
+  std::vector<bool> is_new;
+
+  for (octave_idx_type j = 0; j < k; j++)
+    {
+      const cdef_object& member = distinct[j];
+      uint32_t obj_id = 0;
+
+      if (record)
+        {
+          value_names(j) = get_name_index (member.enum_member_name ());
+
+          if (! builtin.empty ())
+            {
+              bool new_entry = false;
+              obj_id = lss.get_mcos_object_cache_id (member.get_rep (),
+                                                     new_entry);
+
+              octave_map props (dim_vector (1, 1));
+              props.setfield (builtin + ".Data",
+                              Cell (member.builtin_value ()));
+
+              value_objects.push_back ({props, obj_id, false});
+              is_new.push_back (new_entry);
+            }
+        }
+
+      if (! builtin.empty ())
+        values(j) = create_metadata_array (dim_vector (1, 1), {obj_id},
+                                           class_id);
+    }
+
+  if (! value_objects.empty ())
+    process_object_properties (value_objects, is_new, class_id);
+
+  octave_scalar_map md;
+
+  md.assign ("EnumerationInstanceTag", octave_uint32 (MCOS_MAGIC_NUMBER));
+  md.assign ("ClassName", octave_uint32 (class_id));
+  md.assign ("ValueNames", value_names);
+  md.assign ("Values", values);
+  md.assign ("ValueIndices", value_indices);
+  md.assign ("BuiltinClassName", octave_uint32 (builtin_id));
+
+  return md;
 }
 
 uint32NDArray

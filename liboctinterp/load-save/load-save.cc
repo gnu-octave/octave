@@ -790,9 +790,10 @@ load_save_system::save_vars (const string_vector& argv, int argv_idx,
     {
       subsystem_handler *sh = get_subsystem_handler ();
 
-      // Objects saved now need a new subsystem.  Otherwise, the subsystem of
-      // a MAT-file that save -append adds to is written back as it was.
-      if (! m_mcos_object_save_cache.empty ())
+      // Objects, or members of an enumeration class, saved now need a new
+      // subsystem.  Otherwise, the subsystem of a MAT-file that save -append
+      // adds to is written back as it was.
+      if (! m_mcos_object_save_cache.empty () || sh->has_enum_metadata ())
         sh->serialize_to_cell_array ();
       // serialized data needs to be saved first to calculate nbytes during save
 

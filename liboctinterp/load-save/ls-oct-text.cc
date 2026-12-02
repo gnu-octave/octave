@@ -58,6 +58,7 @@
 #include "ovl.h"
 #include "oct-map.h"
 #include "ov-cell.h"
+#include "ov-classdef.h"
 #include "pager.h"
 #include "unwind-prot.h"
 #include "utils.h"
@@ -344,6 +345,15 @@ read_text_data (std::istream& is, const std::string& filename, bool& global,
       if (! cls.ok () || (cls.get_name () != class_nm))
         error ("load: no definition for classdef '%s' available",
                class_nm.c_str ());
+
+      // Members of an enumeration class load by their names, or as a struct
+      // if the class no longer has one of them.
+
+      if (cls.is_enumeration ())
+        {
+          tc = octave_classdef::load_enum_ascii (is, cls);
+          return name;
+        }
 
       bool skip_constructor = ! cls.get ("ConstructOnLoad").bool_value ();
       tc = cls.construct (octave_value_list (), skip_constructor);

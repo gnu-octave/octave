@@ -50,6 +50,9 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 OCTINTERP_API octave_value
 load_mcos_object (const octave_value& objmetadata, bool as_struct = false);
 
+OCTINTERP_API octave_value
+load_mcos_enum (const octave_value& metadata);
+
 class subsystem_handler
 {
   public:
@@ -60,6 +63,8 @@ class subsystem_handler
     bool read_filewrapper (const Cell& fwrap_data, bool swap);
 
     std::string get_class_name (const uint32_t class_id);
+
+    std::string get_name (const uint32_t name_idx) const;
 
     std::tuple<bool, uint32_t, uint32_t>
     get_object_dependencies (const uint32_t obj_id);
@@ -85,6 +90,9 @@ class subsystem_handler
 
     uint32NDArray set_mcos_object_metadata (const octave_value& obj);
 
+    octave_scalar_map
+    mcos_enum_metadata (const octave_value& obj, bool record);
+
     uint8NDArray create_filewrapper_metadata ();
 
     void serialize_to_cell_array ();
@@ -93,6 +101,10 @@ class subsystem_handler
 
     bool has_serialized_data () const
     { return m_serialized_data.is_defined (); }
+
+    //! True if members of an enumeration class were recorded, which need the
+    //! subsystem even without any object.
+    bool has_enum_metadata () const { return m_has_enum_metadata; }
 
   private:
 
@@ -132,6 +144,8 @@ class subsystem_handler
     uint32_t m_normal_object_counter = 0;
 
     octave_value m_serialized_data;  // required for writing nbytes when saving
+
+    bool m_has_enum_metadata = false;
 
     // load-save variables
     uint32_t m_num_names;  // number of unique class and property names

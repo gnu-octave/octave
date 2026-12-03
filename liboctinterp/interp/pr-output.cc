@@ -3346,7 +3346,7 @@ For example:
 @group
 disp ("The value of pi is:"), disp (pi)
 
-     @print{} the value of pi is:
+     @print{} The value of pi is:
      @print{} 3.1416
 @end group
 @end example
@@ -3390,7 +3390,7 @@ For example:
 @group
 fdisp (stdout, "The value of pi is:"), fdisp (stdout, pi)
 
-     @print{} the value of pi is:
+     @print{} The value of pi is:
      @print{} 3.1416
 @end group
 @end example
@@ -3477,6 +3477,7 @@ myclass (@dots{})
 Or:
 
 @example
+@c doctest: +SKIP
 myobj = myclass (@dots{})
 @end example
 

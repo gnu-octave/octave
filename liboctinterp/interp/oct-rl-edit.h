@@ -40,6 +40,16 @@ typedef int (*rl_pre_input_hook_fcn_ptr) (void);
 
 typedef int (*rl_event_hook_fcn_ptr) (void);
 
+typedef void (*rl_void_fcn_ptr) (void);
+
+typedef void (*rl_prep_term_fcn_ptr) (int);
+
+typedef int (*rl_getc_fcn_ptr) (FILE *);
+
+typedef void (*rl_line_handler_fcn_ptr) (char *);
+
+typedef void (*rl_completion_display_fcn_ptr) (char **, int, int);
+
 typedef int (*rl_fcn_ptr) (int, int);
 
 typedef char ** (*rl_attempted_completion_fcn_ptr) (const char *, int, int);
@@ -83,17 +93,23 @@ extern void octave_rl_restore_terminal_state (void);
 
 extern char * octave_rl_copy_line (void);
 
-extern void octave_rl_replace_line (const char *s, int clear_undo);
+extern OCTINTERP_API void
+octave_rl_replace_line (const char *s, int clear_undo);
 
 extern void octave_rl_kill_full_line (void);
 
-extern void octave_rl_insert_text (const char *);
+extern OCTINTERP_API void octave_rl_insert_text (const char *);
 
 extern int octave_rl_newline (int, int);
 
-extern const char * octave_rl_line_buffer (void);
+extern OCTINTERP_API const char * octave_rl_line_buffer (void);
 
-extern int octave_rl_point (void);
+extern const char * octave_rl_display_prompt (void);
+
+extern int octave_rl_mark (void);
+extern void octave_rl_restore_position (int point, int mark);
+
+extern OCTINTERP_API int octave_rl_point (void);
 
 extern int octave_rl_do_undo (void);
 
@@ -176,6 +192,62 @@ extern void octave_rl_add_defun (const char *, rl_fcn_ptr, int);
 extern void octave_rl_set_terminal_name (const char *);
 
 extern void octave_rl_initialize (void);
+
+extern OCTINTERP_API void
+octave_rl_set_redisplay_function (rl_void_fcn_ptr);
+
+extern OCTINTERP_API rl_void_fcn_ptr octave_rl_get_redisplay_function (void);
+
+extern OCTINTERP_API void
+octave_rl_set_prep_term_function (rl_prep_term_fcn_ptr);
+
+extern OCTINTERP_API rl_prep_term_fcn_ptr
+octave_rl_get_prep_term_function (void);
+
+extern OCTINTERP_API void
+octave_rl_set_deprep_term_function (rl_void_fcn_ptr);
+
+extern OCTINTERP_API rl_void_fcn_ptr
+octave_rl_get_deprep_term_function (void);
+
+extern OCTINTERP_API void
+octave_rl_set_getc_function (rl_getc_fcn_ptr);
+
+extern OCTINTERP_API rl_getc_fcn_ptr octave_rl_get_getc_function (void);
+
+extern rl_event_hook_fcn_ptr
+octave_rl_set_input_available_hook (rl_event_hook_fcn_ptr);
+
+extern OCTINTERP_API void
+octave_rl_set_completion_display_matches_hook (rl_completion_display_fcn_ptr);
+
+extern OCTINTERP_API rl_completion_display_fcn_ptr
+octave_rl_get_completion_display_matches_hook (void);
+
+extern OCTINTERP_API void
+octave_rl_callback_handler_install (const char *, rl_line_handler_fcn_ptr);
+
+extern OCTINTERP_API void
+octave_rl_callback_handler_remove (void);
+
+extern int octave_rl_in_history_search (void);
+
+extern int octave_rl_reading_more_input (void);
+
+extern void octave_rl_cancel_history_search (void);
+
+extern void octave_rl_callback_sigcleanup (void);
+
+extern void octave_rl_clear_pending_input (void);
+
+extern OCTINTERP_API void
+octave_rl_callback_read_char (void);
+
+/* Return nonzero if octave_rl_callback_read_char must be called again
+   before Readline is given another key.  */
+extern int octave_rl_callback_unfinished (void);
+
+extern OCTINTERP_API int octave_rl_stuff_char (int);
 
 extern int octave_rl_history_search_forward (int, int);
 

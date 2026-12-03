@@ -176,6 +176,25 @@ octave_rl_line_buffer (void)
   return rl_line_buffer;
 }
 
+const char *
+octave_rl_display_prompt (void)
+{
+  return rl_display_prompt;
+}
+
+int
+octave_rl_mark (void)
+{
+  return rl_mark;
+}
+
+void
+octave_rl_restore_position (int point, int mark)
+{
+  rl_point = point;
+  rl_mark = mark;
+}
+
 int
 octave_rl_point (void)
 {
@@ -449,6 +468,168 @@ octave_rl_initialize (void)
 #endif
 
   rl_initialize ();
+}
+
+void
+octave_rl_set_redisplay_function (rl_void_fcn_ptr f)
+{
+  rl_redisplay_function = f;
+}
+
+rl_void_fcn_ptr
+octave_rl_get_redisplay_function (void)
+{
+  return rl_redisplay_function;
+}
+
+void
+octave_rl_set_prep_term_function (rl_prep_term_fcn_ptr f)
+{
+  rl_prep_term_function = f;
+}
+
+rl_prep_term_fcn_ptr
+octave_rl_get_prep_term_function (void)
+{
+  return rl_prep_term_function;
+}
+
+void
+octave_rl_set_deprep_term_function (rl_void_fcn_ptr f)
+{
+  rl_deprep_term_function = f;
+}
+
+rl_void_fcn_ptr
+octave_rl_get_deprep_term_function (void)
+{
+  return rl_deprep_term_function;
+}
+
+void
+octave_rl_set_getc_function (rl_getc_fcn_ptr f)
+{
+  rl_getc_function = f;
+}
+
+rl_getc_fcn_ptr
+octave_rl_get_getc_function (void)
+{
+  return rl_getc_function;
+}
+
+rl_event_hook_fcn_ptr
+octave_rl_set_input_available_hook (rl_event_hook_fcn_ptr f)
+{
+#if RL_READLINE_VERSION >= 0x0603
+  rl_event_hook_fcn_ptr previous = rl_input_available_hook;
+  rl_input_available_hook = f;
+  return previous;
+#else
+  (void) f;
+  return NULL;
+#endif
+}
+
+void
+octave_rl_set_completion_display_matches_hook
+  (rl_completion_display_fcn_ptr f)
+{
+  rl_completion_display_matches_hook = f;
+}
+
+rl_completion_display_fcn_ptr
+octave_rl_get_completion_display_matches_hook (void)
+{
+  return rl_completion_display_matches_hook;
+}
+
+void
+octave_rl_callback_handler_install (const char *prompt,
+                                    rl_line_handler_fcn_ptr f)
+{
+  rl_callback_handler_install (prompt, f);
+}
+
+void
+octave_rl_callback_handler_remove (void)
+{
+  rl_callback_handler_remove ();
+}
+
+int
+octave_rl_in_history_search (void)
+{
+  return RL_ISSTATE (RL_STATE_ISEARCH | RL_STATE_NSEARCH);
+}
+
+int
+octave_rl_reading_more_input (void)
+{
+  return RL_ISSTATE (RL_STATE_MOREINPUT);
+}
+
+void
+octave_rl_cancel_history_search (void)
+{
+  if (octave_rl_in_history_search ())
+    {
+      // Let Readline restore the pre-search line and cursor, as on Ctrl-G.
+      rl_execute_next (CTRL ('G'));
+      rl_callback_read_char ();
+    }
+}
+
+void
+octave_rl_callback_sigcleanup (void)
+{
+  // A numeric argument has its own display prompt.  Restore the saved
+  // prompt before callback cleanup discards the argument state.
+  if (RL_ISSTATE (RL_STATE_NUMERICARG))
+    {
+      rl_restore_prompt ();
+      rl_clear_message ();
+    }
+
+#if RL_READLINE_VERSION >= 0x0700
+  rl_callback_sigcleanup ();
+#else
+  octave_rl_cancel_history_search ();
+  RL_UNSETSTATE (RL_STATE_NUMERICARG | RL_STATE_MULTIKEY);
+#endif
+}
+
+void
+octave_rl_clear_pending_input (void)
+{
+  rl_clear_pending_input ();
+}
+
+void
+octave_rl_callback_read_char (void)
+{
+  rl_callback_read_char ();
+}
+
+int
+octave_rl_callback_unfinished (void)
+{
+  // After a numeric argument, rl_callback_read_char can return before it
+  // uses a key that it has already read, or before it passes a finished
+  // line to the line handler.  It would only do that once it is given
+  // another key, which belongs to the next line.  If the line is finished,
+  // supply a newline for it to read instead.
+  if (rl_done && rl_pending_input <= 0)
+    rl_execute_next ('\n');
+
+  // Do not act on EOF, which is not a key.
+  return rl_pending_input > 0;
+}
+
+int
+octave_rl_stuff_char (int c)
+{
+  return rl_stuff_char (c);
 }
 
 int

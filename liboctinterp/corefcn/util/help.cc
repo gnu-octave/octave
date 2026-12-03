@@ -243,10 +243,19 @@ help_system::normalize_member_name (const std::string& name) const
 
   std::string dir_name;
 
-  if (! lp.find_method (prefix, member, dir_name).empty ())
-    return '@' + prefix + '/' + member;
-
   cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+  if (! lp.find_method (prefix, member, dir_name).empty ())
+    {
+      // For a classdef class stored in @CLASS, CLASS.CLASS names the
+      // constructor, not the file @CLASS/CLASS, and resolves as the dotted
+      // name.
+
+      if (member == prefix && cdm.find_class (prefix, false, true).ok ())
+        return prefix + '.' + member;
+
+      return '@' + prefix + '/' + member;
+    }
 
   if (cdm.find_class (prefix, false, true).ok ())
     return prefix + '.' + member;

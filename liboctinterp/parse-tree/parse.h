@@ -656,13 +656,26 @@ public:
   OCTINTERP_API void bison_error (const parse_exception& pe);
 
   friend OCTINTERP_API octave_value
-  parse_fcn_file (interpreter& interp, const std::string& full_file, const std::string& file, const std::string& dir_name, const std::string& dispatch_type, const std::string& package_name, bool require_file, bool force_script, bool autoload, bool relative_lookup);
+  parse_fcn_file (interpreter& interp, const std::string& full_file,
+                  const std::string& file, const std::string& dir_name,
+                  const std::string& dispatch_type,
+                  const std::string& package_name,
+                  bool require_file, bool force_script, bool autoload,
+                  bool relative_lookup);
 
-  // Thih interface allows push or pull parsers to be used
-  // equivalently, provided that the push parser also owns its input
-  // method (see below).  Alternatively, the push parser interface may
-  // use a separate run method and completely separate input from
-  // lexical analysis and parsing.
+  friend octave_value
+  parse_fcn_file_tree (interpreter& interp, const std::string& full_file,
+                       const std::string& file, const std::string& dir_name,
+                       const std::string& dispatch_type,
+                       const std::string& package_name,
+                       bool require_file, bool force_script, bool autoload,
+                       bool relative_lookup,
+                       std::shared_ptr<tree_classdef>& cdef_tree);
+
+  // Thih interface allows push or pull parsers to be used equivalently,
+  // provided that the push parser also owns its input method (see below).
+  // Alternatively, the push parser interface may use a separate run method and
+  // completely separate input from lexical analysis and parsing.
 
   virtual int run () = 0;
 

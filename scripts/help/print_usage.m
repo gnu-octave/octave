@@ -46,14 +46,11 @@ function print_usage (name)
     endif
     fullname = evalin ("caller", 'mfilename ("fullpath")');
     ## A classdef file is named after its class, not after the methods
-    ## defined in it, so ask for the method by name.  Never ask for a classdef
-    ## file by its path: reading the help of a loaded class's file unregisters
-    ## the class (bug #60729).
+    ## defined in it, so ask for the method or the constructor by name.
     [fdir, fname] = fileparts (fullname);
     fdirs = strsplit (fdir, {"/", "\\"});
     in_private = strcmp (fdirs{end}, "private");
-    in_atdir = strncmp (fdirs{end}, "@", 1);
-    if (in_atdir)
+    if (strncmp (fdirs{end}, "@", 1))
       fdirs(end) = [];
     endif
     clsname = fname;
@@ -63,15 +60,9 @@ function print_usage (name)
     endwhile
     if (! isempty (fname) && ! in_private
         && ! isempty (meta.class.fromName (clsname)))
-      if (! strcmp (name, fname))
-        fullname = [clsname "." name];
-      elseif (in_atdir)
-        ## FIXME: CLS.CLS does not reach the constructor of a classdef class
-        ## in an @CLS folder, so show the class help.
-        fullname = clsname;
-      else
-        ## The constructor's own usage, or the class help if it has none.
-        fullname = [clsname "." name];
+      fullname = [clsname "." name];
+      ## A constructor without help text of its own shows the class help.
+      if (strcmp (name, fname))
         text = get_help_text (fullname);
         if (strncmp (text, "undocumented constructor: ", 26))
           fullname = clsname;

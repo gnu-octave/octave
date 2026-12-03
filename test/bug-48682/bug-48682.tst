@@ -39,6 +39,7 @@
 
 ## A classdef class in an @ folder and one in a namespace.
 %!error <Invalid call to meth4\.  Correct usage is:\n\n -- meth4 \(OBJ\)> meth4 (class4_bug48682 ())
+%!error <Invalid call to class4_bug48682\.  Correct usage is:\n\n -- OBJ = class4_bug48682 \(X\)> class4_bug48682 (1, 2)
 %!error <Invalid call to meth5\.  Correct usage is:\n\n -- meth5 \(OBJ\)> meth5 (pkg_bug48682.class5_bug48682 ())
 %!error <Invalid call to class5_bug48682\.  Correct usage is:\n\n -- OBJ = pkg_bug48682\.class5_bug48682 \(X\)> pkg_bug48682.class5_bug48682 (1, 2)
 

@@ -5353,10 +5353,21 @@ push_parser::run ()
   return exit_status;
 }
 
+// Parse a function file as parse_fcn_file does, but return the parse tree of
+// a classdef file in CDEF_TREE instead of making the class from it.
+
 octave_value
-parse_fcn_file (interpreter& interp, const std::string& full_file, const std::string& file, const std::string& dir_name, const std::string& dispatch_type, const std::string& package_name, bool require_file, bool force_script, bool autoload, bool relative_lookup)
+parse_fcn_file_tree (interpreter& interp, const std::string& full_file,
+                     const std::string& file, const std::string& dir_name,
+                     const std::string& dispatch_type,
+                     const std::string& package_name,
+                     bool require_file, bool force_script, bool autoload,
+                     bool relative_lookup,
+                     std::shared_ptr<tree_classdef>& cdef_tree)
 {
   octave_value retval;
+
+  cdef_tree.reset ();
 
   FILE *ffile = nullptr;
 
@@ -5413,18 +5424,10 @@ parse_fcn_file (interpreter& interp, const std::string& full_file, const std::st
 
   if (parser.m_lexer.m_reading_classdef_file && parser.classdef_object ())
     {
-      // Convert parse tree for classdef object to
-      // meta.class info (and stash it in the symbol
-      // table?).  Return pointer to constructor?
-
       if (ov_fcn.is_defined ())
         error ("unexpected: defining classdef object but primary_fcn is already defined - please report this bug");
 
-      bool is_at_folder = ! dispatch_type.empty ();
-
-      std::shared_ptr<tree_classdef> cdef_obj = parser.classdef_object();
-
-      return cdef_obj->make_meta_class (interp, is_at_folder);
+      cdef_tree = parser.classdef_object ();
     }
   else if (ov_fcn.is_defined ())
     {
@@ -5444,6 +5447,34 @@ parse_fcn_file (interpreter& interp, const std::string& full_file, const std::st
     }
 
   return octave_value ();
+}
+
+octave_value
+parse_fcn_file (interpreter& interp, const std::string& full_file,
+                const std::string& file, const std::string& dir_name,
+                const std::string& dispatch_type,
+                const std::string& package_name,
+                bool require_file, bool force_script, bool autoload,
+                bool relative_lookup)
+{
+  std::shared_ptr<tree_classdef> cdef_tree;
+
+  octave_value ov_fcn
+    = parse_fcn_file_tree (interp, full_file, file, dir_name, dispatch_type,
+                           package_name, require_file, force_script, autoload,
+                           relative_lookup, cdef_tree);
+
+  if (cdef_tree)
+    {
+      // Convert parse tree for classdef object to meta.class info (and stash it
+      // in the symbol table?).  Return pointer to constructor?
+
+      bool is_at_folder = ! dispatch_type.empty ();
+
+      return cdef_tree->make_meta_class (interp, is_at_folder);
+    }
+
+  return ov_fcn;
 }
 
 bool
@@ -5538,6 +5569,98 @@ base_parser::maybe_warn_missing_semi (tree_statement_list *t)
     }
 }
 
+// The help text of the class in a classdef parse tree, in the order that help
+// gives it for the name of a class: the doc string of the class, or else that
+// of its constructor, or else the constructor's signature.
+
+static std::string
+classdef_help_text (tree_classdef& cdef)
+{
+  std::string retval = cdef.doc_string ();
+
+  if (! retval.empty ())
+    return retval;
+
+  std::string cls_name = cdef.ident ()->name ();
+
+  tree_classdef_body *body = cdef.body ();
+
+  if (body)
+    {
+      for (auto *mth_blk : body->method_list ())
+        {
+          tree_classdef_method_list *mth_list = mth_blk->method_list ();
+
+          if (! mth_list)
+            continue;
+
+          for (auto& ov_mth : *mth_list)
+            {
+              octave_user_function *fcn = ov_mth.user_function_value (true);
+
+              if (fcn && fcn->name () == cls_name)
+                {
+                  retval = fcn->doc_string ();
+
+                  if (retval.empty ())
+                    retval = "undocumented constructor: " + fcn->signature ();
+
+                  return retval;
+                }
+            }
+        }
+    }
+
+  std::string full_name = cls_name;
+
+  if (! cdef.package_name ().empty ())
+    full_name = cdef.package_name () + '.' + cls_name;
+
+  return "default constructor: obj = " + full_name + " ()";
+}
+
+// The namespace of a file stored in +PACKAGE folders, as in pkga.pkgb, or an
+// empty string.  A class folder @CLASS directly above the file is skipped.
+
+static std::string
+file_package_name (const std::string& full_file)
+{
+  std::string retval;
+
+  std::string dir_sep = sys::file_ops::dir_sep_chars ();
+
+  std::size_t end = full_file.find_last_of (dir_sep);
+
+  bool class_dir_ok = true;
+
+  while (end != std::string::npos && end > 0)
+    {
+      std::size_t beg = full_file.find_last_of (dir_sep, end - 1);
+
+      beg = (beg == std::string::npos) ? 0 : beg + 1;
+
+      std::string dir = full_file.substr (beg, end - beg);
+
+      if (class_dir_ok && ! dir.empty () && dir[0] == '@')
+        class_dir_ok = false;
+      else if (! dir.empty () && dir[0] == '+')
+        {
+          class_dir_ok = false;
+
+          if (retval.empty ())
+            retval = dir.substr (1);
+          else
+            retval = dir.substr (1) + '.' + retval;
+        }
+      else
+        break;
+
+      end = (beg == 0) ? std::string::npos : beg - 1;
+    }
+
+  return retval;
+}
+
 std::string
 get_help_from_file (const std::string& nm, bool& symbol_found, std::string& full_file)
 {
@@ -5567,7 +5690,26 @@ get_help_from_file (const std::string& nm, bool& symbol_found, std::string& full
 
       symbol_found = true;
 
-      octave_value ov_fcn = parse_fcn_file (interp, full_file, file, "", "", "", true, false, false, false);
+      std::shared_ptr<tree_classdef> cdef_tree;
+
+      std::string pack_name = file_package_name (full_file);
+
+      octave_value ov_fcn
+        = parse_fcn_file_tree (interp, full_file, file, "", "", pack_name,
+                               true, false, false, false, cdef_tree);
+
+      // Read the help of a classdef file from its parse tree.  Making the
+      // class would register a second class over a loaded one of the same
+      // name, which then unregisters itself and leaves none (bug #60729).
+      // A local function of a classdef file is not reached through it.
+
+      if (cdef_tree)
+        {
+          if (nm.find ('>') == std::string::npos)
+            retval = classdef_help_text (*cdef_tree);
+
+          return retval;
+        }
 
       if (ov_fcn.is_defined ())
         {

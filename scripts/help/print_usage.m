@@ -45,7 +45,39 @@ function print_usage (name)
       error ("Octave:invalid-context", "print_usage: invalid function\n");
     endif
     fullname = evalin ("caller", 'mfilename ("fullpath")');
-    if (strcmp (fullname(end-length (name)+1:end), name))
+    ## A classdef file is named after its class, not after the methods
+    ## defined in it, so ask for the method by name.  Never ask for a classdef
+    ## file by its path: reading the help of a loaded class's file unregisters
+    ## the class (bug #60729).
+    [fdir, fname] = fileparts (fullname);
+    fdirs = strsplit (fdir, {"/", "\\"});
+    in_private = strcmp (fdirs{end}, "private");
+    in_atdir = strncmp (fdirs{end}, "@", 1);
+    if (in_atdir)
+      fdirs(end) = [];
+    endif
+    clsname = fname;
+    while (! isempty (fdirs) && strncmp (fdirs{end}, "+", 1))
+      clsname = [fdirs{end}(2:end) "." clsname];
+      fdirs(end) = [];
+    endwhile
+    if (! isempty (fname) && ! in_private
+        && ! isempty (meta.class.fromName (clsname)))
+      if (! strcmp (name, fname))
+        fullname = [clsname "." name];
+      elseif (in_atdir)
+        ## FIXME: CLS.CLS does not reach the constructor of a classdef class
+        ## in an @CLS folder, so show the class help.
+        fullname = clsname;
+      else
+        ## The constructor's own usage, or the class help if it has none.
+        fullname = [clsname "." name];
+        text = get_help_text (fullname);
+        if (strncmp (text, "undocumented constructor: ", 26))
+          fullname = clsname;
+        endif
+      endif
+    elseif (strcmp (fullname(end-length (name)+1:end), name))
       fullname = [fullname ".m"];
     endif
   elseif (! ischar (name))

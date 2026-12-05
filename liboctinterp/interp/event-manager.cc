@@ -141,6 +141,9 @@ void
 event_manager::push_event_queue ()
 {
   std::shared_ptr<event_queue> evq (new event_queue ());
+
+  autolock guard (*m_event_queue_mutex);
+
   m_gui_event_queue.push (evq);
 }
 
@@ -156,17 +159,39 @@ event_manager::pop_event_queue ()
   // debug session just after a dbcont command was added but before it
   // executed and brought us here, for example.
 
-  std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-  m_gui_event_queue.pop ();
+  // Keep a reference while popping: dropping the last one runs whatever
+  // is left in that queue, which must not happen under the mutex.  This
+  // runs on the interpreter thread, which is where those leftovers
+  // belong -- see the note above post_event.
+  std::shared_ptr<event_queue> evq;
+
+  {
+    autolock guard (*m_event_queue_mutex);
+
+    evq = m_gui_event_queue.top ();
+    m_gui_event_queue.pop ();
+  }
 }
+
+// The GUI posts events while the interpreter runs them.
+// Both overloads below select the queue and add to it
+// under m_event_queue_mutex, and neither takes a reference to the queue:
+// pop_event_queue () must not be able to slip in between, because the
+// last shared_ptr to a popped queue runs whatever is left in it from
+// ~event_queue (), and those callbacks belong on the interpreter thread.
+//
+// The mutex is only ever held across the stack lookup and the add; the
+// queue is separately synchronized inside, so this cannot block on an
+// event that is currently running.
 
 void
 event_manager::post_event (const fcn_callback& fcn)
 {
   if (enabled ())
     {
-      std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-      evq->add (fcn);
+      autolock guard (*m_event_queue_mutex);
+
+      m_gui_event_queue.top ()->add (fcn);
     }
 }
 
@@ -175,8 +200,10 @@ event_manager::post_event (const meth_callback& meth)
 {
   if (enabled ())
     {
-      std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-      evq->add (std::bind (meth, std::ref (m_interpreter)));
+      autolock guard (*m_event_queue_mutex);
+
+      m_gui_event_queue.top ()->add (std::bind (meth,
+                                                std::ref (m_interpreter)));
     }
 }
 

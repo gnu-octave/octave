@@ -1754,19 +1754,19 @@ the following examples:
 @group
 struct ("foo", 1)
   @xresult{} scalar structure containing the fields:
-    foo =  1
+       foo = 1
 
 struct ("foo", @{@})
   @xresult{} 0x0 struct array containing the fields:
-    foo
+       foo
 
 struct ("foo", @{ @{@} @})
   @xresult{} scalar structure containing the fields:
-    foo = @{@}(0x0)
+       foo = @{@}(0x0)
 
 struct ("foo", @{1, 2, 3@})
   @xresult{} 1x3 struct array containing the fields:
-    foo
+       foo
 
 @end group
 @end example
@@ -2088,15 +2088,12 @@ is omitted, a value of 1 is assumed.
 @example
 @group
 S = cell2struct (@{"Peter", "Hannah", "Robert";
-                   185, 170, 168@},
+                  185, 170, 168@},
                  @{"Name","Height"@}, 1);
 S(1)
-   @xresult{}
-      @{
-        Name   = Peter
+   @xresult{} scalar structure containing the fields:
+        Name = Peter
         Height = 185
-      @}
-
 @end group
 @end example
 @seealso{struct2cell, cell2mat, struct}

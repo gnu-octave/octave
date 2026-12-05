@@ -36,9 +36,9 @@
 ## @example
 ## @group
 ## roots (poly (eye (3)))
-##     @xresult{} 1.00001 + 0.00001i
-##        1.00001 - 0.00001i
-##        0.99999 + 0.00000i
+##     @xresult{} 1.0000 +      0i
+##        1.0000 + 0.0000i
+##        1.0000 - 0.0000i
 ## @end group
 ## @end example
 ##

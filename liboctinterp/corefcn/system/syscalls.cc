@@ -921,22 +921,23 @@ For example:
 @example
 [info, err, msg] = stat ("/vmlinuz")
   @xresult{} info =
-     @{
-       atime = 855399756
-       rdev = 0
-       ctime = 847219094
-       uid = 0
-       size = 389218
-       blksize = 4096
-       mtime = 847219094
-       gid = 6
-       nlink = 1
-       blocks = 768
-       mode = -rw-r--r--
-       modestr = -rw-r--r--
-       ino = 9316
-       dev = 2049
-     @}
+
+       scalar structure containing the fields:
+     
+         dev = 66306
+         ino = 42
+         mode = 33152
+         modestr = -rw------- 
+         nlink = 1
+         uid = 0
+         gid = 0
+         rdev = 0
+         size = 1.7357e+07
+         atime = 1.7952e+09
+         mtime = 1.7939e+09
+         ctime = 1.7952e+09
+         blksize = 4096
+         blocks = 33904
   @xresult{} err = 0
   @xresult{} msg =
 @end example
@@ -1123,22 +1124,23 @@ Return the hostname of the system where Octave is running.
 DEFUN (uname, args, ,
        doc: /* -*- texinfo -*-
 @deftypefn {} {[@var{uts}, @var{err}, @var{msg}] =} uname ()
-Return system information in the structure.
+Return system information in a structure.
 
 For example:
 
-@example
+@smallexample
 @group
 uname ()
-   @xresult{} @{
-         sysname = x86_64
-         nodename = segfault
-         release = 2.6.15-1-amd64-k8-smp
-         version = Linux
-         machine = #2 SMP Thu Feb 23 04:57:49 UTC 2006
-      @}
+@xresult{}
+scalar structure containing the fields:
+
+  sysname = Linux
+  nodename = segfault
+  release = 7.0.0-44-generic
+  version = #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026
+  machine = x86_64
 @end group
-@end example
+@end smallexample
 
 If successful, @var{err} is 0 and @var{msg} is an empty string.
 Otherwise, @var{err} is nonzero and @var{msg} contains a

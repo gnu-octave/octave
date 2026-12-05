@@ -40,7 +40,7 @@
 ## sphere (36)
 ## v = camtarget ()
 ##   @xresult{} v =
-##       0   0   0
+##         0   0   0
 ## @end group
 ## @end example
 ##
@@ -83,8 +83,7 @@
 ## @c https://savannah.gnu.org/bugs/?44503
 ## camtarget ("auto")
 ## camtarget ()
-##   @xresult{}   0   0   0.76426
-## close (hf)
+##   @xresult{}   0   0   0.7643
 ## @end group
 ## @end example
 ##

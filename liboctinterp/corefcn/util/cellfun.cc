@@ -359,7 +359,7 @@ expanded to the size of the other arguments.  For example:
 @example
 @group
 cellfun ("atan2", @{1, 0@}, @{0, 1@})
-     @xresult{} [ 1.57080   0.00000 ]
+     @xresult{} [ 1.5708        0 ]
 @end group
 @end example
 
@@ -377,9 +377,9 @@ endfunction
 [aa, bb] = cellfun (@@twoouts, @{1, 2, 3@})
      @xresult{}
         aa =
-           1 2 3
+           1  2  3
         bb =
-           1 4 9
+           1  4  9
 @end group
 @end example
 
@@ -395,7 +395,7 @@ into a cell array (or cell arrays).  For example:
 @group
 cellfun ("lower", @{"Foo", "Bar", "FooBar"@},
          "UniformOutput", false)
-@xresult{} @{"foo", "bar", "foobar"@}
+@xresult{} @{ "foo", "bar", "foobar" @}
 @end group
 @end example
 
@@ -417,7 +417,7 @@ input arguments of the element that caused the error.  For example:
 @group
 function y = errfcn (s, x), y = NaN; endfunction
 cellfun ("factorial", @{-1, 2@}, "ErrorHandler", @@errfcn)
-@xresult{} [NaN 2]
+@xresult{} [ NaN     2 ]
 @end group
 @end example
 
@@ -1180,7 +1180,7 @@ input arguments must have the same sizes.  For example:
 @example
 @group
 arrayfun (@@atan2, [1, 0], [0, 1])
-     @xresult{} [ 1.57080   0.00000 ]
+      @xresult{} [ 1.5708        0 ]
 @end group
 @end example
 
@@ -1212,17 +1212,17 @@ the number of return values that also are expected, for example:
 @xresult{}
 A =
 @{
-   [1,1] =  1
+   [1,1] = 1
    [2,1] = [](0x0)
 @}
 B =
 @{
-   [1,1] =  1
+   [1,1] = 1
    [2,1] = [](0x0)
 @}
 C =
 @{
-   [1,1] =  10
+   [1,1] = 10
    [2,1] = [](0x0)
 @}
 @end group
@@ -1980,20 +1980,25 @@ vector of dimensions with the same rule applied.
 For example:
 
 @example
+@group
 x = [1,2;3,4]
 @xresult{}
     1    2
     3    4
+@end group
 
+@group
 ## each element of A becomes a 1x1 element of C
 num2cell (x)
    @xresult{}
       @{
-        [1,1] =  1
-        [2,1] =  3
-        [1,2] =  2
-        [2,2] =  4
+        [1,1] = 1
+        [2,1] = 3
+        [1,2] = 2
+        [2,2] = 4
       @}
+@end group
+@group
 ## all rows (dim 1) of A appear in each element of C
 num2cell (x, 1)
    @xresult{}
@@ -2005,6 +2010,8 @@ num2cell (x, 1)
            2
            4
       @}
+@end group
+@group
 ## all columns (dim 2) of A appear in each element of C
 num2cell (x, 2)
    @xresult{}
@@ -2014,6 +2021,8 @@ num2cell (x, 2)
         [2,1] =
            3   4
       @}
+@end group
+@group
 ## all rows and cols appear in each element of C
 ## (hence, only 1 output)
 num2cell (x, [1, 2])
@@ -2023,6 +2032,7 @@ num2cell (x, [1, 2])
            1   2
            3   4
       @}
+@end group
 @end example
 
 @seealso{mat2cell}
@@ -2365,12 +2375,14 @@ columns (dim 2), pages (dim 3), etc.@: appear in each output element.
 Examples
 
 @example
+@group
 x = reshape (1:12, [3, 4])'
 @xresult{}
     1    2    3
     4    5    6
     7    8    9
    10   11   12
+@end group
 
 @group
 ## The 4 rows (dim1) are divided in to two cell elements
@@ -2381,29 +2393,20 @@ mat2cell (x, [2,2], [1,1,1])
 @xresult{}
 @{
   [1,1] =
-
      1
      4
-
   [2,1] =
-
       7
      10
-
   [1,2] =
-
      2
      5
-
   [2,2] =
       8
      11
-
   [1,3] =
-
      3
      6
-
   [2,3] =
       9
      12

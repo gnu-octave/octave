@@ -135,13 +135,13 @@ returns
 @group
 @var{Q} =
 
-  -0.31623  -0.94868
-  -0.94868   0.31623
+  -0.3162  -0.9487
+  -0.9487   0.3162
 
 @var{R} =
 
-  -3.16228  -4.42719
-   0.00000  -0.63246
+  -3.1623  -4.4272
+        0  -0.6325
 @end group
 @end example
 
@@ -151,9 +151,9 @@ which multiplied together return the original matrix
 @example
 @group
 @var{Q} * @var{R}
-  @xresult{}
-     1.0000   2.0000
-     3.0000   4.0000
+@xresult{}
+   1   2
+   3   4
 @end group
 @end example
 

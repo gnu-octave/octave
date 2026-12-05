@@ -1360,10 +1360,11 @@ set (h)
         closerequestfcn:
         color:
         colormap:
+        contextmenu:
         createfcn:
         currentaxes:
         deletefcn:
-        dockcontrols:  [ @{off@} | on ]
+        dockcontrols:  [ off | @{on@} ]
         filename:
         graphicssmoothing:  [ off | @{on@} ]
         handlevisibility:  [ callback | off | @{on@} ]
@@ -1507,14 +1508,15 @@ properties for graphics objects.  For example,
 @example
 @group
 get (groot)
-    @xresult{} ans =
-       @{
-         type = root
-         currentfigure = [](0x0)
-         children = [](0x0)
-         visible = on
-         @dots{}
-       @}
+@xresult{} ans =
+
+     scalar structure containing the fields:
+
+       @dots{}
+       type = root
+       userdata = [](0x0)
+       visible = on
+       @dots{}
 @end group
 @end example
 
@@ -1532,7 +1534,7 @@ property.  For example,
 @example
 @group
 get (gca (), "xlim")
-    @xresult{} [ 0 1 ]
+  @xresult{} [ 0 1 ]
 @end group
 @end example
 
@@ -2268,9 +2270,9 @@ example
 @group
 h = stem (1:4)
 get (h, "xdata")
-@xresult{} [  1   2   3   4]'
-get (get (h, "children")(1), "xdata")
-@xresult{} [  1   1 NaN   2   2 NaN   3   3 NaN   4   4 NaN]'
+@xresult{} [ 1   2   3   4 ]'
+get (get (h, "children")(2), "xdata")
+@xresult{} [ 1   1 NaN   2   2 NaN   3   3 NaN   4   4 NaN ]'
 @end group
 @end example
 

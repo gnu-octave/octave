@@ -369,10 +369,10 @@ be found there.  Looking up @code{data.FunctionTable(41)} gives:
   scalar structure containing the fields:
 
     FunctionName = binary \
-    TotalTime =  0.18765
-    NumCalls =  1
+    TotalTime = 0.1876
+    NumCalls = 1
     IsRecursive = 0
-    Parents =  7
+    Parents = 7
     Children = [](1x0)
 @end group
 @end example

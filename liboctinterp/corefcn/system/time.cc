@@ -143,20 +143,21 @@ For example:
 @example
 @group
 gmtime (time ())
-     @xresult{} @{
-           usec = 0
-           sec = 6
-           min = 15
-           hour = 7
-           mday = 17
-           mon = 1
-           year = 97
-           wday = 1
-           yday = 47
-           isdst = 0
-           gmtoff = 0
-           zone = GMT
-        @}
+@xresult{}
+   scalar structure containing the fields:
+ 
+     usec = 0
+     sec = 6
+     min = 15
+     hour = 7
+     mday = 17
+     mon = 1
+     year = 97
+     wday = 1
+     yday = 47
+     isdst = 0
+     gmtoff = 0
+     zone = GMT
 @end group
 @end example
 @seealso{strftime, strptime, localtime, mktime, time, now, date, clock, datenum,
@@ -199,20 +200,21 @@ return a time structure corresponding to the local time zone.
 @example
 @group
 localtime (time ())
-     @xresult{} @{
-           usec = 0
-           sec = 6
-           min = 15
-           hour = 1
-           mday = 17
-           mon = 1
-           year = 97
-           wday = 1
-           yday = 47
-           isdst = 0
-           gmtoff = -21600
-           zone = CST
-        @}
+@xresult{}
+   scalar structure containing the fields:
+
+     usec = 0
+     sec = 6
+     min = 15
+     hour = 1
+     mday = 17
+     mon = 1
+     year = 97
+     wday = 1
+     yday = 47
+     isdst = 0
+     gmtoff = -21600
+     zone = CST
 @end group
 @end example
 @seealso{strftime, strptime, gmtime, mktime, time, now, date, clock, datenum,
@@ -308,7 +310,7 @@ to the output without change.  For example:
 @example
 @group
 strftime ("%r (%Z) %A %e %B %Y", localtime (time ()))
-      @xresult{} "01:15:06 AM (CST) Monday 17 February 1997"
+      @xresult{}  "01:15:06 AM (CST) Monday 17 February 1997"
 @end group
 @end example
 

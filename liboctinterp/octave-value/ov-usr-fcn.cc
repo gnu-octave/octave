@@ -751,14 +751,14 @@ If the last argument to @var{fcn} is @var{varargin} the returned value is
 negative.  For example, the function @code{union} for sets is declared as
 
 @example
-@group
 function [y, ia, ib] = union (a, b, varargin)
+@end example
 
 and
 
+@example
 nargin ("union")
-@xresult{} -3
-@end group
+  @xresult{} -3
 @end example
 
 Programming Note: @code{nargin} does not work on compiled functions

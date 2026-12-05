@@ -125,7 +125,7 @@ Given a string matrix, @code{hex2num} treats each row as a separate number.
 @example
 @group
 hex2num (["4005bf0a8b145769"; "4024000000000000"])
-   @xresult{} [2.7183; 10.000]
+   @xresult{} [2.7183; 10.0000]
 @end group
 @end example
 
@@ -152,7 +152,7 @@ For example:
 @example
 @group
 hex2num (["402df854"; "41200000"], "single")
-   @xresult{} [2.7183; 10.000]
+   @xresult{} [2.7183; 10.0000]
 @end group
 @end example
 @seealso{num2hex, hex2dec, dec2hex}

@@ -77,17 +77,17 @@ of the structure you can type its name, just as for any other variable:
 @example
 @group
 x
-     @xresult{} x =
+@xresult{} x =
 
-         scalar structure containing the fields:
-
-           a =  1
-           b =
-
-              1   2
-              3   4
-
-           c = string
+     scalar structure containing the fields:
+   
+       a = 1
+       b =
+   
+          1   2
+          3   4
+   
+       c = string
 @end group
 @end example
 
@@ -99,17 +99,17 @@ Structures may be copied just like any other variable:
 @example
 @group
 y = x
-     @xresult{} y =
+@xresult{} y =
 
-         scalar structure containing the fields:
-
-           a =  1
-           b =
-
-              1   2
-              3   4
-
-           c = string
+     scalar structure containing the fields:
+   
+       a = 1
+       b =
+   
+          1   2
+          3   4
+   
+       c = string
 @end group
 @end example
 
@@ -121,29 +121,29 @@ structure containing the single field @code{a}, which has a value of 3.
 @example
 x.d.a = 3;
 x.d
-     @xresult{} ans =
+@xresult{} ans =
 
-         scalar structure containing the fields:
+     scalar structure containing the fields:
 
-           a =  3
+       a = 3
 
 x
-     @xresult{} x =
+@xresult{} x =
 
+     scalar structure containing the fields:
+   
+       a = 1
+       b =
+   
+          1   2
+          3   4
+   
+       c = string
+       d =
+   
          scalar structure containing the fields:
-
-           a =  1
-           b =
-
-              1   2
-              3   4
-
-           c = string
-           d =
-
-             scalar structure containing the fields:
-
-               a =  3
+   
+           a = 3
 @end example
 
 Note that when Octave prints the value of a structure that contains
@@ -153,19 +153,19 @@ other structures, only a few levels are displayed.  For example:
 @group
 a.b.c.d.e = 1;
 a
-     @xresult{} a =
+@xresult{} a =
 
+     scalar structure containing the fields:
+   
+       b =
+   
          scalar structure containing the fields:
-
-           b =
-
+   
+           c =
+   
              scalar structure containing the fields:
-
-               c =
-
-                 scalar structure containing the fields:
-
-                   d: 1x1 scalar struct
+   
+               d: 1x1 scalar struct
 @end group
 @end example
 
@@ -200,19 +200,19 @@ function argument.
 @example
 @group
 f (rand (2) + rand (2) * I)
-     @xresult{} ans =
+@xresult{} ans =
 
-         scalar structure containing the fields:
+  scalar structure containing the fields:
 
-           re =
+    re =
 
-              0.040239  0.242160
-              0.238081  0.402523
+       0.457749   0.271549
+       0.074208   0.525885
 
-           im =
+    im =
 
-              0.26475  0.14828
-              0.18436  0.83669
+       0.522731   0.588758
+       0.107278   0.093571
 @end group
 @end example
 
@@ -222,26 +222,25 @@ indexed like any other variable.  For example:
 @example
 [ x.u, x.s(2:3,2:3), x.v ] = svd ([1, 2; 3, 4]);
 x
+@xresult{} x =
 
-     @xresult{} x =
+     scalar structure containing the fields:
 
-         scalar structure containing the fields:
+       u =
 
-           u =
+         -0.4046  -0.9145
+         -0.9145   0.4046
 
-             -0.40455  -0.91451
-             -0.91451   0.40455
+       s =
 
-           s =
+               0        0        0
+               0   5.4650        0
+               0        0   0.3660
 
-              0.00000   0.00000   0.00000
-              0.00000   5.46499   0.00000
-              0.00000   0.00000   0.36597
+       v =
 
-           v =
-
-             -0.57605   0.81742
-             -0.81742  -0.57605
+         -0.5760   0.8174
+         -0.8174  -0.5760
 @end example
 
 It is also possible to cycle through all the elements of a structure in
@@ -275,13 +274,12 @@ the structure array, you can type its name:
 @example
 @group
 x
-     @xresult{} x =
-        @{
-          1x2 struct array containing the fields:
+@xresult{} x =
 
-            a
-            b
-        @}
+     1x2 struct array containing the fields:
+
+       a
+       b
 @end group
 @end example
 
@@ -292,11 +290,12 @@ two fields:
 @example
 @group
 x(1)
-     @xresult{} ans =
-        @{
-          a = string1
-          b =  1
-        @}
+@xresult{} ans =
+ 
+     scalar structure containing the fields:
+   
+       a = string1
+       b = 1
 @end group
 @end example
 
@@ -307,9 +306,9 @@ own field names.  For example:
 @example
 @group
 x.a
-     @xresult{}
-        ans = string1
-        ans = string2
+@xresult{}
+ans = string1
+ans = string2
 @end group
 @end example
 
@@ -319,10 +318,10 @@ left-hand side of an assignment:
 @example
 @group
 [x.a] = deal ("new string1", "new string2");
- x(1).a
-     @xresult{} ans = new string1
+x(1).a
+@xresult{} ans = new string1
  x(2).a
-     @xresult{} ans = new string2
+@xresult{} ans = new string2
 @end group
 @end example
 
@@ -334,11 +333,11 @@ Just as for numerical arrays, it is possible to use vectors as indices
 x(3:4) = x(1:2);
 [x([1,3]).a] = deal ("other string1", "other string2");
 x.a
-     @xresult{}
-        ans = other string1
-        ans = new string2
-        ans = other string2
-        ans = new string2
+@xresult{}
+ans = other string1
+ans = new string2
+ans = other string2
+ans = new string2
 @end group
 @end example
 
@@ -348,9 +347,9 @@ the example above
 @example
 @group
 size (x)
-     @xresult{} ans =
+@xresult{} ans =
 
-          1   4
+      1   4
 @end group
 @end example
 
@@ -362,19 +361,18 @@ example
 @group
 in = struct ("call1", @{x, Inf, "last"@},
              "call2", @{x, Inf, "first"@})
-     @xresult{} in =
-        @{
-          1x3 struct array containing the fields:
+@xresult{} in =
 
-            call1
-            call2
-        @}
+     1x3 struct array containing the fields:
+
+       call1
+       call2
 
 in(1) = [];
 in.call1
-     @xresult{}
-       ans = Inf
-       ans = last
+@xresult{}
+ans = Inf
+ans = last
 @end group
 @end example
 
@@ -392,11 +390,12 @@ a = "field2";
 x.a = 1;
 x.(a) = 2;
 x
-     @xresult{} x =
-        @{
-          a =  1
-          field2 =  2
-        @}
+@xresult{} x =
+
+     scalar structure containing the fields:
+  
+       a = 1
+       field2 = 2
 @end group
 @end example
 
@@ -410,11 +409,13 @@ a = "long field with spaces (and funny char$)";
 x.a = 1;
 x.(a) = 2;
 x
-     @xresult{} x =
-        @{
-          a =  1
-          long field with spaces (and funny char$) =  2
-        @}
+@xresult{} x =
+
+     scalar structure containing the fields:
+  
+       a = 1
+       field2 = 2
+       long field with spaces (and funny char$) = 2
 @end group
 @end example
 
@@ -433,12 +434,13 @@ for i = 1:rows (names)
   database.(names(i,:)) = ages(i);
 endfor
 database
-     @xresult{} database =
-        @{
-          Bill =  37
-          Mary =  26
-          John =  31
-        @}
+@xresult{} database =
+
+     scalar structure containing the fields:
+  
+       Bill = 37
+       Mary = 26
+       John = 31
 @end group
 @end example
 
@@ -452,10 +454,11 @@ example:
 @group
 struct ("field1", 1, "field2", 2)
 @xresult{} ans =
-      @{
-        field1 =  1
-        field2 =  2
-      @}
+
+     scalar structure containing the fields:
+   
+       field1 = 1
+       field2 = 2
 @end group
 @end example
 
@@ -465,22 +468,21 @@ structure array with a consistent dimension.  For example:
 
 @example
 @group
-s = struct ("field1", @{1, "one"@}, "field2", @{2, "two"@},
-        "field3", 3);
+s = struct ("field1", @{1, "one"@}, "field2", @{2, "two"@}, "field3", 3);
 s.field1
-     @xresult{}
-        ans =  1
-        ans = one
+@xresult{}
+ans = 1
+ans = one
 
 s.field2
-     @xresult{}
-        ans =  2
-        ans = two
+@xresult{}
+ans = 2
+ans = two
 
 s.field3
-     @xresult{}
-        ans =  3
-        ans =  3
+@xresult{}
+ans = 3
+ans = 3
 @end group
 @end example
 
@@ -491,17 +493,17 @@ the following example:
 @example
 @group
 struct ("field1", @{@{1, "one"@}@}, "field2", 2)
-     @xresult{} ans =
-        @{
-          field1 =
+@xresult{} ans =
 
-        @{
-          [1,1] =  1
-          [1,2] = one
-        @}
-
-          field2 =  2
-        @}
+     scalar structure containing the fields:
+   
+       field1 =
+       @{
+         [1,1] = 1
+         [1,2] = one
+       @}
+   
+       field2 = 2
 @end group
 @end example
 
@@ -598,7 +600,7 @@ can be indexed like this:
 @example
 @group
 c@{1@}
-     @xresult{} ans = a string
+@xresult{} ans = a string
 @end group
 @end example
 
@@ -609,11 +611,11 @@ extracted by indexing with a vector of indexes
 @example
 @group
 c@{1:2@}
-     @xresult{} ans = a string
-     @xresult{} ans =
+@xresult{} ans = a string
+@xresult{} ans =
 
-               0.593993   0.627732
-               0.377037   0.033643
+      0.5221   0.4530
+      0.4522   0.8122
 @end group
 @end example
 
@@ -624,17 +626,16 @@ third place of the previously created cell array
 @example
 @group
 c@{3@} = 3
-     @xresult{} c =
+@xresult{} c =
+   @{
+     [1,1] = a string
+     [1,2] =
 
-         @{
-           [1,1] = a string
-           [1,2] =
+        0.5221   0.4530
+        0.4522   0.8122
 
-              0.593993   0.627732
-              0.377037   0.033643
-
-           [1,3] =  3
-         @}
+     [1,3] = 3
+   @}
 @end group
 @end example
 
@@ -653,10 +654,10 @@ function.  For example:
 @example
 @group
 iscell (c)
-     @xresult{} ans = 1
+@xresult{} ans = 1
 
 iscell (3)
-     @xresult{} ans = 0
+@xresult{} ans = 0
 
 @end group
 @end example
@@ -679,14 +680,13 @@ a 2-by-2 cell array containing empty matrices
 @example
 @group
 c = cell (2,2)
-     @xresult{} c =
-
-         @{
-           [1,1] = [](0x0)
-           [2,1] = [](0x0)
-           [1,2] = [](0x0)
-           [2,2] = [](0x0)
-         @}
+@xresult{} c =
+   @{
+     [1,1] = [](0x0)
+     [2,1] = [](0x0)
+     [1,2] = [](0x0)
+     [2,2] = [](0x0)
+   @}
 @end group
 @end example
 
@@ -702,8 +702,8 @@ of the first one is displayed
 c1 = cell (3, 4, 5);
 c2 = cell ( [3, 4, 5] );
 size (c1)
-     @xresult{} ans =
-         3   4   5
+@xresult{} ans =
+      3   4   5
 @end group
 @end example
 
@@ -738,13 +738,13 @@ following example illustrates the difference:
 @group
 c = @{"1", "2", "3"; "x", "y", "z"; "4", "5", "6"@};
 c@{2,3@}
-     @xresult{} ans = z
+@xresult{} ans = z
 
 c(2,3)
-     @xresult{} ans =
-        @{
-          [1,1] = z
-        @}
+@xresult{} ans =
+   @{
+     [1,1] = z
+   @}
 @end group
 @end example
 
@@ -760,18 +760,18 @@ with the following command:
 @example
 @group
 c(:, [1, 3]) = @{0@}
-     @xresult{} =
-        @{
-          [1,1] = 0
-          [2,1] = 0
-          [3,1] = 0
-          [1,2] = 2
-          [2,2] = y
-          [3,2] = 5
-          [1,3] = 0
-          [2,3] = 0
-          [3,3] = 0
-        @}
+@xresult{} c =
+   @{
+     [1,1] = 0
+     [2,1] = 0
+     [3,1] = 0
+     [1,2] = 2
+     [2,2] = y
+     [3,2] = 5
+     [1,3] = 0
+     [2,3] = 0
+     [3,3] = 0
+   @}
 @end group
 @end example
 
@@ -792,15 +792,15 @@ following command:
 @group
 c = @{1, 2, 3; 4, 5, 6@};
 c([1, 2], :) = c([2, 1], :)
-     @xresult{} =
-        @{
-          [1,1] =  4
-          [2,1] =  1
-          [1,2] =  5
-          [2,2] =  2
-          [1,3] =  6
-          [2,3] =  3
-        @}
+@xresult{} c =
+   @{
+     [1,1] = 4
+     [2,1] = 1
+     [1,2] = 5
+     [2,2] = 2
+     [1,3] = 6
+     [2,3] = 3
+   @}
 @end group
 @end example
 
@@ -813,15 +813,15 @@ example can be swapped back like this:
 @example
 @group
 [c@{[1,2], :@}] = deal (c@{[2, 1], :@})
-     @xresult{} =
-        @{
-          [1,1] =  1
-          [2,1] =  4
-          [1,2] =  2
-          [2,2] =  5
-          [1,3] =  3
-          [2,3] =  6
-        @}
+@xresult{} c =
+   @{
+     [1,1] = 1
+     [2,1] = 4
+     [1,2] = 2
+     [2,2] = 5
+     [1,3] = 3
+     [2,3] = 6
+   @}
 @end group
 @end example
 
@@ -832,11 +832,11 @@ can be used to delete elements from a cell array:
 @group
 x = @{"1", "2"; "3", "4"@};
 x(1, :) = []
-     @xresult{} x =
-        @{
-          [1,1] = 3
-          [1,2] = 4
-        @}
+@xresult{} x =
+   @{
+     [1,1] = 3
+     [1,2] = 4
+   @}
 @end group
 @end example
 
@@ -848,12 +848,12 @@ array elements but not delete the space for them:
 x = @{"1", "2"; "3", "4"@};
 x(1, :) = @{[]@}
 @xresult{} x =
-      @{
-        [1,1] = [](0x0)
-        [2,1] = 3
-        [1,2] = [](0x0)
-        [2,2] = 4
-      @}
+   @{
+     [1,1] = [](0x0)
+     [2,1] = 3
+     [1,2] = [](0x0)
+     [2,2] = 4
+   @}
 @end group
 @end example
 
@@ -883,11 +883,11 @@ converts a character array to a cell array of strings:
 @group
 a = ["hello"; "world"];
 c = cellstr (a)
-     @xresult{} c =
-         @{
-           [1,1] = hello
-           [2,1] = world
-         @}
+@xresult{} c =
+   @{
+     [1,1] = hello
+     [2,1] = world
+   @}
 @end group
 @end example
 
@@ -905,8 +905,8 @@ argument:
 @group
 c = @{"hello", "world"@};
 strcmp ("hello", c)
-     @xresult{} ans =
-        1   0
+@xresult{} ans =
+     1   0
 @end group
 @end example
 
@@ -1009,8 +1009,8 @@ of a cell array can be extracted into a comma-separated list with the
 @group
 a = @{1, [2, 3], 4, 5, 6@};
 b = [a@{1:4@}]
-     @xresult{} b =
-         1   2   3   4   5
+@xresult{} b =
+      1   2   3   4   5
 @end group
 @end example
 
@@ -1023,11 +1023,11 @@ following example illustrates:
 @group
 a = @{1, rand(2, 2), "three"@};
 b = @{ a@{ [1, 3] @} @}
-     @xresult{} b =
-         @{
-           [1,1] =  1
-           [1,2] = three
-         @}
+@xresult{} b =
+   @{
+     [1,1] = 1
+     [1,2] = three
+   @}
 @end group
 @end example
 
@@ -1058,22 +1058,22 @@ in@{3@} = "last";
 in@{4@} = "first";
 out = cell (4, 1);
 [out@{1:3@}] = in@{1 : 3@};
-[out@{4:6@}] = in@{[1, 2, 4]@})
-     @xresult{} out =
-        @{
-           [1,1] =
+[out@{4:6@}] = in@{[1, 2, 4]@}
+@xresult{} out =
+   @{
+     [1,1] =
 
-              10   20   30
+        10   20   30
 
-           [2,1] = Inf
-           [3,1] = last
-           [4,1] =
+     [2,1] = Inf
+     [3,1] = last
+     [4,1] =
 
-              10   20   30
+        10   20   30
 
-           [5,1] = Inf
-           [6,1] = first
-        @}
+     [5,1] = Inf
+     [6,1] = first
+   @}
 @end example
 
 

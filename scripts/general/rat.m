@@ -46,11 +46,15 @@
 ## @group
 ## s = rat (pi)
 ## @xresult{} s = 3 + 1/(7 + 1/16)
+## @end group
 ##
+## @group
 ## [n, d] = rat (pi)
-## @xresult{} n =  355
-## @xresult{} d =  113
+## @xresult{} n = 355
+## @xresult{} d = 113
+## @end group
 ##
+## @group
 ## n / d - pi
 ## @xresult{} 2.6676e-07
 ## @end group
@@ -62,11 +66,15 @@
 ## @group
 ## s = rat (0.5 + i * pi)
 ## @xresult{} s = complex (1 + 1/(-2), 3 + 1/(7 + 1/16))
+## @end group
 ##
+## @group
 ## [n, d] = rat (0.5 + i * pi)
-## @xresult{} n =  113 + 710i
-## @xresult{} d =  226
+## @xresult{} n = 113 + 710i
+## @xresult{} d = 226
+## @end group
 ##
+## @group
 ## n / d - (0.5 + i * pi)
 ## @xresult{} 0 + 2.6676e-07i
 ## @end group

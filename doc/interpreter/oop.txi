@@ -157,7 +157,7 @@ For a polynomial class it makes sense to have a method to compute its roots.
 @end group
 @end example
 
-We can check for the existence of the @code{roots}-method by calling:
+We can check for the existence of the @code{roots} method by calling:
 
 @example
 @group
@@ -634,9 +634,9 @@ In traditional Octave programming this would be performed as follows.
 
 @example
 @group
->> x = [some data vector];
->> n = [some coefficient vector];
->> y = filter (n, 1, x);
+x = [some data vector];
+n = [some coefficient vector];
+y = filter (n, 1, x);
 @end group
 @end example
 
@@ -700,9 +700,9 @@ f.polynomial = 0.33333 + 0.33333 * X + 0.33333 * X ^ 2
 octave:2> class (f)
 ans = FIRfilter
 octave:3> isa (f, "FIRfilter")
-ans =  1
+ans = 1
 octave:4> isa (f, "polynomial")
-ans =  1
+ans = 1
 octave:5> struct (f)
 ans =
 
@@ -732,11 +732,11 @@ octave:3> x = ones (5,1);
 octave:4> y = f(x)
 y =
 
-   0.33333
-   0.66667
-   1.00000
-   1.00000
-   1.00000
+   0.3333
+   0.6667
+   1.0000
+   1.0000
+   1.0000
 @end group
 @end example
 
@@ -852,8 +852,9 @@ constructor:
 
 @example
 @group
->> p = polynomial2 ([1, 0, 1])
-@xresult{} p =
+p = polynomial2 ([1, 0, 1])
+@xresult{}
+p =
 
  1 + X ^ 2
 @end group
@@ -977,10 +978,10 @@ the first argument to that method or by calling the object followed by a dot
 
 @example
 @group
->> obj = some_class ();
-New instance created.
->> disp (obj);   # both are
->> obj.disp ();  # equal
+obj = some_class ();
+@print{} New instance created.
+disp (obj);   # both are
+obj.disp ();  # equal
 @end group
 @end example
 
@@ -1012,12 +1013,12 @@ first argument even if called using an object of @code{some_class}.
 
 @example
 @group
->> some_class.circumference (3)
-@xresult{} ans =  18.850
->> obj = some_class ();
-New instance created.
->> obj.circumference (3)
-@xresult{} ans =  18.850
+some_class.circumference (3)
+@xresult{} ans = 18.850
+obj = some_class ();
+@print{} New instance created.
+obj.circumference (3)
+@xresult{} ans = 18.850
 @end group
 @end example
 
@@ -1070,14 +1071,14 @@ object:
 
 @example
 @group
->> a = value_class ();
->> a.prop1 = 1;
->> b = a;
->> b.prop1 = 2;
->> b.prop1
-@xresult{} ans =  2
->> a.prop1
-@xresult{} ans =  1
+a = value_class ();
+a.prop1 = 1;
+b = a;
+b.prop1 = 2;
+b.prop1
+@xresult{} ans = 2
+a.prop1
+@xresult{} ans = 1
 @end group
 @end example
 
@@ -1086,17 +1087,17 @@ changes properties back to the object manually:
 
 @example
 @group
->> a = value_class ();
->> a.prop1 = 1;
->> a.set_prop1 (3);
+a = value_class ();
+a.prop1 = 1;
+a.set_prop1 (3);
 @xresult{} ans =
 
-<object value_class>
+     value_class with properties:
+   
+         prop1: 3
 
->> ans.prop1
-@xresult{} ans =  3
->> a.prop1
-@xresult{} ans =  1
+a.prop1
+@xresult{} ans = 1
 @end group
 @end example
 
@@ -1124,14 +1125,14 @@ very same object of class @code{handle_class}:
 
 @example
 @group
->> a = handle_class ();
->> a.prop1 = 1;
->> b = a;
->> b.prop1 = 2;
->> b.prop1
-@xresult{} ans =  2
->> a.prop1
-@xresult{} ans =  2
+a = handle_class ();
+a.prop1 = 1;
+b = a;
+b.prop1 = 2;
+b.prop1
+@xresult{} ans = 2
+a.prop1
+@xresult{} ans = 2
 @end group
 @end example
 
@@ -1140,8 +1141,8 @@ persistently:
 
 @example
 @group
->> a.set_prop1 (3);
->> a.prop1
-@xresult{} ans =  3
+a.set_prop1 (3);
+a.prop1
+@xresult{} ans = 3
 @end group
 @end example

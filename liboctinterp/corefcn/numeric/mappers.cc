@@ -55,7 +55,7 @@ For example:
 @example
 @group
 abs (3 + 4i)
-     @xresult{} 5
+  @xresult{} 5
 @end group
 @end example
 @seealso{arg}
@@ -254,7 +254,7 @@ For example:
 @example
 @group
 arg (3 + 4i)
-     @xresult{} 0.92730
+  @xresult{} 0.9273
 @end group
 @end example
 @seealso{abs}
@@ -1033,7 +1033,7 @@ For example:
 @example
 @group
 isfinite ([13, Inf, NA, NaN])
-     @xresult{} [ 1, 0, 0, 0 ]
+       @xresult{} [ 1, 0, 0, 0 ]
 @end group
 @end example
 @seealso{isinf, isnan, isna}
@@ -1370,7 +1370,7 @@ For example:
 @example
 @group
 isinf ([13, Inf, NA, NaN])
-      @xresult{} [ 0, 1, 0, 0 ]
+    @xresult{} [ 0, 1, 0, 0 ]
 @end group
 @end example
 @seealso{isfinite, isnan, isna}
@@ -1466,7 +1466,7 @@ For example:
 @example
 @group
 isna ([13, Inf, NA, NaN])
-     @xresult{} [ 0, 0, 1, 0 ]
+   @xresult{} [ 0, 0, 1, 0 ]
 @end group
 @end example
 @seealso{isnan, isinf, isfinite}
@@ -1519,7 +1519,7 @@ NA values are also considered NaN values.  For example:
 @example
 @group
 isnan ([13, Inf, NA, NaN])
-      @xresult{} [ 0, 0, 1, 1 ]
+    @xresult{} [ 0, 0, 1, 1 ]
 @end group
 @end example
 @seealso{isna, isinf, isfinite}

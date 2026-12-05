@@ -461,9 +461,9 @@ When called this function returns values like this
 @example
 @group
 [a, b, c] = one_to_n ()
-     @xresult{} a =  1
-     @xresult{} b =  2
-     @xresult{} c =  3
+     @xresult{} a = 1
+     @xresult{} b = 2
+     @xresult{} c = 3
 @end group
 @end example
 
@@ -604,7 +604,9 @@ s =
 i =
 
    3   1   2
+@end group
 
+@group
 [~, i] = sort (x)
 @xresult{}
 i =
@@ -620,7 +622,7 @@ the logical not operator.
 @example
 @group
 [~ i] = sort (x)
-parse error:
+error: parse error:
 
   invalid left hand side of assignment
 @end group
@@ -1073,7 +1075,9 @@ function y = foo (to_eval)
     eval ("y = x;");
   endfunction
 endfunction
+@end group
 
+@group
 foo ("x = 5;")
     @xresult{} error: can not add variable "x" to a static workspace
 
@@ -1791,7 +1795,7 @@ a function as an argument to another function like @code{quad} or
 @group
 f = @@sin;
 quad (f, 0, pi)
-    @xresult{} 2
+   @xresult{} 2
 @end group
 @end example
 
@@ -1804,9 +1808,9 @@ list.  If there are no arguments, you must use an empty argument list
 @group
 f = @@sin;
 feval (f, pi/4)
-    @xresult{} 0.70711
+    @xresult{} 0.7071
 f (pi/4)
-    @xresult{} 0.70711
+    @xresult{} 0.7071
 @end group
 @end example
 
@@ -1840,7 +1844,7 @@ example,
 @group
 f = @@(x) x.^2;
 quad (f, 0, 10)
-    @xresult{} 333.33
+   @xresult{} 333.33
 @end group
 @end example
 
@@ -1851,7 +1855,7 @@ passes it to @code{quad},
 @example
 @group
 quad (@@(x) sin (x), 0, pi)
-    @xresult{} 2
+   @xresult{} 2
 @end group
 @end example
 
@@ -1863,7 +1867,7 @@ wraps another function, and
 a = 1;
 b = 2;
 quad (@@(x) betainc (x, a, b), 0, 0.4)
-    @xresult{} 0.13867
+   @xresult{} 0.1387
 @end group
 @end example
 
@@ -1955,7 +1959,7 @@ For example:
 @example
 @group
 upper lower_case_arg
-   @xresult{} ans = LOWER_CASE_ARG
+@xresult{} ans = LOWER_CASE_ARG
 @end group
 @end example
 
@@ -1967,9 +1971,9 @@ case, a command must be called using the function syntax.  For example:
 @group
 strvar = "hello world";
 upper strvar
-   @xresult{} ans = STRVAR
+@xresult{} ans = STRVAR
 upper (strvar)
-   @xresult{} ans = HELLO WORLD
+@xresult{} ans = HELLO WORLD
 @end group
 @end example
 

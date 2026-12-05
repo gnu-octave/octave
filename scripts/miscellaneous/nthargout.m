@@ -54,7 +54,7 @@
 ## @example
 ## @group
 ## @var{m} = magic (5);
-## [~, idx] = max (@var{M}(:));
+## [~, idx] = max (@var{m}(:));
 ## [i, j] = ind2sub (size (@var{m}), idx);
 ## [i, j]
 ## @xresult{} 5   3

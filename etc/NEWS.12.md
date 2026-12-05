@@ -22,8 +22,13 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * A declaration such as `b double` in a `classdef` properties block or in a
   function arguments block is now parsed as a name followed by a class, as in
   Matlab, instead of as a command, which was a syntax error (bug #64739).
-  The declared class, size and validation functions are not yet enforced,
-  and default values in an arguments block are not yet applied.
+  The declared class, size and validation functions are not yet enforced, and
+  default values in an arguments block are not yet applied.
+
+* Classdef objects are now saved and loaded as true class objects, rather than
+  converting to a `struct` which did not preserve the object exactly.  The
+  Octave formats `-text` and `-binary`, as well as the Matlab formats `-v6` and
+  `-v7`, are supported.
 
 * The function `max_recursion_depth` is now an alias for `max_stack_depth`.
   The limit on recursion has increased from 256 to the `max_stack_depth` of
@@ -48,8 +53,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 * The function `ismember` now supports the `"legacy"` option for determining
   which index position to return when there are multiple matches.  The default
-  behavior is now to return the first instance.  The legacy option returns
-  the location of the last instance instead, and was the default behavior in
+  behavior is now to return the first instance.  The legacy option returns the
+  location of the last instance instead, and was the default behavior in
   previous Octave versions and in Matlab release R2012b and earlier.
 
 * The optional second output of `linsolve` now returns the rank of the input
@@ -69,22 +74,23 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 * Access to the members of `classdef` classes is now enforced as in Matlab.
   The `Access`, `GetAccess`, and `SetAccess` attributes accept `"public"`,
-  `"protected"`, `"private"`, or a list of classes such as
-  `{?ClassA, ?ClassB}`.  Private methods of a superclass are no longer
-  inherited, and `fieldnames` no longer lists private properties.  Access
-  values are case-sensitive for both properties and methods.
+  `"protected"`, `"private"`, or a list of classes such as `{?ClassA, ?ClassB}`.
+  Private methods of a superclass are no longer inherited, and `fieldnames` no
+  longer lists private properties.  Access values are case-sensitive for both
+  properties and methods.
 
-* The display of a `classdef` object now gives the size that `size` returns,
+* The display of a `classdef` object now returns the value that `size` returns,
   which may be that of the class's own `size` method, as in Matlab.  An object
   of size 1x1 is shown as `myclass with properties:`, any other size as
   `2x3 myclass array with properties:`.  A class without public properties is
-  shown as `myclass with no properties.`.  The short form, `[2x3 myclass]`,
-  used for a property value and in the Workspace window give the same size.
+  shown as `myclass with no properties.`.  The short form, `[2x3 myclass]`, that
+  is used for a property value and in the Workspace window, return the same
+  size.
 
-* `classdef` properties now support `SetAccess = immutable`.  Their values can
-  be initialized by a default expression or assigned in the defining class
-  constructor while the object is being created.  Later assignments and
-  property setter methods are rejected.
+* `classdef` properties now support `SetAccess = immutable`.  These properties
+  can be initialized by a default expression or assigned a value in the defining
+  class constructor when the object is created.  Later assignments and property
+  setter methods are rejected.
 
 * The member lists of `classdef` meta classes are now arrays of meta objects
   instead of cell arrays: for `mc = ?myclass`, `class (mc.MethodList)` returns
@@ -112,18 +118,17 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also
-  allows it when the superclass property is private (both its `GetAccess`
-  and `SetAccess`).
-  Octave does not support that case yet and says so in its error message.
+  allows it when the superclass property is private (both its `GetAccess` and
+  `SetAccess`).  Octave does not support that case yet and emits an error
+  message.
 
 * A `classdef` class whose superclasses define different properties of the same
-  name is now rejected when the class is defined, not when the property is
-  first used.  A property that two superclasses inherit from a common
-  superclass is no longer a conflict (bug #68227), and a concrete property that
-  is not private implements an abstract one of the same name from another
-  superclass.  Matlab also allows the conflict when all but one of the
-  properties are private.  Octave does not support this case yet and says so in
-  its error message.
+  name is now rejected when the class is defined, not when the property is first
+  used.  A property that two superclasses inherit from a common superclass is no
+  longer a conflict (bug #68227), and a concrete property that is not private
+  implements an abstract one of the same name from another superclass.  Matlab
+  also allows the conflict when all but one of the properties are private.
+  Octave does not support this case yet and emits an error message.
 
 * The values of the `Access`, `GetAccess`, and `SetAccess` attributes of
   `classdef` members are now read as written, as in Matlab, and a name in them
@@ -155,8 +160,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   constant property itself still cannot be assigned.
 
 * A comma-separated list can now be assigned to a property of every element of
-  a `classdef` object array, or of the indexed ones, as in Matlab.  For
-  example, `[m.A] = c{:}` or `[m(2:3).A] = deal (7, 8)` (bug #68108).
+  a `classdef` object array, or of the indexed ones, as in Matlab.  For example,
+  `[m.A] = c{:}` or `[m(2:3).A] = deal (7, 8)` (bug #68108).
 
 * A method called with dot syntax on a `classdef` object array, as in `a.m` or
   `a.m (x)`, is now called once with the whole array, as in Matlab, the same as
@@ -170,9 +175,9 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   superclass, takes precedence.
 
 * Assigning a value into an array of another class, such as `A(4) = obj`, now
-  converts it as Matlab does, with the method named after the class of the
-  array or, for `classdef` arrays, its constructor.  Only a literal `[]` or
-  `''` deletes elements of a `classdef` array (bug #61676).
+  converts it as Matlab does, with the method named after the class of the array
+  or, for `classdef` arrays, its constructor.  Only a literal `[]` or `''`
+  deletes elements of a `classdef` array (bug #61676).
 
 ### Alphabetical list of new functions added in Octave 12
 
@@ -181,8 +186,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 ### Deprecated functions, properties, and operators
 
 The following functions and properties have been deprecated in Octave 12
-and will be removed from Octave 14 (or whatever version is the second
-major release after 12):
+and will be removed from Octave 14 (or whatever version is the second major
+release after 12):
 
 - Functions
 
@@ -197,8 +202,8 @@ major release after 12):
         string_vector::list_in_columns (os) | string_vector::list_in_columns (os, width)
                                             |   width = command_editor::terminal_cols ()
 
-The following features were deprecated in Octave 10 and have been removed
-from Octave 12.
+The following features were deprecated in Octave 10 and have been removed from
+Octave 12.
 
 - Functions
 
@@ -223,8 +228,8 @@ from Octave 12.
         __lo_ieee_isinf,    __lo_ieee_float_isinf    | std::isinf     or  isinf
         __lo_ieee_signbit,  __lo_ieee_float_signbit  | std::signbit   or  signbit
 
-The following features were deprecated in Octave 11 and have been removed
-from Octave 12.
+The following features were deprecated in Octave 11 and have been removed from
+Octave 12.
 
 - Function typedefs
 

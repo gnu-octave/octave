@@ -80,8 +80,8 @@ For example:
 @example
 @group
 givens (1, 1)
-   @xresult{}   0.70711   0.70711
-       -0.70711   0.70711
+   @xresult{}   0.7071   0.7071
+       -0.7071   0.7071
 @end group
 @end example
 

@@ -110,18 +110,18 @@
 ##      -0.07, -0.05,  -0.05,   0.202];
 ## A = sparse (A);
 ## nnz (tril (A))
-## ans =  9
+## @xresult{} ans = 9
 ## L = chol (A, "lower");
 ## nnz (L)
-## ans =  10
+## @xresult{} ans = 10
 ## norm (A - L * L', "fro") / norm (A, "fro")
-## ans =  1.1993e-16
+## @xresult{} ans = 1.1993e-16
 ## opts.type = "nofill";
 ## L = ichol (A, opts);
 ## nnz (L)
-## ans =  9
+## @xresult{} ans = 9
 ## norm (A - L * L', "fro") / norm (A, "fro")
-## ans =  0.019736
+## @xresult{} ans = 0.019736
 ## @end group
 ## @end example
 ##
@@ -138,13 +138,13 @@
 ##                [-1 0 1 ], ny, ny) / (hy ^ 2);
 ## A = -kron (Dxx, speye (ny)) - kron (speye (nx), Dyy);
 ## nnz (tril (A))
-## ans =  239400
+## @xresult{} ans = 239400
 ## opts.type = "nofill";
 ## L = ichol (A, opts);
 ## nnz (tril (A))
-## ans =  239400
+## @xresult{} ans = 239400
 ## norm (A - L * L', "fro") / norm (A, "fro")
-## ans =  0.062327
+## @xresult{} ans = 0.062327
 ## @end group
 ## @end example
 ##

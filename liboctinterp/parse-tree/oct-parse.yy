@@ -5889,7 +5889,7 @@ named function.  For example,
 @example
 @group
 feval ("acos", -1)
-     @xresult{} 3.1416
+    @xresult{} 3.1416
 @end group
 @end example
 
@@ -6170,9 +6170,9 @@ Example 1:
 @example
 @group
 s = evalc ("t = 42"), t
-  @xresult{} s = t =  42
+  @xresult{} s = t = 42
 
-  @xresult{} t =  42
+  @xresult{} t = 42
 @end group
 @end example
 

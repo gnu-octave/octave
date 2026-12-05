@@ -105,25 +105,24 @@ include
 Example:
 
 @example
-  diag (1:4)
+diag (1:4)
 @xresult{}
-Diagonal Matrix
+   Diagonal Matrix
+   
+      1   0   0   0
+      0   2   0   0
+      0   0   3   0
+      0   0   0   4
 
-   1   0   0   0
-   0   2   0   0
-   0   0   3   0
-   0   0   0   4
-
-  diag (1:3,5,3)
-
+diag (1:3,5,3)
 @xresult{}
-Diagonal Matrix
-
-   1   0   0
-   0   2   0
-   0   0   3
-   0   0   0
-   0   0   0
+   Diagonal Matrix
+   
+      1   0   0
+      0   2   0
+      0   0   3
+      0   0   0
+      0   0   0
 @end example
 
 @node Creating Permutation Matrices
@@ -135,7 +134,7 @@ conveniently created by indexing an identity matrix by permutation vectors.
 That is, if @var{q} is a permutation vector of length @var{n}, the expression
 
 @example
-  P = eye (n) (:, q);
+P = eye (n) (:, q);
 @end example
 
 @noindent
@@ -156,23 +155,23 @@ For example:
 
 @example
 @group
-  eye (4) ([1,3,2,4],:)
+eye (4) ([1,3,2,4],:)
 @xresult{}
-Permutation Matrix
-
-   1   0   0   0
-   0   0   1   0
-   0   1   0   0
-   0   0   0   1
-
-  eye (4) (:,[1,3,2,4])
+   Permutation Matrix
+   
+      1   0   0   0
+      0   0   1   0
+      0   1   0   0
+      0   0   0   1
+   
+eye (4) (:,[1,3,2,4])
 @xresult{}
-Permutation Matrix
-
-   1   0   0   0
-   0   0   1   0
-   0   1   0   0
-   0   0   0   1
+   Permutation Matrix
+   
+      1   0   0   0
+      0   0   1   0
+      0   1   0   0
+      0   0   0   1
 @end group
 @end example
 
@@ -185,21 +184,21 @@ matrices generally produces a full matrix.
 
 @example
 @group
-  eye (3)
+eye (3)
 @xresult{}
-Diagonal Matrix
-
-   1   0   0
-   0   1   0
-   0   0   1
-
-  eye(3)(1:3,:)
+   Diagonal Matrix
+   
+      1   0   0
+      0   1   0
+      0   0   1
+   
+eye(3)(1:3,:)
 @xresult{}
-Permutation Matrix
-
-   1   0   0
-   0   1   0
-   0   0   1
+   Permutation Matrix
+   
+      1   0   0
+      0   1   0
+      0   0   1
 @end group
 @end example
 
@@ -546,6 +545,7 @@ sparse matrices which may result in out-of-memory errors.
 Examples of treating assumed zeros as numerical zeros in sparse matrices:
 
 @example
+@group
 speye (3)
 @xresult{}
 Compressed Column Sparse (rows = 3, cols = 3, nnz = 3 [33%])
@@ -553,7 +553,9 @@ Compressed Column Sparse (rows = 3, cols = 3, nnz = 3 [33%])
   (1, 1) -> 1
   (2, 2) -> 1
   (3, 3) -> 1
+@end group
 
+@group
 Inf * speye (3)
 @xresult{}
 Compressed Column Sparse (rows = 3, cols = 3, nnz = 9 [100%])
@@ -567,13 +569,17 @@ Compressed Column Sparse (rows = 3, cols = 3, nnz = 9 [100%])
   (1, 3) -> NaN
   (2, 3) -> NaN
   (3, 3) -> Inf
+@end group
 
+@group
 Inf * full (eye (3))
 @xresult{}
-   Inf   NaN   NaN
-   NaN   Inf   NaN
-   NaN   NaN   Inf
+      Inf      NaN      NaN
+      NaN      Inf      NaN
+      NaN      NaN      Inf
+@end group
 
+@group
 speye (3) / 0
 @xresult{}
 Compressed Column Sparse (rows = 3, cols = 3, nnz = 9 [100%])
@@ -587,13 +593,15 @@ Compressed Column Sparse (rows = 3, cols = 3, nnz = 9 [100%])
   (1, 3) -> NaN
   (2, 3) -> NaN
   (3, 3) -> Inf
+@end group
 
+@group
 full (eye (3)) / 0
 @xresult{}
-   Inf   NaN   NaN
-   NaN   Inf   NaN
-   NaN   NaN   Inf
-
+      Inf      NaN      NaN
+      NaN      Inf      NaN
+      NaN      NaN      Inf
+@end group
 @end example
 
 Although in sparse matrices only the sparsity pattern may be affected by certain
@@ -615,54 +623,62 @@ the returned type.  The following rules apply:
 For example:
 
 @example
+@group
 3 * eye (3)
 @xresult{}
-
 Diagonal Matrix
 
    3   0   0
    0   3   0
    0   0   3
+@end group
 
+@group
 Inf * eye (3)
 @xresult{}
 
       Inf      NaN      NaN
       NaN      Inf      NaN
       NaN      NaN      Inf
+@end group
 
+@group
 eye (3) / 0
 @xresult{}
 
       Inf      NaN      NaN
       NaN      Inf      NaN
       NaN      NaN      Inf
+@end group
 
+@group
 eye (3) / NaN
 @xresult{}
 
-      NaN      NaN      NaN
-      NaN      NaN      NaN
-      NaN      NaN      NaN
+   NaN   NaN   NaN
+   NaN   NaN   NaN
+   NaN   NaN   NaN
+@end group
 
+@group
 eye (3) / Inf
 @xresult{}
-
 Diagonal Matrix
 
    0   0   0
    0   0   0
    0   0   0
+@end group
 
+@group
 eye (3) / 2
 @xresult{}
-
 Diagonal Matrix
 
    0.5000        0        0
         0   0.5000        0
         0        0   0.5000
-
+@end group
 @end example
 
 Note that Octave (as well as @sc{matlab}) does not strictly conform to the
@@ -683,12 +699,17 @@ diag (1:3) * [NaN; 1; 1]
    NaN
      2
      3
+@end group
 
+@group
 sparse (1:3,1:3,1:3) * [NaN; 1; 1]
 @xresult{}
    NaN
      2
      3
+@end group
+
+@group
 [1,0,0;0,2,0;0,0,3] * [NaN; 1; 1]
 @xresult{}
    NaN

@@ -1049,7 +1049,7 @@ form @code{NaN * 0}.
 
 correct result @xresult{}
 [ NaN
-  0   ]
+    0 ]
 @end group
 @end example
 

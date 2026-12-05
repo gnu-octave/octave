@@ -78,7 +78,7 @@
 ##       1   2
 ##
 ##    y = Three
-##    z =  4
+##    z = 4
 ## @end group
 ## @end example
 ## @seealso{cell2struct, struct2cell, repmat}

@@ -465,11 +465,11 @@ DEFUN (glob, args, ,
        doc: /* -*- texinfo -*-
 @deftypefn {} {@var{cstr} =} glob (@var{pattern})
 Given an array of pattern strings (as a char array or a cell array) in
-@var{pattern}, return a cell array of filenames that match any of
-them, or an empty cell array if no patterns match.
+@var{pattern}, return a cell array of filenames that match any of them, or an
+empty cell array if no patterns match.
 
-The pattern strings are interpreted as filename globbing patterns (as they
-are used by Unix shells).
+The pattern strings are interpreted as filename globbing patterns (as they are
+used by Unix shells).
 
 Within a pattern
 
@@ -484,34 +484,33 @@ matches any single character, and
 matches any of the enclosed characters.
 @end table
 
-Tilde expansion is performed on each of the patterns before looking for
-matching filenames.  For example:
+Tilde expansion is performed on each of the patterns before looking for matching
+filenames.  For example:
 
 @example
 ls
-   @xresult{}
+  @xresult{}
       file1  file2  file3  myfile1 myfile1b
 glob ("*file1")
-   @xresult{}
-      @{
-        [1,1] = file1
-        [2,1] = myfile1
-      @}
+  @xresult{}
+     @{
+       [1,1] = file1
+       [2,1] = myfile1
+     @}
 glob ("myfile?")
-   @xresult{}
-      @{
-        [1,1] = myfile1
-      @}
+  @xresult{}
+     @{
+       [1,1] = myfile1
+     @}
 glob ("file[12]")
-   @xresult{}
-      @{
-        [1,1] = file1
-        [2,1] = file2
-      @}
+  @xresult{}
+     @{
+       [1,1] = file1
+       [2,1] = file2
+     @}
 @end example
 
-Note: On Windows, patterns that contain non-ASCII characters are not
-supported.
+Note: On Windows, patterns that contain non-ASCII characters are not supported.
 
 @seealso{ls, dir, readdir, what}
 @end deftypefn */)
@@ -574,11 +573,11 @@ DEFUN (__wglob__, args, ,
 Windows-like glob for dir.
 
 Given an array of pattern strings (as a char array or a cell array) in
-@var{pattern}, return a cell array of filenames that match any of
-them, or an empty cell array if no patterns match.
+@var{pattern}, return a cell array of filenames that match any of them, or an
+empty cell array if no patterns match.
 
-The pattern strings are interpreted as filename globbing patterns
-(roughly as they are used by Windows dir).
+The pattern strings are interpreted as filename globbing patterns (roughly as
+they are used by Windows dir).
 
 Within a pattern
 
@@ -593,33 +592,33 @@ matches any single character, and
 matches any string, even if no . is present.
 @end table
 
-Tilde expansion is performed on each of the patterns before looking for
-matching filenames.  For example:
+Tilde expansion is performed on each of the patterns before looking for matching
+filenames.  For example:
 
 @example
 ls
-   @xresult{}
+  @xresult{}
       file1  file2  file3  myfile1 myfile1b
 glob ("*file1")
-   @xresult{}
-      @{
-        [1,1] = file1
-        [2,1] = myfile1
-      @}
+  @xresult{}
+     @{
+       [1,1] = file1
+       [2,1] = myfile1
+     @}
 glob ("myfile?")
-   @xresult{}
-      @{
-        [1,1] = myfile1
-      @}
+  @xresult{}
+     @{
+       [1,1] = myfile1
+     @}
 glob ("*.*")
-   @xresult{}
-      @{
-        [1,1] = file1
-        [2,1] = file2
-        [3,1] = file3
-        [4,1] = myfile1
-        [5,1] = myfile1b
-      @}
+  @xresult{}
+     @{
+       [1,1] = file1
+       [2,1] = file2
+       [3,1] = file3
+       [4,1] = myfile1
+       [5,1] = myfile1b
+     @}
 @end example
 @seealso{glob, dir}
 @end deftypefn */)

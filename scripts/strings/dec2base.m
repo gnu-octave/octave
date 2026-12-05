@@ -33,7 +33,7 @@
 ## @example
 ## @group
 ## dec2base (123, 3)
-##    @xresult{} "11120"
+##   @xresult{} "11120"
 ## @end group
 ## @end example
 ##
@@ -52,7 +52,7 @@
 ## @example
 ## @group
 ## dec2base (123, "aei")
-##    @xresult{} "eeeia"
+##   @xresult{} "eeeia"
 ## @end group
 ## @end example
 ##

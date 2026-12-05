@@ -37,25 +37,34 @@
 ## Examples:
 ##
 ## @example
+## @group
 ## num2str (123.456)
-##   @xresult{} 123.456
+##      @xresult{} "123.456"
+## @end group
 ##
+## @group
 ## num2str (123.456, 4)
-##   @xresult{} 123.5
+##      @xresult{} "123.5"
+## @end group
 ##
+## @group
 ## s = num2str ([1, 1.34; 3, 3.56], "%5.1f")
-##   @xresult{} s =
-##        1.0  1.3
-##        3.0  3.6
+## @xresult{} s =
+##      1.0  1.3
+##      3.0  3.6
 ## whos s
-##   @xresult{} Variables in the current scope:
-##         Attr Name        Size                     Bytes  Class
-##         ==== ====        ====                     =====  =====
-##              s           2x8                         16  char
-##      Total is 16 elements using 16 bytes
+## @xresult{}
+## variables in scope: top scope
+##   Attr   Name        Size                     Bytes  Class
+##   ====   ====        ====                     =====  ===== 
+##          s           2x8                         16  char
+## Total is 16 elements using 16 bytes
+## @end group
 ##
+## @group
 ## num2str (1.234 + 27.3i)
-##   @xresult{} 1.234+27.3i
+##      @xresult{} "1.234+27.3i"
+## @end group
 ## @end example
 ##
 ## The @code{num2str} function is not very flexible.  For better control

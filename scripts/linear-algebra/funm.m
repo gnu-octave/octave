@@ -133,11 +133,11 @@
 ##
 ## @example
 ## @group
-## F = funm (magic (3), @@sin);
+## F = funm (magic (3), @@sin)
 ## @xresult{} F =
-##    -0.3850    1.0191    0.0162
-##     0.6179    0.2168   -0.1844
-##     0.4173   -0.5856    0.8185
+##      -0.3850    1.0191    0.0162
+##       0.6179    0.2168   -0.1844
+##       0.4173   -0.5856    0.8185
 ## @end group
 ## @end example
 ##
@@ -145,8 +145,8 @@
 ##
 ## @example
 ## @group
-## S = funm (X, @@sin);
-## C = funm (X, @@cos);
+## S = funm (X, @@sin)
+## C = funm (X, @@cos)
 ## @end group
 ## @end example
 ##
@@ -156,8 +156,8 @@
 ## @example
 ## @group
 ## E = expm (i*X);
-## C = real (E);
-## S = imag (E);
+## S = imag (E)
+## C = real (E)
 ## @end group
 ## @end example
 ##

@@ -55,10 +55,10 @@
 ##   @xresult{} q = 2.5250
 ## ## Approximation to integral by scaling
 ## q * 0.1
-##   @xresult{} 0.25250
+##   @xresult{} 0.2525
 ## ## Same result by specifying @var{x}
 ## trapz (x, y)
-##   @xresult{} 0.25250
+##   @xresult{} 0.2525
 ## @end group
 ## @end example
 ##

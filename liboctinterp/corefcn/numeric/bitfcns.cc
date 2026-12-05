@@ -523,13 +523,14 @@ If @var{n} is omitted it defaults to 64.  @var{n} must be in the range [1,64].
 bitshift (eye (3), 1)
 @xresult{}
 @group
-2 0 0
-0 2 0
-0 0 2
+   2   0   0
+   0   2   0
+   0   0   2
 @end group
 
 bitshift (10, [-2, -1, 0, 1, 2])
-@xresult{} 2   5  10  20  40
+@xresult{} 2    5   10   20   40
+
 @c FIXME: restore this example when third arg is allowed to be an array.
 @c
 @c

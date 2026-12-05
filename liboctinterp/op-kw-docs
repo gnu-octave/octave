@@ -332,7 +332,7 @@ When constructing ranges, @samp{:} is the separator between @var{base},
 
 @example
 1:2:8
-@xresult{}  1  3  5  7
+@xresult{} 1  3  5  7
 @end example
 @end deftypefn
 ;
@@ -423,7 +423,7 @@ Example:
 @group
 f = @@plus;
 f (2, 2)
-@xresult{}  4
+@xresult{} 4
 @end group
 @end example
 

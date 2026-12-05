@@ -31,19 +31,20 @@
 ## @example
 ## @group
 ## int2str (123)
-##   @xresult{} 123
+##   @xresult{} "123"
+## @end group
 ##
+## @group
 ## s = int2str ([1, 2, 3; 4, 5, 6])
 ##   @xresult{} s =
 ##         1  2  3
 ##         4  5  6
 ##
 ## whos s
-##   @xresult{} Variables in the current scope:
-##         Attr Name        Size                     Bytes  Class
-##         ==== ====        ====                     =====  =====
-##              s           2x7                         14  char
-##      Total is 14 elements using 14 bytes
+##   @xresult{} variables in scope: top scope
+##        Attr   Name        Size                     Bytes  Class
+##        ====   ====        ====                     =====  ===== 
+##               s           2x7                         14  char
 ## @end group
 ## @end example
 ##

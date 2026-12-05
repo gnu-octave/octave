@@ -2218,10 +2218,10 @@ is placed on the main diagonal.  For example:
 @example
 @group
 diag ([1, 2, 3], 1)
-   @xresult{}  0  1  0  0
-       0  0  2  0
-       0  0  0  3
-       0  0  0  0
+   @xresult{} 0   1   0   0
+      0   0   2   0
+      0   0   0   3
+      0   0   0   0
 @end group
 @end example
 
@@ -3592,8 +3592,8 @@ Return the concatenation of N-D array objects, @var{array1}, @var{array2},
 A = ones (2, 2);
 B = zeros (2, 2);
 cat (2, A, B)
-  @xresult{} 1 1 0 0
-     1 1 0 0
+  @xresult{} 1   1   0   0
+     1   1   0   0
 @end group
 @end example
 
@@ -3614,13 +3614,13 @@ result will thus have @var{dim} dimensions as the following example shows:
 cat (4, ones (2, 2), zeros (2, 2))
   @xresult{} ans(:,:,1,1) =
 
-       1 1
-       1 1
+       1   1
+       1   1
 
      ans(:,:,1,2) =
 
-       0 0
-       0 0
+       0   0
+       0   0
 @end group
 @end example
 @seealso{horzcat, vertcat}
@@ -3892,7 +3892,7 @@ Return the number of dimensions of @var{A}.
 
 For any array, the result will always be greater than or equal to 2.
 Trailing singleton dimensions are not counted, i.e., trailing dimensions
-@var{d} greater than 2 for which @code{size (@var{A}, @var{d}) = 1}.
+@var{d} greater than 2 for which @w{@code{size (@var{A}, @var{d}) == 1}}.
 
 @example
 @group
@@ -6961,7 +6961,7 @@ produce infinity are division by zero and overflow.
 @example
 @group
 [ 1/0 e^800 ]
-@xresult{} Inf   Inf
+@xresult{} Inf      Inf
 @end group
 @end example
 
@@ -9194,13 +9194,13 @@ Example 2 : mixed timer id and internal timer
 tic;
 pause (1);
 toc
-@xresult{} Elapsed time is 1.0089 seconds.
+@print{} Elapsed time is 1.0089 seconds.
 id = tic;
 pause (2);
 toc (id)
-@xresult{} Elapsed time is 2.01142 seconds.
+@print{} Elapsed time is 2.01142 seconds.
 toc
-Elapsed time is 3.02308 seconds.
+@print{} Elapsed time is 3.02308 seconds.
 @end group
 @end example
 
@@ -9343,9 +9343,9 @@ For example:
 @example
 @group
 sort ([1, 2; 2, 3; 3, 1])
-   @xresult{}  1  1
-       2  2
-       3  3
+   @xresult{}  1   1
+       2   2
+       3   3
 @end group
 @end example
 
@@ -9361,12 +9361,12 @@ matrix.  For example:
 @example
 @group
 [s, i] = sort ([1, 2; 2, 3; 3, 1])
-  @xresult{} s = 1  1
-         2  2
-         3  3
-  @xresult{} i = 1  3
-         2  1
-         3  2
+  @xresult{} s = 1   1
+         2   2
+         3   3
+  @xresult{} i = 1   3
+         2   1
+         3   2
 @end group
 @end example
 

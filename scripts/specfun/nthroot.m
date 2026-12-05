@@ -42,7 +42,7 @@
 ## nthroot (-1, 3)
 ## @xresult{} -1
 ## (-1) ^ (1 / 3)
-## @xresult{} 0.50000 - 0.86603i
+## @xresult{} 0.5000 - 0.8660i
 ## @end group
 ## @end example
 ## @seealso{realsqrt, sqrt, cbrt}

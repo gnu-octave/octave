@@ -98,13 +98,13 @@ results in the solution
 @group
 x =
 
-  0.57983
-  2.54621
+  0.5798
+  2.5462
 
 fval =
 
-  -5.7184e-10
-   5.5460e-10
+  -1.7460e-11
+   3.0108e-11
 
 info = 1
 @end group
@@ -205,7 +205,7 @@ parameter(s).  See the example below:
 A = 2; B = 3;
 f = @@(x) sin (A*x + B);
 fminbnd (f, 0, 2)
-   @xresult{}   0.8562
+      @xresult{} 0.8562
 @end group
 @end example
 
@@ -217,10 +217,10 @@ affect output of the function until it is redefined:
 @group
 B = 4;
 fminbnd (f, 0, 2)
-   @xresult{}   0.8562
+      @xresult{} 0.8562
 f = @@(x) sin (A*x + B);
 fminbnd (f, 0, 2)
-   @xresult{}   0.3562
+      @xresult{} 0.3562
 @end group
 @end example
 

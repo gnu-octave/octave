@@ -27,7 +27,8 @@
 ## @deftypefn  {} {@var{v} =} findstr (@var{s}, @var{t})
 ## @deftypefnx {} {@var{v} =} findstr (@var{s}, @var{t}, @var{overlap})
 ##
-## This function is obsolete.  Use @code{strfind} instead.
+## @strong{Caution:} @code{findstr} is obsolete.  Use @code{strfind} in all new
+## code.
 ##
 ## Return the vector of all positions in the longer of the two strings @var{s}
 ## and @var{t} where an occurrence of the shorter of the two starts.
@@ -44,8 +45,6 @@
 ## @end group
 ## @end example
 ##
-## @strong{Caution:} @code{findstr} is obsolete.  Use @code{strfind} in all new
-## code.
 ## @seealso{strfind, strmatch, strcmp, strncmp, strcmpi, strncmpi, find}
 ## @end deftypefn
 

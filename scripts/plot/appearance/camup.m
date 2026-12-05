@@ -39,7 +39,7 @@
 ## hf = figure ();
 ## sphere (36)
 ## v = camup ()
-##   @xresult{} v =
+## @xresult{} v =
 ##       0   0   1
 ## @end group
 ## @end example
@@ -64,7 +64,7 @@
 ## @group
 ## camup ([1 2 3])
 ## dot (camup (), camtarget () - campos ())
-##   @xresult{} 6...
+##   @xresult{} 6@dots{}
 ## @end group
 ## @end example
 ##
@@ -80,7 +80,6 @@
 ## camup ("auto")
 ## camup ()
 ##   @xresult{}   0   0   1
-## close (hf)
 ## @end group
 ## @end example
 ##

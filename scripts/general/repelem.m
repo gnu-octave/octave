@@ -62,13 +62,13 @@
 ## @group
 ## A = magic (3)
 ##   @xresult{} A =
-##        8   1   6
-##        3   5   7
-##        4   9   2
+##         8   1   6
+##         3   5   7
+##         4   9   2
 ## B1 = [1 2 3];
 ## B2 = 2;
 ## repelem (A, B1, B2)
-##   @xresult{}     8   8   1   1   6   6
+##      @xresult{}  8   8   1   1   6   6
 ##          3   3   5   5   7   7
 ##          3   3   5   5   7   7
 ##          4   4   9   9   2   2
@@ -89,18 +89,18 @@
 ## B2 = [2 1 3 0 2];
 ## B3 = 3;
 ## repelem (A, B1, B2, B3)
-##   @xresult{}    ans(:,:,1) =
-##            1   1   2   3   3   3   5   5
-##            1   1   2   3   3   3   5   5
+##   @xresult{}  ans(:,:,1) =
+##          1   1   2   3   3   3   5   5
+##          1   1   2   3   3   3   5   5
 ##
-##         ans(:,:,2) =
+##       ans(:,:,2) =
 ##
-##            1   1   2   3   3   3   5   5
-##            1   1   2   3   3   3   5   5
+##          1   1   2   3   3   3   5   5
+##          1   1   2   3   3   3   5   5
 ##
-##         ans(:,:,3) =
-##            1   1   2   3   3   3   5   5
-##            1   1   2   3   3   3   5   5
+##       ans(:,:,3) =
+##          1   1   2   3   3   3   5   5
+##          1   1   2   3   3   3   5   5
 ## @end group
 ## @end example
 ##
@@ -124,6 +124,7 @@
 ## @code{repelem} will assume @var{R_j} is 1 for those dimensions.
 ##
 ## @example
+## @group
 ## A = cat (3, [-1 0; 0 1], [-1 0; 0 1])
 ##   @xresult{}  ans(:,:,1) =
 ##         -1   0
@@ -145,6 +146,7 @@
 ##         -1  -1  -1   0   0   0
 ##          0   0   0   1   1   1
 ##          0   0   0   1   1   1
+## @end group
 ## @end example
 ##
 ## @code{repelem} preserves the class of @var{x}, and works with strings,

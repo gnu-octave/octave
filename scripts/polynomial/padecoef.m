@@ -78,11 +78,9 @@
 ## n = 4;
 ## [num, den] = padecoef (t, n)
 ## @xresult{} num =
-##
 ##       1.0000e-04  -2.0000e-02   1.8000e+00  -8.4000e+01   1.6800e+03
 ##
 ## @xresult{} den =
-##
 ##       1.0000e-04   2.0000e-02   1.8000e+00   8.4000e+01   1.6800e+03
 ## @end group
 ## @end smallexample

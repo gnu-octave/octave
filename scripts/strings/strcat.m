@@ -62,8 +62,8 @@
 ## s = [ "ab"; "cde" ];
 ## strcat (s, s, s)
 ##     @xresult{}
-##         "ababab   "
-##         "cdecdecde"
+##        "ababab   "
+##        "cdecdecde"
 ## @end group
 ## @end example
 ##
@@ -72,10 +72,10 @@
 ## s = @{ "ab"; "cd " @};
 ## strcat (s, s, s)
 ##     @xresult{}
-##         @{
-##           [1,1] = ababab
-##           [2,1] = cd cd cd
-##         @}
+##        @{
+##          [1,1] = ababab
+##          [2,1] = cd cd cd
+##        @}
 ## @end group
 ## @end example
 ##

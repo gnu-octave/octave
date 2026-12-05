@@ -132,10 +132,10 @@ Example 1 (convert full matrix to sparse to save memory):
 @group
 x = full (diag (1:1000));
 sizeof (x)
-@xresult{}  8000000
+@xresult{} 8000000
 s = sparse (x);
 sizeof (xs)
-@xresult{}  24008
+@xresult{} 24008
 @end group
 @end example
 

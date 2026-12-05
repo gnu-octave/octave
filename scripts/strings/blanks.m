@@ -31,12 +31,12 @@
 ##
 ## @example
 ## @group
-## blanks (10);
-## whos ans
-##      @xresult{}
-##       Attr Name        Size                     Bytes  Class
-##       ==== ====        ====                     =====  =====
-##            ans         1x10                        10  char
+## str = blanks (10);
+## whos str
+## @xresult{}
+## Attr   Name        Size                     Bytes  Class
+## ====   ====        ====                     =====  ===== 
+##        str         1x10                        10  char
 ## @end group
 ## @end example
 ## @seealso{repmat}

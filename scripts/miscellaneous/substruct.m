@@ -37,14 +37,14 @@
 ##          type = ()
 ##          subs =
 ##          @{
-##            [1,1] =  3
+##            [1,1] = 3
 ##            [1,2] = :
 ##          @}
 ## x = [1, 2, 3;
 ##      4, 5, 6;
 ##      7, 8, 9];
 ## subsref (x, idx)
-##   @xresult{}   7   8   9
+##   @xresult{} 7   8   9
 ## @end group
 ## @end example
 ##

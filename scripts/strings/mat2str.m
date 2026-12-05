@@ -47,22 +47,34 @@
 ## @group
 ## mat2str (pi)
 ##      @xresult{} "3.14159265358979"
+## @end group
 ##
+## @group
 ## mat2str (pi, 5)
 ##      @xresult{} "3.1416"
+## @end group
 ##
+## @group
 ## mat2str ([ -1/3 + i/7; 1/3 - i/7 ], [4 2])
 ##      @xresult{} "[-0.3333+0.14i;0.3333-0.14i]"
+## @end group
 ##
+## @group
 ## mat2str ([ -1/3 +i/7; 1/3 -i/7 ], [4 2])
 ##      @xresult{} "[-0.3333+0i 0+0.14i;0.3333+0i -0-0.14i]"
+## @end group
 ##
+## @group
 ## mat2str (int16 ([1 -1]), "class")
 ##      @xresult{} "int16([1 -1])"
+## @end group
 ##
+## @group
 ## mat2str (logical (eye (2)))
 ##      @xresult{} "[true false;false true]"
+## @end group
 ##
+## @group
 ## isequal (x, eval (mat2str (x)))
 ##      @xresult{} 1
 ## @end group

@@ -43,13 +43,13 @@ Reorder the real Schur factorization (@var{U},@var{S}) obtained with the
 diagonal blocks of the quasi triangular Schur matrix.
 
 The logical vector @var{select} specifies the selected eigenvalues as they
-appear along @var{S}'s diagonal.
+appear along the diagonal of @var{S}.
 
-For example, given the matrix @code{@var{A} = [1, 2; 3, 4]}, and its Schur
+For example, given the matrix @code{A = [1, 2; 3, 4]}, and its Schur
 decomposition
 
 @example
-[@var{U}, @var{S}] = schur (@var{A})
+[U, S] = schur (A)
 @end example
 
 @noindent
@@ -57,16 +57,15 @@ which returns
 
 @example
 @group
-@var{U} =
+U =
 
-  -0.82456  -0.56577
-   0.56577  -0.82456
+  -0.8246  -0.5658
+   0.5658  -0.8246
 
-@var{S} =
+S =
 
-  -0.37228  -1.00000
-   0.00000   5.37228
-
+  -0.3723  -1.0000
+        0   5.3723
 @end group
 @end example
 
@@ -74,7 +73,7 @@ It is possible to reorder the decomposition so that the positive eigenvalue
 is in the upper left corner, by doing:
 
 @example
-[@var{U}, @var{S}] = ordschur (@var{U}, @var{S}, [0,1])
+[UR, SR] = ordschur (U, S, [0,1])
 @end example
 
 @seealso{schur, trexc, ordeig, ordqz}

@@ -2260,7 +2260,8 @@ Examples:
 
 @example
 @group
-@var{x} = [ 1 2 3; 4 5 6 ];
+@var{x} = [ 1 2 3;
+      4 5 6 ];
 @var{x}(1,end)
  @xresult{} 3
 @var{x}(end,1)
@@ -5470,9 +5471,9 @@ single space).  For example:
 @group
 string_fill_char ("X");
 [ "these"; "are"; "strings" ]
-    @xresult{}  "theseXX"
-        "areXXXX"
-        "strings"
+  @xresult{} "theseXX"
+     "areXXXX"
+     "strings"
 @end group
 @end example
 

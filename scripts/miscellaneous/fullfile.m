@@ -41,11 +41,11 @@
 ## @group
 ## fullfile ("/home/username", "data", @{"f1.csv", "f2.csv", "f3.csv"@})
 ##   @xresult{}
-##       @{
-##         [1,1] = /home/username/data/f1.csv
-##         [1,2] = /home/username/data/f2.csv
-##         [1,3] = /home/username/data/f3.csv
-##       @}
+##      @{
+##        [1,1] = /home/username/data/f1.csv
+##        [1,2] = /home/username/data/f2.csv
+##        [1,3] = /home/username/data/f3.csv
+##      @}
 ## @end group
 ## @end example
 ##

@@ -103,6 +103,7 @@
 ## Example #2 : return structs with memory usage information
 ##
 ## @example
+## @group
 ## [userdata, systemdata] = memory ()
 ## @xresult{}
 ##  userdata =
@@ -115,7 +116,9 @@
 ##      MemUsedMATLAB = 1.3825e+09
 ##      mem_used_octave = 1.3825e+09
 ##      ram_used_octave = 1.7824e+08
+## @end group
 ##
+## @group
 ##  systemdata =
 ##
 ##    scalar structure containing the fields:
@@ -140,6 +143,7 @@
 ##
 ##          Available = 2.8147e+14
 ##          Total = 2.8147e+14
+## @end group
 ## @end example
 ##
 ## Programming Note: This function is implemented for Linux and Windows only.

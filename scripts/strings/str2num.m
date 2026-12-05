@@ -36,8 +36,8 @@
 ##       @xresult{} 3.141596
 ##
 ## str2num (["1, 2, 3"; "4, 5, 6"])
-##       @xresult{} 1  2  3
-##          4  5  6
+##       @xresult{} 1   2   3
+##          4   5   6
 ## @end group
 ## @end example
 ##

@@ -344,9 +344,9 @@
 ## @group
 ## a = [1 2 3 4 5];
 ## b = 2.2:4.2
-## @xresult{} 1.2  2.2  3.2
+## @xresult{} 2.2000    3.2000    4.2000
 ## a(b)
-## @xresult{} 2 3 4
+## @xresult{} 2   3   4
 ## @end group
 ## @end example
 ##
@@ -363,7 +363,7 @@
 ##
 ## @example
 ## @group
-## [ "f", 111, 111 ]
+##  [ "f", 111, 111 ]
 ## @xresult{} "foo"
 ## @end group
 ## @end example
@@ -445,7 +445,7 @@
 ## @example
 ## @group
 ## "abc" + 0
-## @xresult{} 97 98 99
+## @xresult{} 97  98  99
 ## @end group
 ## @end example
 ##

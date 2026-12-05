@@ -183,7 +183,13 @@ mk_tmp_hist_file (const octave_value_list& args,
   // but the actual commands performed will.
 
   if (! insert_curr)
-    command_history::remove (hist_count);
+    {
+      command_history::remove (hist_count);
+
+      event_manager& evmgr = __get_event_manager__ ();
+
+      evmgr.set_history (command_history::list ());
+    }
 
   hist_count--;  // skip last entry in history list
 

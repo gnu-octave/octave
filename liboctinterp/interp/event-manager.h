@@ -704,11 +704,7 @@ public:
       m_instance->set_history (hist);
   }
 
-  void append_history (const std::string& hist_entry)
-  {
-    if (enabled ())
-      m_instance->append_history (hist_entry);
-  }
+  OCTINTERP_API void append_history (const std::string& hist_entry);
 
   void clear_history ()
   {

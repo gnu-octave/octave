@@ -199,6 +199,19 @@ event_manager::set_history ()
     m_instance->set_history (command_history::list ());
 }
 
+void
+event_manager::append_history (const std::string& hist_entry)
+{
+  if (enabled ())
+    {
+      if (command_history::histcontrol ().find ("erasedups")
+          != std::string::npos)
+        m_instance->set_history (command_history::list ());
+      else
+        m_instance->append_history (hist_entry);
+    }
+}
+
 // FIXME: Should the following function be __event_manager_desktop__
 // with the desktop function implemented in a .m file, similar to the
 // way the UI* functions work?

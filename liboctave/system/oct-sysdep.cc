@@ -32,6 +32,7 @@
 #include <codecvt>
 
 #if defined (OCTAVE_USE_WINDOWS_API)
+#  include <array>
 #  include <iostream>
 
 #  include <windows.h>
@@ -53,11 +54,18 @@
 #  include "filepos-wrappers.h"
 #  include "oct-hash.h"
 #  include "oct-locbuf.h"
+#  include "quit.h"
 #  include "unwind-prot.h"
 #endif
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 OCTAVE_BEGIN_NAMESPACE(sys)
+
+#if defined (OCTAVE_USE_WINDOWS_API)
+// Maximum number of bytes to read at a time from the pipe that carries
+// a child process's stdout and stderr.
+static constexpr int stream_read_chunk_size = 4096;
+#endif
 
 int
 system (const std::string& cmd_str)
@@ -93,29 +101,111 @@ system (const std::string& cmd_str)
   si.hStdError = h_write;
   si.hStdInput = GetStdHandle (STD_INPUT_HANDLE);
   PROCESS_INFORMATION pi {};
+  HANDLE h_job = nullptr;
+  bool job_assigned = false;
 
+  // CREATE_NEW_PROCESS_GROUP lets us deliver CTRL_BREAK_EVENT to the
+  // child when the user hits Ctrl-C in the GUI command widget.  Start
+  // suspended so we can put cmd.exe in a job before it creates children;
+  // the job gives us a process-tree fallback if Ctrl-Break is ignored.
   BOOL ok = CreateProcessW (nullptr, &wcmd_str[0], nullptr, nullptr, TRUE,
-                            CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+                            (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+                             | CREATE_SUSPENDED),
+                            nullptr, nullptr, &si, &pi);
 
   CloseHandle (h_write);
 
-  if (! ok)
+  if (! ok) [[unlikely]]
     {
       CloseHandle (h_read);
       return GetLastError ();
     }
 
-  // read from pipe (in chunks)
-  char buffer[4096];
-  DWORD bytes_read;
-  while (ReadFile (h_read, buffer, sizeof (buffer)-1, &bytes_read, nullptr)
-         && bytes_read > 0)
+  h_job = CreateJobObjectW (nullptr, nullptr);
+  if (h_job)
+    job_assigned = AssignProcessToJobObject (h_job, pi.hProcess);
+
+  if (ResumeThread (pi.hThread) == static_cast<DWORD> (-1)) [[unlikely]]
     {
-      buffer[bytes_read] = '\0';
-      std::cout << buffer;
+      DWORD err = GetLastError ();
+      if (job_assigned)
+        TerminateJobObject (h_job, 1);
+      else
+        TerminateProcess (pi.hProcess, 1);
+      WaitForSingleObject (pi.hProcess, INFINITE);
+      CloseHandle (pi.hProcess);
+      CloseHandle (pi.hThread);
+      CloseHandle (h_read);
+      if (h_job)
+        CloseHandle (h_job);
+      return err;
     }
 
-  WaitForSingleObject (pi.hProcess, INFINITE);
+  // Drive the pipe with a non-blocking poll so we can flush each chunk
+  // immediately (otherwise std::cout's block buffer hides small outputs
+  // like "ping -n 4 ..." until the child exits) and so we can react to a
+  // pending Octave signal without being stuck inside a blocking ReadFile.
+  std::array<char, stream_read_chunk_size> buffer {};
+  bool interrupted = false;
+
+  for (;;)
+    {
+      // Peek at the global signal flag.  We can't just call octave_quit ()
+      // here because we still hold OS handles and a live child process
+      // that must be torn down before the interrupt propagates.
+      if (octave_signal_caught.load ()) [[unlikely]]
+        {
+          interrupted = true;
+          // Try a graceful Ctrl-Break first; fall back to terminating the
+          // whole job so children of cmd.exe don't continue running.
+          BOOL break_sent
+            = GenerateConsoleCtrlEvent (CTRL_BREAK_EVENT, pi.dwProcessId);
+          DWORD wait_result = (break_sent
+                               ? WaitForSingleObject (pi.hProcess, 200)
+                               : WAIT_TIMEOUT);
+          if (job_assigned)
+            TerminateJobObject (h_job, 1);
+          else if (wait_result == WAIT_TIMEOUT || wait_result == WAIT_FAILED)
+            TerminateProcess (pi.hProcess, 1);
+
+          WaitForSingleObject (pi.hProcess, INFINITE);
+          break;
+        }
+
+      DWORD avail = 0;
+      if (! PeekNamedPipe (h_read, nullptr, 0, nullptr, &avail, nullptr))
+        break;
+
+      if (avail > 0) [[likely]]
+        {
+          DWORD cap = static_cast<DWORD> (buffer.size ());
+          DWORD want = (avail < cap ? avail : cap);
+          DWORD bytes_read = 0;
+          if (! ReadFile (h_read, buffer.data (), want, &bytes_read, nullptr)
+              || bytes_read == 0)
+            break;
+          std::cout.write (buffer.data (),
+                           static_cast<std::streamsize> (bytes_read));
+          std::cout.flush ();
+        }
+      else
+        {
+          // No data ready.  Sleep briefly, but bail out as soon as the
+          // child has exited and the pipe has been fully drained.
+          if (WaitForSingleObject (pi.hProcess, 25) == WAIT_OBJECT_0)
+            {
+              if (! PeekNamedPipe (h_read, nullptr, 0, nullptr, &avail,
+                                   nullptr)
+                  || avail == 0)
+                break;
+            }
+        }
+    }
+
+  std::cout.flush ();
+
+  if (! interrupted)
+    WaitForSingleObject (pi.hProcess, INFINITE);
 
   DWORD ret = 0;
   GetExitCodeProcess (pi.hProcess, &ret);
@@ -123,6 +213,14 @@ system (const std::string& cmd_str)
   CloseHandle (pi.hProcess);
   CloseHandle (pi.hThread);
   CloseHandle (h_read);
+  if (h_job)
+    CloseHandle (h_job);
+
+  // If we tore the child down because a signal arrived, hand the
+  // interrupt back to the interpreter via the standard path (throws
+  // octave::interrupt_exception when the flag warrants it).
+  if (interrupted) [[unlikely]]
+    octave_quit ();
 
   return ret;
 

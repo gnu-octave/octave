@@ -1225,7 +1225,7 @@ whos ans
 variables in scope: top scope
 
   Attr   Name        Size                     Bytes  Class
-  ====   ====        ====                     =====  ===== 
+  ====   ====        ====                     =====  =====
          ans         1x37                        37  char
 
 Total is 37 elements using 37 bytes

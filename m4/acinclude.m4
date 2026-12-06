@@ -1819,7 +1819,7 @@ dnl
 dnl OCTAVE_CHECK_LIB_QT
 dnl FIXME: This is the last Octave macro that still doesn't cache values.
 dnl Many of the tests are relatively time consuming as well.  This should be
-dnl re-written to speed-up re-configuration runs. 
+dnl re-written to speed-up re-configuration runs.
 dnl
 AC_DEFUN([OCTAVE_CHECK_LIB_QT], [
   octave_qt_versions="$1"

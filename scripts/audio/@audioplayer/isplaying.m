@@ -43,6 +43,6 @@ endfunction
 %!   AUDIO_GOOD = true;
 %! endif
 
-%!testif ; AUDIO_GOOD 
+%!testif ; AUDIO_GOOD
 %! player = audioplayer ([-1, 1], 44100, 8);
 %! assert (isplaying (player), false);

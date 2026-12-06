@@ -923,11 +923,11 @@ For example:
   @xresult{} info =
 
        scalar structure containing the fields:
-     
+
          dev = 66306
          ino = 42
          mode = 33152
-         modestr = -rw------- 
+         modestr = -rw-------
          nlink = 1
          uid = 0
          gid = 0

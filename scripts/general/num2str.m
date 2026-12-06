@@ -56,7 +56,7 @@
 ## @xresult{}
 ## variables in scope: top scope
 ##   Attr   Name        Size                     Bytes  Class
-##   ====   ====        ====                     =====  ===== 
+##   ====   ====        ====                     =====  =====
 ##          s           2x8                         16  char
 ## Total is 16 elements using 16 bytes
 ## @end group

@@ -107,7 +107,7 @@ NUMERIC_SRC = \
 
 LIBOCTAVE_TEMPLATE_SRC += %reldir%/bsxfun-defs.cc
 
-## Start library specification 
+## Start library specification
 noinst_LTLIBRARIES += %reldir%/libnumeric.la
 
 %canon_reldir%_libnumeric_la_SOURCES := $(NUMERIC_SRC)

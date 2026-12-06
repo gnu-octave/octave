@@ -4129,7 +4129,7 @@ fixed_point_format (true)
 logspace (1, 7, 5)'
 @xresult{} ans =
      1.0e+07 *
-   
+
       0.0000
       0.0000
       0.0010

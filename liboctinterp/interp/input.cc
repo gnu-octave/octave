@@ -795,7 +795,7 @@ input_system::gnu_readline (const std::string& s, bool& eof, bool interactive)
   eof = false;
 
   application *app = nullptr;
-  if (interactive && application::is_gui_running ()) 
+  if (interactive && application::is_gui_running ())
     app = application::app ();
 
   std::string retval;

@@ -35,7 +35,7 @@
 ## whos str
 ## @xresult{}
 ## Attr   Name        Size                     Bytes  Class
-## ====   ====        ====                     =====  ===== 
+## ====   ====        ====                     =====  =====
 ##        str         1x10                        10  char
 ## @end group
 ## @end example

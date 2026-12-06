@@ -95,7 +95,7 @@ function y = rms (x, varargin)
     print_usage ();
   endif
 
-  ## Piggyback on existing code 
+  ## Piggyback on existing code
   y = sqrt (meansq (x, varargin{:}));
 
 endfunction

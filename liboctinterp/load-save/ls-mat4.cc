@@ -487,7 +487,7 @@ save_mat_binary_data (std::ostream& os, const octave_value& tc,
       os.write (reinterpret_cast<char *> (&imag), 4);
     }
 
-  // Write length of variable name (possibly truncated) 
+  // Write length of variable name (possibly truncated)
   int32_t namelen = name.length ();
   if (namelen > MAX_NAMELEN)
     namelen = MAX_NAMELEN;
@@ -497,7 +497,7 @@ save_mat_binary_data (std::ostream& os, const octave_value& tc,
   os.write (reinterpret_cast<char *> (&namelen), 4);
   OCTAVE_LOCAL_BUFFER (char, namebuf, namelen);
   strncpy (namebuf, name.c_str (), namelen - 1);
-  namebuf[namelen - 1] = '\0'; 
+  namebuf[namelen - 1] = '\0';
   os.write (namebuf, namelen);
 
   // Write data

@@ -486,7 +486,7 @@ tests below succeeds given a @code{switch} argument @var{statement} and a
 @item character array or string : @code{strcmp (@var{statement}, @var{value})}
 
 @item object : @code{eq (@var{statement}, @var{value})}@*
-(programmer must write overloaded @code{eq} function which performs @samp{==}) 
+(programmer must write overloaded @code{eq} function which performs @samp{==})
 
 @item cell array : One of the @var{values} in the cell array must match
 @var{statement} using the criteria above.

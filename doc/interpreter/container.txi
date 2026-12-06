@@ -80,13 +80,13 @@ x
 @xresult{} x =
 
      scalar structure containing the fields:
-   
+
        a = 1
        b =
-   
+
           1   2
           3   4
-   
+
        c = string
 @end group
 @end example
@@ -102,13 +102,13 @@ y = x
 @xresult{} y =
 
      scalar structure containing the fields:
-   
+
        a = 1
        b =
-   
+
           1   2
           3   4
-   
+
        c = string
 @end group
 @end example
@@ -131,18 +131,18 @@ x
 @xresult{} x =
 
      scalar structure containing the fields:
-   
+
        a = 1
        b =
-   
+
           1   2
           3   4
-   
+
        c = string
        d =
-   
+
          scalar structure containing the fields:
-   
+
            a = 3
 @end example
 
@@ -156,15 +156,15 @@ a
 @xresult{} a =
 
      scalar structure containing the fields:
-   
+
        b =
-   
+
          scalar structure containing the fields:
-   
+
            c =
-   
+
              scalar structure containing the fields:
-   
+
                d: 1x1 scalar struct
 @end group
 @end example
@@ -291,9 +291,9 @@ two fields:
 @group
 x(1)
 @xresult{} ans =
- 
+
      scalar structure containing the fields:
-   
+
        a = string1
        b = 1
 @end group
@@ -393,7 +393,7 @@ x
 @xresult{} x =
 
      scalar structure containing the fields:
-  
+
        a = 1
        field2 = 2
 @end group
@@ -412,7 +412,7 @@ x
 @xresult{} x =
 
      scalar structure containing the fields:
-  
+
        a = 1
        field2 = 2
        long field with spaces (and funny char$) = 2
@@ -437,7 +437,7 @@ database
 @xresult{} database =
 
      scalar structure containing the fields:
-  
+
        Bill = 37
        Mary = 26
        John = 31
@@ -456,7 +456,7 @@ struct ("field1", 1, "field2", 2)
 @xresult{} ans =
 
      scalar structure containing the fields:
-   
+
        field1 = 1
        field2 = 2
 @end group
@@ -496,13 +496,13 @@ struct ("field1", @{@{1, "one"@}@}, "field2", 2)
 @xresult{} ans =
 
      scalar structure containing the fields:
-   
+
        field1 =
        @{
          [1,1] = 1
          [1,2] = one
        @}
-   
+
        field2 = 2
 @end group
 @end example

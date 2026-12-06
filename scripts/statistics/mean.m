@@ -637,7 +637,7 @@ function m = robust_mean_sum (x, dim, n, w = [])
   ## If result is finite, we are done.
   ## If result contains Inf, we must investigate (could be overflow).
   ## If result contains only NaN or Inf, we must investigate.
-  ## NaN can occur from overflow if summation algorithm internally 
+  ## NaN can occur from overflow if summation algorithm internally
   ## computes Inf - Inf
   if (! any (isfinite (m(:))))
     ## Possible causes:

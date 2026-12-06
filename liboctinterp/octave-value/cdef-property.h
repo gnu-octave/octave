@@ -82,11 +82,11 @@ struct cdef_property_opt_properties {
   //! supplied; an empty matrix is a valid, explicitly supplied default.
   octave_value default_value = octave_value ();
 
-  //! Type: `logical` 
+  //! Type: `logical`
   //!
   //! @todo Not implemented yet.
   octave_value dependent = false; // Not implemented
-  
+
   //! Type: `char`
   //!
   //! The initial line of the property docstring.
@@ -127,14 +127,14 @@ struct cdef_property_opt_properties {
   octave_value get_access = "";
 
   //! Type: `function_handle`
-  //! 
+  //!
   //! Sets a getter method on the property.
   //!
   //! @todo: Not fully implemented yet.
   octave_value get_method = Matrix ();
 
   //! Type: `function_handle`
-  //! 
+  //!
   //! Sets a getter method on the property.
   //!
   //! @todo: Not fully implemented yet.
@@ -156,7 +156,7 @@ class tree_expression;
 class tree_classdef_properties_block;
 
 //! This class holds the metadata associated with a classdef property.
-//! 
+//!
 //! This class fulfills two purposes
 //!     1) An instance of `octave.metadata.property`
 //!     2) A set of methods that define how the metadata properties influence

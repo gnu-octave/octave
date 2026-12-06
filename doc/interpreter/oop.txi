@@ -1093,7 +1093,7 @@ a.set_prop1 (3);
 @xresult{} ans =
 
      value_class with properties:
-   
+
          prop1: 3
 
 a.prop1

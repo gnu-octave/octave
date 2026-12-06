@@ -6262,7 +6262,7 @@ axes::properties::update_axes_layout ()
 
   if (m_is2D != saved_is_2D)
     update_visible ();
-  
+
   update_ticklength ();
 }
 

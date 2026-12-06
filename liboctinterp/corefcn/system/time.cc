@@ -145,7 +145,7 @@ For example:
 gmtime (time ())
 @xresult{}
    scalar structure containing the fields:
- 
+
      usec = 0
      sec = 6
      min = 15

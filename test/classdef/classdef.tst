@@ -2361,8 +2361,8 @@
 ## Metaclass tests
 
 ## Not a complete test. Right now, Events is not implemented
-## yet, so it can't be checked for its class. However, it's not 
-## marked as an xtest yet because the rest of the test is still 
+## yet, so it can't be checked for its class. However, it's not
+## marked as an xtest yet because the rest of the test is still
 ## useful for troubleshooting regressions.
 %!test <*62000>
 %! mc = ?handle;

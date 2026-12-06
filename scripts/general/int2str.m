@@ -43,7 +43,7 @@
 ## whos s
 ##   @xresult{} variables in scope: top scope
 ##        Attr   Name        Size                     Bytes  Class
-##        ====   ====        ====                     =====  ===== 
+##        ====   ====        ====                     =====  =====
 ##               s           2x7                         14  char
 ## @end group
 ## @end example

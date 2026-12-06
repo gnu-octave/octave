@@ -108,7 +108,7 @@ Example:
 diag (1:4)
 @xresult{}
    Diagonal Matrix
-   
+
       1   0   0   0
       0   2   0   0
       0   0   3   0
@@ -117,7 +117,7 @@ diag (1:4)
 diag (1:3,5,3)
 @xresult{}
    Diagonal Matrix
-   
+
       1   0   0
       0   2   0
       0   0   3
@@ -158,16 +158,16 @@ For example:
 eye (4) ([1,3,2,4],:)
 @xresult{}
    Permutation Matrix
-   
+
       1   0   0   0
       0   0   1   0
       0   1   0   0
       0   0   0   1
-   
+
 eye (4) (:,[1,3,2,4])
 @xresult{}
    Permutation Matrix
-   
+
       1   0   0   0
       0   0   1   0
       0   1   0   0
@@ -187,15 +187,15 @@ matrices generally produces a full matrix.
 eye (3)
 @xresult{}
    Diagonal Matrix
-   
+
       1   0   0
       0   1   0
       0   0   1
-   
+
 eye(3)(1:3,:)
 @xresult{}
    Permutation Matrix
-   
+
       1   0   0
       0   1   0
       0   0   1

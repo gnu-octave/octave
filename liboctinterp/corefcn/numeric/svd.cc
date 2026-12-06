@@ -308,11 +308,11 @@ documentation for @code{svd_driver} for more information on choosing a driver.
 %! ## separately for magnitude and for phase.
 %! assert (abs (u), abs ([-x, -x; -x, x]), sqrt (eps));
 %! phase = prod (sign (u));
-%! assert (phase == [1, -1] || phase == [-1, 1]); 
+%! assert (phase == [1, -1] || phase == [-1, 1]);
 %! assert (s, [3, 0; 0, 1], sqrt (eps));
 %! assert (abs (v), abs ([-x, x; -x, -x]), sqrt (eps));
 %! phase = prod (sign (v));
-%! assert (phase == [1, -1] || phase == [-1, 1]); 
+%! assert (phase == [1, -1] || phase == [-1, 1]);
 
 %!test
 %! a = [1, 2, 3; 4, 5, 6];
@@ -342,11 +342,11 @@ documentation for @code{svd_driver} for more information on choosing a driver.
 
 %! assert (abs (u), abs ([-x, -x; -x, x]), sqrt (eps ("single")));
 %! phase = prod (sign (u));
-%! assert (phase == [1, -1] || phase == [-1, 1]); 
+%! assert (phase == [1, -1] || phase == [-1, 1]);
 %! assert (s, single ([3, 0; 0, 1]), sqrt (eps ("single")));
 %! assert (abs (v), abs ([-x, x; -x, -x]), sqrt (eps ("single")));
 %! phase = prod (sign (v));
-%! assert (phase == [1, -1] || phase == [-1, 1]); 
+%! assert (phase == [1, -1] || phase == [-1, 1]);
 
 %!test
 %! a = single ([1, 2, 3; 4, 5, 6]);

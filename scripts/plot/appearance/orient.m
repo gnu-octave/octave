@@ -71,7 +71,7 @@ function orientation = orient (hfig, paporient)
       print_usage ();
     endif
   endif
-      
+
   paperunits = get (cf, "paperunits");
   unwind_protect
     set (cf, "paperunits", "inches");  # All Matlab calculations assume inches.

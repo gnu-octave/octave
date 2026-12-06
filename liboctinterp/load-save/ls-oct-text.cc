@@ -66,7 +66,7 @@
 #include "dMatrix.h"
 
 // The number of decimal digits to use when writing ASCII data.
-// 17 is the minimum necessary for lossless save/restore of IEEE-754 doubles.
+// 17 is the minimum necessary for lossless save/restore of IEEE 754 doubles.
 static int Vsave_precision = 17;
 
 // Functions for reading octave format text data.

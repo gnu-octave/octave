@@ -631,8 +631,8 @@ character string.  For example:
 
 @example
 @group
-file_in_path (EXEC_PATH, "sh")
-     @xresult{} "/bin/sh"
+file_in_path ("/sbin:/bin:/usr/sbin:/usr/bin", "sh")
+   @xresult{} "/bin/sh"
 @end group
 @end example
 

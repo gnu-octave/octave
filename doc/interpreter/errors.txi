@@ -297,15 +297,18 @@ endfunction  # rand generator state restored by onCleanup
 
 Like an error, a warning is issued when something unexpected happens.
 Unlike an error, a warning doesn't abort the currently running program.
-A simple example of a warning is when a number is divided by zero.  In
-this case Octave will issue a warning and assign the value @code{Inf}
-to the result.
+In the following example, the programmer most likely meant to perform
+an indexing operation but forgot to actually supply an index.  Octave
+warns about this, but continues.
 
 @example
 @group
-a = 1/0
-     @print{} warning: division by zero
-     @xresult{} a = Inf
+x = 1:5;
+y = x()
+@print{} warning: 'matrix' object indexed with empty index list
+@xresult{} y =
+
+      1   2   3   4   5
 @end group
 @end example
 

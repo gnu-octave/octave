@@ -40,7 +40,7 @@ DEFUN (ordschur, args, ,
 @deftypefn {} {[@var{UR}, @var{SR}] =} ordschur (@var{U}, @var{S}, @var{select})
 Reorder the real Schur factorization (@var{U},@var{S}) obtained with the
 @code{schur} function, so that selected eigenvalues appear in the upper left
-diagonal blocks of the quasi triangular Schur matrix.
+diagonal blocks of the quasi-triangular Schur matrix.
 
 The logical vector @var{select} specifies the selected eigenvalues as they
 appear along the diagonal of @var{S}.

@@ -785,6 +785,47 @@
 %!   endif
 %! end_unwind_protect
 
+## save -append to a link reads the file it points to, so the objects added
+## do not reuse the IDs of the objects in that file.
+%!testif ; ! ispc ()
+%! obj1 = regular_class ();
+%! obj1.a = 1;
+%! obj2 = regular_class ();
+%! obj2.a = 2;
+%! target = tempname ();
+%! savefile = tempname ();
+%! save ('-text', target, 'obj1');
+%! symlink (target, savefile);
+%! unwind_protect
+%!   save ('-text', '-append', savefile, 'obj2');
+%!   clear obj1 obj2;
+%!   load (target);
+%!   assert (obj1.a, 1);
+%!   assert (obj2.a, 2);
+%! unwind_protect_cleanup
+%!   unlink (savefile);
+%!   delete (target);
+%! end_unwind_protect
+
+## save -zip -append reads the compressed file, so the objects added do not
+## reuse the IDs of the objects in that file.
+%!testif HAVE_ZLIB
+%! obj1 = regular_class ();
+%! obj1.a = 1;
+%! obj2 = regular_class ();
+%! obj2.a = 2;
+%! savefile = tempname ();
+%! save ('-text', '-zip', savefile, 'obj1');
+%! unwind_protect
+%!   save ('-text', '-zip', '-append', savefile, 'obj2');
+%!   clear obj1 obj2;
+%!   load (savefile);
+%!   assert (obj1.a, 1);
+%!   assert (obj2.a, 2);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
 ## An error in writing is a failed save.
 %!testif ; exist ("/dev/full", "file")
 %! a = 1;

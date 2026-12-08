@@ -1805,6 +1805,38 @@ load_save_system::save (const octave_value_list& args, int nargout)
   return retval;
 }
 
+// The largest ID of a classdef object in the text data read from IS, or zero.
+// Only the start of each line is read, so a long line takes no memory.
+
+static uint64_t
+max_text_object_id (std::istream& is)
+{
+  static const std::string tag = "# id: ";
+
+  uint64_t max_id = 0;
+
+  while (is.peek () != std::istream::traits_type::eof ())
+    {
+      std::size_t n = 0;
+
+      while (n < tag.size () && is.peek () == tag[n])
+        {
+          is.get ();
+          n++;
+        }
+
+      uint64_t id;
+
+      if (n == tag.size () && is >> id)
+        max_id = std::max (max_id, id);
+
+      is.clear (is.rdstate () & ~std::ios::failbit);
+      is.ignore (std::numeric_limits<std::streamsize>::max (), '\n');
+    }
+
+  return max_id;
+}
+
 // Read what save -append needs from the existing file FNAME in format FMT.
 // For a MAT-file with a subsystem data block, keep the block for save_vars
 // and return the part of the file before it, which the new file starts with.
@@ -1818,7 +1850,12 @@ load_save_system::read_append_data (const std::string& fname,
 {
   std::string prefix;
 
-  if (! sys::file_exists (fname, false))
+  // Only a regular file holds data saved before.  Reading a device or a pipe
+  // may never end: /dev/full reads as NUL bytes without end and no newline.
+
+  sys::file_stat fs (fname);
+
+  if (! fs.is_reg ())
     return prefix;
 
   std::ifstream file = sys::ifstream (fname.c_str (),
@@ -1828,15 +1865,22 @@ load_save_system::read_append_data (const std::string& fname,
 
   if (fmt.type () == TEXT)
     {
-      std::string line;
-      while (std::getline (file, line))
+      // A text file saved with -zip is read through zlib, as load reads it.
+
+      uint64_t id;
+
+#if defined (HAVE_ZLIB)
+      if (check_gzip_magic (fname))
         {
-          if (line.rfind ("# id: ", 0) == 0)
-            {
-              uint64_t id = std::strtoull (line.c_str () + 6, nullptr, 10);
-              m_mcos_object_id_offset = std::max (m_mcos_object_id_offset, id);
-            }
+          gzifstream gzfile (fname.c_str (), std::ios::in | std::ios::binary);
+
+          id = max_text_object_id (gzfile);
         }
+      else
+#endif
+        id = max_text_object_id (file);
+
+      m_mcos_object_id_offset = std::max (m_mcos_object_id_offset, id);
     }
   else if (fmt.type () == BINARY)
     {

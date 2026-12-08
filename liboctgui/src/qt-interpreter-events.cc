@@ -47,6 +47,9 @@
 #include "gui-preferences-ed.h"
 #include "gui-settings.h"
 #include "octave-qobject.h"
+#include <QScopedValueRollback>
+
+#include "interpreter-qobject.h"
 #include "qt-interpreter-events.h"
 #include "qt-utils.h"
 #include "self-listener.h"
@@ -78,6 +81,21 @@ Q_DECLARE_METATYPE (octave::fcn_callback)
 Q_DECLARE_METATYPE (octave::meth_callback)
 
 OCTAVE_BEGIN_NAMESPACE(octave)
+
+static bool
+is_interrupt_key (const readline_input_event& event)
+{
+  return (event.type == readline_input_event::kind::keys
+          && event.text == "\003");
+}
+
+// Preserve a type-ahead forward delete without sending EOF to a new prompt.
+static void
+translate_typeahead_eof (readline_input_event& event)
+{
+  if (event.type == readline_input_event::kind::keys && event.text == "\004")
+    event.text = "\033[3~";
+}
 
 static QStringList
 make_qstring_list (const std::list<std::string>& lst)
@@ -125,7 +143,14 @@ make_filter_list (const event_manager::filter_list& lst)
 qt_interpreter_events::qt_interpreter_events (base_qobject& oct_qobj)
   : interpreter_events (), m_octave_qobj (oct_qobj),
     m_uiwidget_creator (), m_result (), m_mutex (),
-    m_waitcondition ()
+    m_waitcondition (),
+    m_readline_mutex (), m_readline_cond (),
+    m_readline_input_queue (), m_readline_session_active (false),
+    m_readline_eof (false),
+    m_readline_shutting_down (false),
+    m_readline_end_mutex (), m_readline_end_cond (),
+    m_readline_end_finished (false),
+    m_gui_ready_mutex (), m_gui_ready_cond (), m_gui_ready (false)
 {
   qRegisterMetaType<QIntList> ("QIntList");
   qRegisterMetaType<QFloatList> ("QFloatList");
@@ -535,9 +560,7 @@ qt_interpreter_events::get_input_from_terminal (const std::string& prompt)
       // currently only works with experimental terminal widget
       QMutexLocker autolock (&m_mutex);
 
-      // Show the prompt after any output that is still queued.
-      post_console_action ([this, msg = QString::fromStdString (prompt)] ()
-                           { Q_EMIT get_input_from_terminal_signal (msg); });
+      Q_EMIT get_input_from_terminal_signal (QString::fromStdString (prompt));
 
       // Wait for user input
       wait ();
@@ -566,6 +589,260 @@ void qt_interpreter_events::finished_input_from_terminal (const QString& input)
 {
   m_result = input;
   wake_all ();
+}
+
+void
+qt_interpreter_events::readline_begin (const std::string& prompt)
+{
+  {
+    QMutexLocker autolock (&m_readline_mutex);
+    // A Ctrl-D typed during execution must never signal EOF at the
+    // next prompt.
+    std::ranges::for_each (m_readline_input_queue, translate_typeahead_eof);
+    m_readline_session_active = true;
+  }
+
+  post_console_action ([this, prompt = QString::fromStdString (prompt)] ()
+                       { Q_EMIT readline_begin_signal (prompt); });
+}
+
+void
+qt_interpreter_events::readline_redisplay (const std::string& prompt,
+                                           const std::string& line,
+                                           int point)
+{
+  post_console_action ([this, prompt = QString::fromStdString (prompt),
+                        line = QString::fromStdString (line), point] ()
+                       { Q_EMIT readline_redisplay_signal (prompt, line, point); });
+}
+
+void
+qt_interpreter_events::readline_display_matches
+  (const std::vector<std::string>& matches)
+{
+  QStringList qmatches;
+  qmatches.reserve (static_cast<int> (matches.size ()));
+  for (const std::string& match : matches)
+    qmatches.append (QString::fromStdString (match));
+
+  post_console_action ([this, matches = std::move (qmatches)] ()
+                       { Q_EMIT readline_display_matches_signal (matches); });
+}
+
+void
+qt_interpreter_events::readline_end (const std::string& final_line, bool accepted)
+{
+  {
+    QMutexLocker autolock (&m_readline_mutex);
+
+    m_readline_session_active = false;
+    if (accepted)
+      m_readline_line_cancelled = false;
+  }
+
+  if (m_readline_shutting_down.load ())
+    return;
+
+  {
+    QMutexLocker autolock (&m_readline_end_mutex);
+
+    if (m_readline_shutting_down.load ())
+      return;
+
+    m_readline_end_finished = false;
+  }
+
+  post_console_action ([this, line = QString::fromStdString (final_line)] ()
+                       { Q_EMIT readline_end_signal (line); });
+
+  {
+    QMutexLocker autolock (&m_readline_end_mutex);
+
+    while (! m_readline_end_finished && ! m_readline_shutting_down.load ())
+      m_readline_end_cond.wait (&m_readline_end_mutex);
+  }
+}
+
+void
+qt_interpreter_events::finish_readline_end ()
+{
+  QMutexLocker autolock (&m_readline_end_mutex);
+  m_readline_end_finished = true;
+  m_readline_end_cond.wakeAll ();
+}
+
+bool
+qt_interpreter_events::readline_input_available (bool more_input)
+{
+  QMutexLocker autolock (&m_readline_mutex);
+  if (m_readline_input_queue.empty ())
+    return more_input && m_readline_eof;
+
+  return (more_input
+          || m_readline_input_queue.front ().type == readline_input_event::kind::keys);
+}
+
+readline_input_event
+qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste)
+{
+  QMutexLocker autolock (&m_readline_mutex);
+
+  while (m_readline_input_queue.empty () && ! m_readline_eof)
+    {
+      QScopedValueRollback<bool> waiting (m_readline_waiting, true);
+      if (timeout_ms < 0)
+        m_readline_cond.wait (&m_readline_mutex);
+      else if (! m_readline_cond.wait
+               (&m_readline_mutex,
+                static_cast<unsigned long> (timeout_ms)))
+        break;
+    }
+
+  if (m_readline_eof)
+    return {readline_input_event::kind::end_of_input, {}};
+
+  if (m_readline_input_queue.empty ())
+    return {};
+
+  if (defer_paste
+      && m_readline_input_queue.front ().type == readline_input_event::kind::paste)
+    return {readline_input_event::kind::deferred_paste, {}};
+
+  readline_input_event event = std::move (m_readline_input_queue.front ());
+  m_readline_input_queue.pop_front ();
+  return event;
+}
+
+void
+qt_interpreter_events::enqueue_readline_input (readline_input_event event,
+                                              bool at_prompt)
+{
+  QMutexLocker autolock (&m_readline_mutex);
+  if (m_readline_eof
+      || (! m_readline_session_active && is_interrupt_key (event)))
+    return;
+
+  // Readline may have begun its next session before the GUI shows the
+  // prompt.  A Ctrl-D typed in that interval must not close Octave.
+  if (m_readline_session_active && ! at_prompt)
+    translate_typeahead_eof (event);
+
+  m_readline_input_queue.push_back (std::move (event));
+  m_readline_cond.wakeAll ();
+}
+
+void
+qt_interpreter_events::post_readline_key (int key, bool at_prompt)
+{
+  enqueue_readline_input ({readline_input_event::kind::keys,
+                           std::string (1, static_cast<char> (key))}, at_prompt);
+}
+
+void
+qt_interpreter_events::post_readline_text (const QString& text)
+{
+  if (text.isEmpty ())
+    return;
+
+  std::string bytes = text.toStdString ();
+  bool ascii = std::ranges::all_of
+    (bytes, [] (char c) { return static_cast<unsigned char> (c) < 0x80; });
+  using kind = readline_input_event::kind;
+  enqueue_readline_input ({ascii ? kind::keys : kind::typed_text,
+                           std::move (bytes)});
+}
+
+void
+qt_interpreter_events::insert_readline_text (const QString& text)
+{
+  enqueue_readline_input ({readline_input_event::kind::paste,
+                           text.toStdString ()});
+}
+
+void
+qt_interpreter_events::discard_readline_input ()
+{
+  m_readline_input_queue.clear ();
+}
+
+bool
+qt_interpreter_events::readline_line_cancelled ()
+{
+  QMutexLocker lock (&m_readline_mutex);
+  return std::exchange (m_readline_line_cancelled, std::nullopt).value_or (false);
+}
+
+void
+qt_interpreter_events::interrupt_interpreter ()
+{
+  QMutexLocker lock (&m_readline_mutex);
+  discard_readline_input ();
+
+  // Choose one delivery mechanism under the same lock as the wait.
+  // A signal sent as well as an edit cancellation could reach the next
+  // prompt after this one had already unwound.
+  if (m_readline_line_cancelled.has_value ())
+    m_readline_line_cancelled = true;
+  else if (m_readline_waiting)
+    {
+      m_readline_input_queue.push_back ({readline_input_event::kind::keys, "\003"});
+      m_readline_cond.wakeAll ();
+    }
+  else
+    m_octave_qobj.interpreter_qobj ()->interrupt ();
+}
+
+void
+qt_interpreter_events::post_readline_eof ()
+{
+  QMutexLocker autolock (&m_readline_mutex);
+  m_readline_input_queue.clear ();
+  m_readline_eof = true;
+  m_readline_cond.wakeAll ();
+}
+
+void
+qt_interpreter_events::readline_shutdown_input ()
+{
+  m_readline_shutting_down.store (true);
+
+  post_readline_eof ();
+
+  {
+    // aboutToQuit: Qt may never deliver another event.
+    QMutexLocker lock (&m_output_mutex);
+    m_output_closed = true;
+    m_output_space.wakeAll ();
+  }
+
+  {
+    QMutexLocker autolock (&m_readline_end_mutex);
+    m_readline_end_finished = true;
+    m_readline_end_cond.wakeAll ();
+  }
+
+  {
+    QMutexLocker autolock (&m_gui_ready_mutex);
+    m_gui_ready = true;
+    m_gui_ready_cond.wakeAll ();
+  }
+}
+
+bool
+qt_interpreter_events::wait_for_gui_ready (int timeout_ms)
+{
+  QMutexLocker autolock (&m_gui_ready_mutex);
+  if (! m_gui_ready)
+    m_gui_ready_cond.wait (&m_gui_ready_mutex, timeout_ms);
+  return m_gui_ready;
+}
+
+void
+qt_interpreter_events::notify_gui_ready ()
+{
+  QMutexLocker autolock (&m_gui_ready_mutex);
+  m_gui_ready = true;
+  m_gui_ready_cond.wakeAll ();
 }
 
 void
@@ -797,23 +1074,6 @@ qt_interpreter_events::discard_console_output ()
 }
 
 void
-qt_interpreter_events::close_console_output ()
-{
-  // aboutToQuit: Qt may never deliver another event.
-  QMutexLocker lock (&m_output_mutex);
-  m_output_closed = true;
-  m_output_space.wakeAll ();
-}
-
-void
-qt_interpreter_events::post_command_line (const QString& command)
-{
-  // Show the prompt after any output that is still queued.
-  post_console_action ([this, command] ()
-                       { Q_EMIT new_command_line_signal (command); });
-}
-
-void
 qt_interpreter_events::interpreter_output (const std::string& msg)
 {
   if (m_octave_qobj.experimental_terminal_widget ()
@@ -841,8 +1101,6 @@ qt_interpreter_events::display_exception (const execution_exception& ee,
 #else
       post_output (buf.str (), 100);
 #endif
-      // Create w new command line
-      post_command_line ();
     }
   else
     {

@@ -36,8 +36,10 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QEvent>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -250,6 +252,9 @@ command_widget::command_widget (QWidget *p)
   connect (stop_button, &QPushButton::clicked,
            this, &command_widget::interpreter_stop);
 
+  connect (m_console, &console::interrupt_signal,
+           this, &command_widget::discard_pending_output);
+
   connect (this, &command_widget::update_prompt_signal,
            this, &command_widget::update_prompt);
 
@@ -412,33 +417,18 @@ command_widget::append_output_bytes (const QByteArray& bytes_arg, int style,
 }
 
 void
+command_widget::readline_begin (const QString& prompt)
+{
+  // Interpreter escape sequences belong to the preceding command.
+  // Background writers can span prompts on the redirected streams.
+  m_interpreter_parser_states.clear ();
+  m_console->readline_begin (prompt);
+}
+
+void
 command_widget::init_command_prompt ()
 {
-  // The interpreter_event callback function below emits a signal.
-  // Because we don't control when that happens, use a guarded pointer
-  // so that the callback can abort if this object is no longer valid.
-
-  QPointer<command_widget> this_cw (this);
-
-  Q_EMIT interpreter_event
-  ([this, this_cw] (interpreter& interp)
-  {
-    // INTERPRETER THREAD
-
-    // We can skip the entire callback function because it does not
-    // make any changes to the interpreter state.
-
-    if (this_cw.isNull ())
-      return;
-
-    std::string prompt = interp.PS1 ();
-    std::string decoded_prompt
-      = command_editor::decode_prompt_string (prompt);
-
-    Q_EMIT update_prompt_signal (QString::fromStdString (decoded_prompt));
-
-    Q_EMIT new_command_line_signal ();
-  });
+  // The interpreter supplies the first prompt through readline_begin.
 }
 
 void
@@ -460,40 +450,9 @@ command_widget::insert_interpreter_output (const QByteArray& bytes, int style)
 }
 
 void
-command_widget::process_input_line (const QString& input_line)
+command_widget::process_input_line (const QString& /*input_line*/)
 {
-  // The interpreter_event callback function below emits a signal.
-  // Because we don't control when that happens, use a guarded pointer
-  // so that the callback can abort if this object is no longer valid.
-
-  QPointer<command_widget> this_cw (this);
-
-  Q_EMIT interpreter_event
-  ([this, this_cw, input_line] (interpreter& interp)
-  {
-    // INTERPRETER THREAD
-
-    // If THIS_CW is no longer valid, we still want to parse and
-    // execute INPUT_LINE but we can't emit the signals associated
-    // with THIS_CW.
-
-    interp.parse_and_execute (input_line.toStdString (),
-                              m_incomplete_parse);
-
-    if (this_cw.isNull ())
-      return;
-
-    std::string prompt
-      = m_incomplete_parse ? interp.PS2 () : interp.PS1 ();
-
-    std::string decoded_prompt
-      = command_editor::decode_prompt_string (prompt);
-
-    Q_EMIT update_prompt_signal (QString::fromStdString (decoded_prompt));
-
-    Q_EMIT new_command_line_signal ();
-  });
-
+  // Readline returns the accepted line directly to the interpreter.
 }
 
 void
@@ -553,14 +512,19 @@ console::console (command_widget *p)
     m_command_position (-1),
     m_cursor_position (0),
     m_text_changed (false),
-    m_command_widget (p),
-    m_last_key_string (QString ()),
     m_scrollback_lines (gui_settings ().int_value (cs_hist_buffer)),
     m_find_result_available (false),
     m_find_direction (false),
     m_last_find_inc_result (QString ()),
-    m_process_command (true)
+    m_readline_active (false),
+    m_first_readline_prompt (true),
+    m_readline_position (-1),
+    m_readline_prompt (),
+    m_readline_line (),
+    m_readline_point (0),
+    m_internal_edit_depth (0)
 {
+  setFocusPolicy (Qt::StrongFocus);
   setMargins (0);
   setWrapMode (QsciScintilla::WrapWord);
 
@@ -579,121 +543,344 @@ console::console (command_widget *p)
 
   console_lexer *lexer = new console_lexer ();
   setLexer (lexer);
+  SendScintilla (SCI_SETREADONLY, true);
+}
+
+console::~console ()
+{ }
+
+void
+console::begin_internal_edit ()
+{
+  if (m_internal_edit_depth++ == 0)
+    {
+      SendScintilla (SCI_SETREADONLY, false);
+
+      // Readline owns editing history. Scintilla does not need to keep
+      // discarded transcript bytes.
+      SendScintilla (SCI_SETUNDOCOLLECTION, false);
+    }
+}
+
+void
+console::end_internal_edit ()
+{
+  if (m_internal_edit_depth <= 0)
+    return;
+
+  if (m_internal_edit_depth == 1)
+    {
+      SendScintilla (SCI_SETUNDOCOLLECTION, true);
+      SendScintilla (SCI_SETREADONLY, true);
+    }
+
+  --m_internal_edit_depth;
+}
+
+void
+console::delete_text_range (int start_pos, int end_pos)
+{
+  int doc_len = length ();
+  start_pos = std::clamp (start_pos, 0, doc_len);
+  end_pos = std::clamp (end_pos, start_pos, doc_len);
+
+  if (end_pos > start_pos)
+    SendScintilla (QsciScintillaBase::SCI_DELETERANGE,
+                   start_pos, end_pos - start_pos);
+
+  SendScintilla (QsciScintillaBase::SCI_SETEMPTYSELECTION, start_pos);
 }
 
 void
 console::clear_command_window ()
 {
-  setReadOnly (false);
+  begin_internal_edit ();
   setText (QString ());
   setCursorPosition (0, 0);
 
   m_command_position = 0;
   m_cursor_position = 0;
   m_text_changed = false;
-}
 
-// Prepare a new command line with the current prompt
-void
-console::new_command_line (const QString& command)
-{
-  if (! text (lines () -1).isEmpty ())
-    append ("\n");
-
-  append_string (m_command_widget->prompt (), console_lexer::Prompt);
-
-  int line, index;
-  getCursorPosition (&line, &index);
-  m_command_position = positionFromLineIndex (line, index);
-
-  append_string (command);
-}
-
-// Accept the current command line (or block)
-void
-console::accept_command_line ()
-{
-  QString input_line = text (lines () - 1);
-
-  if (input_line.startsWith (m_command_widget->prompt ()))
-    input_line.remove (0, m_command_widget->prompt ().length ());
-
-  input_line = input_line.trimmed ();
-
-  append_string ("\n");
-
-  if (input_line.isEmpty ())
-    new_command_line ();
+  if (m_readline_active)
+    {
+      m_readline_position = 0;
+      replace_readline_display (m_readline_prompt, m_readline_line,
+                                m_readline_point);
+    }
   else
-    m_command_widget->process_input_line (input_line);
+    m_readline_position = -1;
+
+  end_internal_edit ();
 }
 
-// Execute a command
+// No-op: the experimental terminal feeds input() through the readline
+// session.  Kept for compatibility with the non-experimental path.
+void
+console::get_input_from_terminal (const QString& /*prompt*/)
+{ }
+
+// No-op: the readline session emits its own finishing newline through
+// readline_end.
+void
+console::finish_input_from_terminal ()
+{ }
+
+// Inject COMMAND into the active readline session as if the user had
+// typed it.  No-op if no session is active.
 void
 console::execute_command (const QString& command)
 {
   if (command.trimmed ().isEmpty ())
     return;
 
-  new_command_line (command);
-  accept_command_line ();
-}
+  if (! m_readline_active)
+    return;
 
-// Get user input from command line
-void
-console::get_input_from_terminal (const QString& prompt)
-{
-  m_process_command = false;
-  m_input_prompt = prompt;
-
-  if (! text (lines () - 1).isEmpty ())
-    append ("\n");
-
-  append_string (prompt);
+  post_readline_paste_text (command + '\n');
 }
 
 void
-console::finish_input_from_terminal ()
+console::interrupt ()
 {
-  QString input_line = text (lines () - 1);
+  Q_EMIT interrupt_signal ();
+}
 
-  if (input_line.startsWith (m_input_prompt))
-    input_line.remove (0, m_input_prompt.length ());
+void
+console::readline_begin (const QString& prompt)
+{
+  m_readline_prompt = prompt;
+  m_readline_line = QString ();
+  m_readline_point = 0;
+  m_readline_active = true;
 
+  begin_internal_edit ();
+
+  if (length () != SendScintilla (SCI_POSITIONFROMLINE, lines () - 1))
+    append_string ("\n");
+
+  // QsciScintilla::append() does not move the cursor, so we can't use
+  // getCursorPosition here -- it would still point before the newline
+  // we just appended, and replace_readline_display would delete that
+  // newline as part of the readline-region replacement.  Anchor the
+  // readline region at the actual end of the document instead.
+  m_readline_position = length ();
+
+  replace_readline_display (prompt, QString (), 0);
+
+  end_internal_edit ();
+
+  // Take the focus for the first prompt only, so that the command window
+  // is ready for typing when Octave starts.  Later prompts must not grab
+  // it: a user who moves to the editor or another dock while a command
+  // runs would otherwise find the next keystrokes redirected in here.
+  if (m_first_readline_prompt)
+    {
+      m_first_readline_prompt = false;
+      setFocus ();
+    }
+}
+
+void
+console::readline_redisplay (const QString& prompt, const QString& line,
+                             int point)
+{
+  if (! m_readline_active)
+    return;
+
+  m_readline_prompt = prompt;
+  m_readline_line = line;
+  m_readline_point = point;
+  replace_readline_display (prompt, line, point);
+}
+
+void
+console::readline_display_matches (const QStringList& matches)
+{
+  begin_internal_edit ();
+
+  // Print matches above the prompt; subsequent readline_redisplay
+  // will repaint the prompt and edit line below them.
   append_string ("\n");
+  for (const QString& m : matches)
+    {
+      append_string (m);
+      append_string ("\n");
+    }
 
-  m_process_command = true;
+  int line, index;
+  getCursorPosition (&line, &index);
+  m_readline_position = positionFromLineIndex (line, index);
+  trim_scrollback ();
+  end_internal_edit ();
+}
 
-  Q_EMIT finished_input_from_terminal_signal (input_line);
+void
+console::readline_end (const QString& final_line)
+{
+  begin_internal_edit ();
+
+  // Re-render the prompt + accepted line one final time.  Readline
+  // clears rl_line_buffer before invoking the accept_line callback,
+  // so the redisplay that fires between Enter and accept_line shows
+  // an empty edit area -- if we don't repaint here, the line the
+  // user just submitted vanishes from the widget.
+  if (m_readline_active)
+    replace_readline_display (m_readline_prompt, final_line,
+                              final_line.toUtf8 ().size ());
+
+  m_readline_active = false;
+  m_readline_line = QString ();
+  m_readline_point = 0;
+  append_string ("\n");
+  trim_scrollback ();
+
+  end_internal_edit ();
+  Q_EMIT readline_end_finished_signal ();
+}
+
+int
+console::translate_key_event (QKeyEvent *e)
+{
+  int key = e->key ();
+
+  switch (key)
+    {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+      // Readline accepts a search match on Return (C-M).  C-J only
+      // leaves incremental search and keeps the match for editing.
+      return '\r';
+
+    case Qt::Key_Backspace:
+      return 0x08;
+
+    case Qt::Key_Tab:
+      return '\t';
+
+    case Qt::Key_Escape:
+      return 0x1b;
+
+    default:
+      break;
+    }
+
+  if (e->modifiers () & Qt::ControlModifier)
+    {
+      if (key > 0x3f && key < 0x7b)
+        return key & 0x1f;
+
+      return -1;
+    }
+
+  return -1;
+}
+
+void
+console::post_readline_delete ()
+{
+  Q_EMIT readline_post_text_signal (QStringLiteral ("\033[3~"));
+}
+
+void
+console::post_readline_paste_text (const QString& text)
+{
+  // Queue all lines now, so that anything typed while the first ones are
+  // being executed comes after the whole paste.  Each session stops
+  // reading at the end of its line.
+  decltype (text.size ()) start = 0;
+
+  while (start < text.size ())
+    {
+      auto newline = text.indexOf ('\n', start);
+
+      if (newline < 0)
+        {
+          Q_EMIT readline_insert_text_signal (text.mid (start));
+          return;
+        }
+
+      // Even an empty first line must cancel a history search before Enter.
+      Q_EMIT readline_insert_text_signal (text.mid (start, newline - start + 1));
+
+      start = newline + 1;
+    }
+}
+
+void
+console::replace_readline_display (const QString& prompt,
+                                   const QString& line_text, int point)
+{
+  begin_internal_edit ();
+
+  if (m_readline_position < 0)
+    m_readline_position = length ();
+
+  int start_line, start_index;
+  lineIndexFromPosition (m_readline_position, &start_line, &start_index);
+
+  delete_text_range (m_readline_position, length ());
+
+  setCursorPosition (start_line, start_index);
+
+  append_string (prompt, console_lexer::Prompt);
+
+  int cmd_line, cmd_index;
+  getCursorPosition (&cmd_line, &cmd_index);
+  m_command_position = positionFromLineIndex (cmd_line, cmd_index);
+
+  append_string (line_text);
+
+  lineIndexFromPosition (m_command_position + point, &cmd_line, &cmd_index);
+  setCursorPosition (cmd_line, cmd_index);
+
+  end_internal_edit ();
+}
+
+void
+console::remove_readline_display ()
+{
+  if (m_readline_position < 0)
+    return;
+
+  int start_line, start_index;
+  lineIndexFromPosition (m_readline_position, &start_line, &start_index);
+
+  begin_internal_edit ();
+  delete_text_range (m_readline_position, length ());
+  setCursorPosition (start_line, start_index);
+  end_internal_edit ();
 }
 
 // Append a string and update the cursor position
 void
 console::append_string (const QString& string, int style)
 {
-  setReadOnly (false);
-
+  begin_internal_edit ();
   const QByteArray utf8 = string.toUtf8 ();
   int start = length ();
   SendScintilla (SCI_APPENDTEXT, utf8.size (), utf8.constData ());
   SendScintilla (SCI_STARTSTYLING, start);
   SendScintilla (SCI_SETSTYLING, length () - start, style);
   SendScintilla (SCI_GOTOPOS, length ());
+  end_internal_edit ();
 }
 
 void
 console::set_scrollback_lines (int lines)
 {
   m_scrollback_lines = lines;
+  begin_internal_edit ();
   trim_scrollback ();
+  end_internal_edit ();
 }
 
 void
 console::trim_scrollback ()
 {
   // Keep the visible screen in addition to the configured history. A
-  // stream without newlines also needs a byte limit.
-  int end = length ();
+  // stream without newlines also needs a byte limit. Never trim the edit.
+  int end = m_readline_active ? m_readline_position : length ();
   if (end <= 0)
     return;
 
@@ -711,12 +898,9 @@ console::trim_scrollback ()
 
   if (cut > 0)
     {
-      bool read_only = isReadOnly ();
-      setReadOnly (false);
       SendScintilla (SCI_DELETERANGE, 0, cut);
-      // Undo must not keep, or restore, the discarded output.
-      SendScintilla (SCI_EMPTYUNDOBUFFER);
-      setReadOnly (read_only);
+      if (m_readline_active)
+        m_readline_position -= cut;
       m_command_position = std::max (0, m_command_position - cut);
     }
 }
@@ -724,8 +908,19 @@ console::trim_scrollback ()
 void
 console::append_output_string (const QString& string, int style)
 {
+  begin_internal_edit ();
+  if (m_readline_active)
+    remove_readline_display ();
+
   append_string (string, style);
+  if (m_readline_active)
+    m_readline_position = length ();
   trim_scrollback ();
+
+  if (m_readline_active)
+    replace_readline_display (m_readline_prompt, m_readline_line,
+                              m_readline_point);
+  end_internal_edit ();
 }
 
 // Cursor position changed: Are we in the command line or not?
@@ -733,19 +928,9 @@ void
 console::cursor_position_changed (int line, int col)
 {
   m_cursor_position = positionFromLineIndex (line, col);
-  if (m_cursor_position < m_command_position)
-    {
-      // We are in the read only area
-      if (m_text_changed && (m_cursor_position == m_command_position - 1))
-        {
-          setReadOnly (false);
-          insert (m_command_widget->prompt ().right (1)); // And here we have tried to remove the prompt by Backspace
-          setCursorPosition (line+1, col);
-        }
-      setReadOnly (true);
-    }
-  else
-    setReadOnly (false);  // Writable area
+
+  if (m_internal_edit_depth == 0)
+    SendScintilla (SCI_SETREADONLY, true);
 
   m_text_changed = false;
 }
@@ -755,11 +940,10 @@ console::cursor_position_changed (int line, int col)
 void
 console::move_cursor_to_end ()
 {
-  if ((! m_last_key_string.isEmpty ()) && (m_last_key_string.at (0).isPrint ()))
-    {
-      append_string (m_last_key_string);
-      setReadOnly (true); // Avoid that changing read only text is done afterwards
-    }
+  int last_line, last_col;
+  lineIndexFromPosition (length (), &last_line, &last_col);
+  setCursorPosition (last_line, last_col);
+  SendScintilla (SCI_SETREADONLY, true);
 }
 
 // Text has changed: is cursor still in "writable" area?
@@ -836,24 +1020,198 @@ console::find (const QString& text, bool backward)
     findFirst (text, false, false, false, true, ! backward, line, col);
 }
 
+// Some layouts report AltGr as Ctrl+Alt.  Qt supplies the character
+// selected by the layout, even when the key code is an unrelated letter.
+static bool
+has_altgr_text (QKeyEvent *e)
+{
+  auto mods = e->modifiers ();
+  bool group_switch = (mods & Qt::GroupSwitchModifier)
+                      || ((mods & Qt::ControlModifier) && (mods & Qt::AltModifier));
+  if (! group_switch || (mods & Qt::MetaModifier))
+    return false;
+
+  const QString text = e->text ();
+  return ! text.isEmpty ()
+         && (text.front ().isPrint () || text.front ().isHighSurrogate ());
+}
+
+// True for the key combinations the console must receive as ordinary key
+// presses rather than letting an application-wide QAction shortcut claim
+// them.  The main window's Edit menu binds Copy, Paste, Select All and
+// Undo with Qt::ApplicationShortcut, so Ctrl-C, Ctrl-V, Ctrl-A and
+// Ctrl-Z are dispatched to those actions before keyPressEvent ever runs.
+//
+//   Ctrl-C           terminal interrupt.  Claimed unconditionally: it
+//                    has to work while a command is running, which is
+//                    exactly when there is no readline session.
+//   Ctrl-A/R/V/Z     readline editing keys, including type-ahead while a
+//                    command runs.  The console must receive these in
+//                    sequence with the text they edit.
+//
+// The File menu's Ctrl-N, Ctrl-O and Ctrl-Q are deliberately left to the
+// application: readline's next-history, operate-and-get-next and
+// quoted-insert are worth less here than New Script, Open File and Quit,
+// and history is reachable with the arrow keys and Ctrl-P anyway.
+
+static bool
+console_owns_shortcut (QKeyEvent *e)
+{
+  Qt::KeyboardModifiers mods = e->modifiers ();
+
+  if (! (mods & Qt::ControlModifier)
+      || (mods & (Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)))
+    return false;
+
+  int key = e->key ();
+
+  return (key == Qt::Key_A || key == Qt::Key_C || key == Qt::Key_R
+          || key == Qt::Key_V || key == Qt::Key_Z);
+}
+
+bool
+console::event (QEvent *e)
+{
+  if (e->type () == QEvent::ShortcutOverride)
+    {
+      // Accepting a ShortcutOverride tells Qt to skip shortcut dispatch
+      // and deliver a plain key press instead.  Deciding here, from the
+      // event itself, is what makes Ctrl-C reliable: reconstructing the
+      // intent later from QGuiApplication::keyboardModifiers () reads the
+      // modifier state of the last *processed* event, which is not
+      // necessarily this one, and an interrupt was silently dropped
+      // whenever that reported no Ctrl.
+      QKeyEvent *key_event = static_cast<QKeyEvent *> (e);
+
+      if (has_altgr_text (key_event) || console_owns_shortcut (key_event))
+        {
+          e->accept ();
+          return true;
+        }
+    }
+
+  if (e->type () == QEvent::KeyPress)
+    {
+      QKeyEvent *key_event = static_cast<QKeyEvent *> (e);
+
+      // Tab is input even if there is no prompt.  If it moved the focus,
+      // the keys typed after it would go to another widget.
+      if (key_event->key () == Qt::Key_Tab)
+        {
+          keyPressEvent (key_event);
+          return true;
+        }
+    }
+
+  return QsciScintilla::event (e);
+}
+
+bool
+console::focusNextPrevChild (bool next)
+{
+  if (next)
+    return false;
+
+  return QsciScintilla::focusNextPrevChild (next);
+}
+
 // Re-implement key event
 void
 console::keyPressEvent (QKeyEvent *e)
 {
-  if (e->key () == Qt::Key_Return)
+  if (has_altgr_text (e))
     {
-      if (m_process_command)
-        // On "return", accept the current command line
-        accept_command_line ();
-      else
-        // On "return", emit a signal that the input is finished
-        finish_input_from_terminal ();
+      Q_EMIT readline_post_text_signal (e->text ());
+      return;
     }
-  else
+
+  Qt::KeyboardModifiers mods = e->modifiers ();
+  bool ctrl = mods & Qt::ControlModifier;
+  bool shift = mods & Qt::ShiftModifier;
+  bool ctrl_no_alt_meta = ctrl
+                          && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
+  bool plain_ctrl = ctrl && ! shift
+                    && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
+
+  // Terminal semantics: Ctrl-C interrupts.
+  if (plain_ctrl && e->key () == Qt::Key_C)
     {
-      // Otherwise, store text process the expected event
-      m_last_key_string = e->text ();
-      QsciScintilla::keyPressEvent (e);
+      interrupt ();
+      return;
+    }
+
+  // Let readline use its authoritative line/cursor state to decide
+  // whether Ctrl-D means EOF or delete-char.  The GUI's mirrored line
+  // can lag behind rapidly typed input by one queued redisplay signal.
+  // A Ctrl-D typed between prompts acts as forward delete at the next one.
+  if (ctrl_no_alt_meta && e->key () == Qt::Key_D)
+    {
+      Q_EMIT readline_post_key_signal (0x04, m_readline_active);
+      return;
+    }
+
+  if (mods & Qt::MetaModifier)
+    {
+      if (m_readline_active)
+        e->ignore ();
+      else
+        QsciScintilla::keyPressEvent (e);
+      return;
+    }
+
+  // Pass on input even if there is no prompt, as it is while a command is
+  // running and for a short time after each Enter.  It is queued for the
+  // next prompt, like type-ahead in a terminal.  This includes the keys
+  // for moving and editing: if only some of the keys were kept, the next
+  // prompt could execute a command that the user did not type.
+  switch (e->key ())
+    {
+    case Qt::Key_Up:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[A"));
+      break;
+
+    case Qt::Key_Down:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[B"));
+      break;
+
+    case Qt::Key_Right:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[C"));
+      break;
+
+    case Qt::Key_Left:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[D"));
+      break;
+
+    case Qt::Key_Home:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[H"));
+      break;
+
+    case Qt::Key_End:
+      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[F"));
+      break;
+
+    case Qt::Key_Delete:
+      post_readline_delete ();
+      break;
+
+    default:
+      {
+        int key = translate_key_event (e);
+
+        if (key >= 0)
+          Q_EMIT readline_post_key_signal (key);
+        else
+          {
+            QString text = e->text ();
+            if (! text.isEmpty ())
+              Q_EMIT readline_post_text_signal (text);
+            else if (! m_readline_active)
+              // Not input.  Keep, e.g., Page Up and Page Down working
+              // while a command is running.
+              QsciScintilla::keyPressEvent (e);
+          }
+      }
+      break;
     }
 }
 

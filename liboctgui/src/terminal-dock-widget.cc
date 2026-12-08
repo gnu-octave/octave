@@ -84,8 +84,29 @@ terminal_dock_widget::terminal_dock_widget (QWidget *p,
       connect (con, &console::finished_input_from_terminal_signal,
                this, &terminal_dock_widget::finished_input_from_terminal_signal);
 
-      connect (this, &terminal_dock_widget::new_command_line_signal,
-               con, &console::new_command_line);
+      connect (this, &terminal_dock_widget::readline_begin_signal,
+               widget, &command_widget::readline_begin);
+
+      connect (this, &terminal_dock_widget::readline_redisplay_signal,
+               con, &console::readline_redisplay);
+
+      connect (this, &terminal_dock_widget::readline_display_matches_signal,
+               con, &console::readline_display_matches);
+
+      connect (this, &terminal_dock_widget::readline_end_signal,
+               con, &console::readline_end);
+
+      connect (con, &console::readline_post_key_signal,
+               this, &terminal_dock_widget::readline_post_key_signal);
+
+      connect (con, &console::readline_post_text_signal,
+               this, &terminal_dock_widget::readline_post_text_signal);
+
+      connect (con, &console::readline_insert_text_signal,
+               this, &terminal_dock_widget::readline_insert_text_signal);
+
+      connect (con, &console::readline_end_finished_signal,
+               this, &terminal_dock_widget::readline_end_finished_signal);
 
       m_terminal = widget;
 #endif

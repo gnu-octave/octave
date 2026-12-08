@@ -28,6 +28,7 @@
 
 #include <QByteArray>
 #include <QFileSystemWatcher>
+#include <QStringList>
 #include <QWidget>
 #include <Qsci/qsciscintilla.h>
 #include <QShortcut>
@@ -49,6 +50,7 @@
 #include "event-manager.h"
 
 class QsciScintilla;
+class QEvent;
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
@@ -63,6 +65,8 @@ public:
 
   console (command_widget *p);
 
+  ~console ();
+
   void set_scrollback_lines (int lines);
 
   void append_string (const QString& string, int style = console_lexer::Default);
@@ -75,6 +79,17 @@ Q_SIGNALS:
 
   void finished_input_from_terminal_signal (const QString& input);
 
+  // Queue console input through qt_interpreter_events.
+  void readline_post_key_signal (int key, bool at_prompt = true);
+  void readline_post_text_signal (const QString& text);
+  void readline_insert_text_signal (const QString& text);
+  void readline_end_finished_signal ();
+
+  // Ctrl-C while a command is executing -- forwarded to
+  // base_qobject::interpreter_interrupt so the interpreter can
+  // unwind out of long-running output (rand(1000) etc.).
+  void interrupt_signal ();
+
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);
 
@@ -86,12 +101,19 @@ public Q_SLOTS:
 
   void move_cursor_to_end ();
 
-  void new_command_line (const QString& command = QString ());
-
   void execute_command (const QString& command);
+
+  void interrupt ();
 
   void get_input_from_terminal (const QString& prompt);
   void finish_input_from_terminal ();
+
+  // Display the interpreter's Readline session.
+  void readline_begin (const QString& prompt);
+  void readline_redisplay (const QString& prompt, const QString& line,
+                           int point);
+  void readline_display_matches (const QStringList& matches);
+  void readline_end (const QString& final_line);
 
   void find_incremental (const QString&);
 
@@ -99,24 +121,38 @@ public Q_SLOTS:
 
 protected:
 
-  void keyPressEvent (QKeyEvent *e);
+  bool event (QEvent *e) override;
+  bool focusNextPrevChild (bool next) override;
+  void keyPressEvent (QKeyEvent *e) override;
 
 private:
 
   void trim_scrollback ();
-  void accept_command_line ();
+  void begin_internal_edit ();
+  void end_internal_edit ();
+  void delete_text_range (int start_pos, int end_pos);
+  int translate_key_event (QKeyEvent *e);
+  void post_readline_delete ();
+  void post_readline_paste_text (const QString& text);
+
+  void replace_readline_display (const QString& prompt,
+                                 const QString& line, int point);
+  void remove_readline_display ();
 
   int m_command_position;
   int m_cursor_position;
   bool m_text_changed;
-  command_widget *m_command_widget;
-  QString m_last_key_string;
   int m_scrollback_lines;
   bool m_find_result_available;
   bool m_find_direction;
   QString m_last_find_inc_result;
-  bool m_process_command;
-  QString m_input_prompt;
+  bool m_readline_active;
+  bool m_first_readline_prompt;
+  int m_readline_position;
+  QString m_readline_prompt;
+  QString m_readline_line;
+  int m_readline_point;
+  int m_internal_edit_depth;
 };
 
 class command_widget : public QWidget
@@ -131,6 +167,7 @@ public:
 
   console * get_console ( ) { return m_console; };
 
+  void readline_begin (const QString& prompt);
   void init_command_prompt ();
 
   QString prompt ();
@@ -144,7 +181,6 @@ Q_SIGNALS:
   void interpreter_stop ();
 
   void update_prompt_signal (const QString& prompt);
-  void new_command_line_signal (const QString& command = QString ());
 
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);

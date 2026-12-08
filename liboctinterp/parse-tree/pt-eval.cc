@@ -345,7 +345,12 @@ debugger::repl (const std::string& prompt_arg)
 
   std::string stopped_in_msg = buf.str ();
 
-  if (m_interpreter.server_mode ())
+  bool gui_readline_debug_repl
+    = (m_interpreter.server_mode ()
+       && m_interpreter.experimental_terminal_widget ()
+       && application::is_gui_running ());
+
+  if (m_interpreter.server_mode () && ! gui_readline_debug_repl)
     {
       if (! stopped_in_msg.empty ())
         octave_stdout << stopped_in_msg << std::endl;
@@ -365,6 +370,12 @@ debugger::repl (const std::string& prompt_arg)
     }
   else
     {
+      if (gui_readline_debug_repl)
+        {
+          evmgr.push_event_queue ();
+          frame.add (&event_manager::pop_event_queue, &evmgr);
+        }
+
       if (! stopped_in_msg.empty ())
         std::cerr << stopped_in_msg << std::endl;
 
@@ -751,6 +762,10 @@ tree_evaluator::repl ()
   // also end up here when reading from a pipe or when stdin is
   // connected to a file by the magic of input redirection.
 
+  application *app = m_interpreter.get_app_context ();
+  bool gui_terminal = (app && app->options ().gui ()
+                       && m_interpreter.experimental_terminal_widget ());
+  unwind_protect_var server (m_server_mode, gui_terminal || m_server_mode);
   int exit_status = 0;
 
   // FIXME: should this choice be a command-line option?  Note that we
@@ -770,27 +785,17 @@ tree_evaluator::repl ()
 
   std::shared_ptr<base_parser> repl_parser;
 
-  if (m_interpreter.interactive ())
+  if (gui_terminal || (m_interpreter.interactive () && use_command_line_push_parser))
     {
-      if (use_command_line_push_parser)
-        {
-          push_parser *pp
-            = new push_parser (m_interpreter,
-                               new input_reader (m_interpreter));
-
-          repl_parser = std::shared_ptr<base_parser> (pp);
-        }
-      else
-        {
-          parser *pp = new parser (new lexer (m_interpreter));
-          repl_parser = std::shared_ptr<base_parser> (pp);
-        }
+      input_prompt purpose = (gui_terminal ? input_prompt::main
+                                          : input_prompt::terminal);
+      repl_parser = std::make_shared<push_parser>
+        (m_interpreter, new input_reader (m_interpreter, purpose));
     }
+  else if (m_interpreter.interactive ())
+    repl_parser = std::make_shared<parser> (new lexer (m_interpreter));
   else
-    {
-      parser *pp = new parser (new lexer (stdin, m_interpreter));
-      repl_parser = std::shared_ptr<base_parser> (pp);
-    }
+    repl_parser = std::make_shared<parser> (new lexer (stdin, m_interpreter));
 
   do
     {
@@ -1401,6 +1406,13 @@ tree_evaluator::reset_debug_state (bool mode)
 void
 tree_evaluator::enter_debugger (const std::string& prompt)
 {
+  if (input_system::gui_main_prompt_active ())
+    {
+      // Reporting this through warning() could itself enter the debugger.
+      message ("warning", "cannot enter the debugger while editing the main GUI prompt");
+      return;
+    }
+
   unwind_protect frame;
 
   frame.add (command_history::ignore_entries,

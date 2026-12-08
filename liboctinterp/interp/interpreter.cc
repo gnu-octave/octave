@@ -29,6 +29,7 @@
 
 #include <clocale>
 
+#include <atomic>
 #include <iostream>
 #include <set>
 #include <source_location>
@@ -38,7 +39,6 @@
 #include "blas-proto.h"
 #include "cmd-edit.h"
 #include "cmd-hist.h"
-#include "file-ops.h"
 #include "file-ops.h"
 #include "file-stat.h"
 #include "fpucw-wrappers.h"
@@ -67,10 +67,10 @@
 #include "octave.h"
 #include "oct-hist.h"
 #include "oct-map.h"
-#include "oct-mutex.h"
 #include "ovl.h"
 #include "ov.h"
 #include "ov-classdef.h"
+#include "pager.h"
 #include "parse.h"
 #include "pt-classdef.h"
 #include "pt-eval.h"
@@ -550,15 +550,11 @@ interpreter::interpreter (application *app_context)
       if (! options.no_window_system ())
         m_display_info.initialize ();
 
-      // Is input coming from a terminal?  If so, we are probably
-      // interactive.
-
-      // If stdin is not a tty, then we are reading commands from a
-      // pipe or a redirected file.
-      bool stdin_is_tty = octave_isatty_wrapper (fileno (stdin));
-
-      m_interactive = (! is_octave_program && stdin_is_tty
-                       && octave_isatty_wrapper (fileno (stdout)));
+      // The GUI terminal supplies its own input and output streams.
+      bool gui_terminal = options.gui () && options.experimental_terminal_widget ();
+      bool terminal_streams = (octave_isatty_wrapper (fileno (stdin))
+                               && octave_isatty_wrapper (fileno (stdout)));
+      m_interactive = ! is_octave_program && (gui_terminal || terminal_streams);
 
       // Don't force interactive if we're already interactive (bug #60696).
       bool forced_interactive = options.forced_interactive ();
@@ -576,6 +572,9 @@ interpreter::interpreter (application *app_context)
       if ((! m_interactive || forced_interactive)
           && ! options.forced_line_editing ())
         line_editing = false;
+
+      if (options.experimental_terminal_widget ())
+        line_editing = true;
 
       m_traditional = options.traditional ();
 
@@ -882,29 +881,25 @@ interpreter::execute ()
 
           if (options.server ())
             exit_status = server_loop ();
-          else if (options.experimental_terminal_widget ())
+          else if (options.experimental_terminal_widget () && ! options.gui ())
             {
-              if (options.gui ())
-                {
-                  m_event_manager.start_gui (true);
-
-                  exit_status = server_loop ();
-                }
-              else
-                {
-                  // Use an object so that the thread started for the
-                  // reader will be cleaned up no matter how we exit
-                  // this function.
-
-                  cli_input_reader reader (*this);
-
-                  reader.start ();
-
-                  exit_status = server_loop ();
-                }
+              cli_input_reader reader (*this);
+              reader.start ();
+              exit_status = server_loop ();
             }
           else
-            exit_status = main_loop ();
+            {
+              if (options.experimental_terminal_widget ())
+                {
+                  // Readline must not wait on stdin to blink a matching
+                  // parenthesis.
+                  command_editor::blink_matching_paren (false);
+                  m_event_manager.start_gui (true);
+                  m_input_system.wait_for_gui_ready ();
+                }
+
+              exit_status = main_loop ();
+            }
 
           shutdown ();
         }

@@ -31,6 +31,7 @@
 
 #include "builtin-defun-decls.h"
 #include "cmd-edit.h"
+#include "input.h"
 #include "cmd-hist.h"
 #include "defun.h"
 #include "event-manager.h"
@@ -111,6 +112,9 @@ event_manager::enable ()
 void
 event_manager::process_events (bool disable_flag)
 {
+  if (input_system::inside_gui_readline ())
+    return;
+
   if (enabled ())
     {
       if (disable_flag)

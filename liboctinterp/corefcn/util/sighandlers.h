@@ -70,6 +70,8 @@ set_signal_handler (const char *signame, sig_handler *h,
 
 extern OCTINTERP_API void install_signal_handlers ();
 
+extern bool termination_signal_pending ();
+
 extern OCTINTERP_API void respond_to_pending_signals ();
 
 extern OCTINTERP_API interrupt_handler catch_interrupts ();

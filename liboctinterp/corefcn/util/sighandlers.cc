@@ -104,6 +104,23 @@ my_friendly_exit (int sig, bool save_vars = true)
   throw exit_exception (1);
 }
 
+// A blocking Readline callback must unwind before the interpreter can
+// handle a termination signal.  Leave unrelated signals (e.g. SIGCHLD)
+// pending without abandoning the edit.
+bool
+termination_signal_pending ()
+{
+  if (octave_signal_caught)
+    for (const char *name : {"SIGHUP", "SIGQUIT", "SIGTERM"})
+      {
+        int sig;
+        if (octave_get_sig_number (name, &sig) && signals_caught[sig])
+          return true;
+      }
+
+  return false;
+}
+
 // Called from octave_quit () to actually do something about the signals
 // we have caught.
 

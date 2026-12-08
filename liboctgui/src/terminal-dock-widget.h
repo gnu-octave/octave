@@ -28,6 +28,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 #include "octave-dock-widget.h"
 
@@ -70,20 +71,29 @@ Q_SIGNALS:
 
   void settings_changed ();
 
-  // Note: the following four signals are
-  // currently only used by the new experimental terminal widget.
+  // Note: the following signals are currently only used by the new
+  // experimental terminal widget.
 
   void update_prompt_signal (const QString&);
 
   void interpreter_output_signal (const QByteArray&, int style = 0);
-
-  void new_command_line_signal (const QString& = QString ());
 
   void execute_command_signal (const QString&);
 
   void get_input_from_terminal_signal (const QString& prompt);
   void finished_input_from_terminal_signal (const QString& input);
   void clear_command_window_signal ();
+
+  // Carry edits and input between the interpreter and the console.
+  void readline_begin_signal (const QString& prompt);
+  void readline_redisplay_signal (const QString& prompt,
+                                  const QString& line, int point);
+  void readline_display_matches_signal (const QStringList& matches);
+  void readline_end_signal (const QString& final_line);
+  void readline_post_key_signal (int key, bool at_prompt = true);
+  void readline_post_text_signal (const QString& text);
+  void readline_insert_text_signal (const QString& text);
+  void readline_end_finished_signal ();
 
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);

@@ -280,7 +280,7 @@ base_qobject::base_qobject (qt_application& app_context, bool gui_app)
       connect (m_qapplication, &QApplication::aboutToQuit, this,
                [this] ()
                {
-                 qt_link ()->close_console_output ();
+                 qt_link ()->readline_shutdown_input ();
                }, Qt::DirectConnection);
     }
 
@@ -567,6 +567,11 @@ base_qobject::terminal_widget (main_window *mw)
           connect (cmd_widget, &command_widget::interpreter_stop,
                    this, &base_qobject::interpreter_stop);
 
+          // Forward Ctrl-C from the console widget to the interpreter
+          // so the user can abort long-running output (e.g. rand(1000)).
+          connect (cmd_widget->get_console (), &console::interrupt_signal,
+                   this, &base_qobject::interpreter_interrupt);
+
           connect (qt_link (), &qt_interpreter_events::interpreter_output_signal,
                    m_terminal_widget, &terminal_dock_widget::interpreter_output_signal);
 
@@ -576,11 +581,29 @@ base_qobject::terminal_widget (main_window *mw)
           connect (qt_link (), &qt_interpreter_events::update_prompt_signal,
                    m_terminal_widget, &terminal_dock_widget::update_prompt_signal);
 
-          connect (qt_link (), &qt_interpreter_events::new_command_line_signal,
-                   m_terminal_widget, &terminal_dock_widget::new_command_line_signal);
+          connect (qt_link (), &qt_interpreter_events::readline_begin_signal,
+                   m_terminal_widget, &terminal_dock_widget::readline_begin_signal);
 
-          connect (cmd_widget, &command_widget::new_command_line_signal,
-                   qt_link (), &qt_interpreter_events::post_command_line,
+          connect (qt_link (), &qt_interpreter_events::readline_redisplay_signal,
+                   m_terminal_widget, &terminal_dock_widget::readline_redisplay_signal);
+
+          connect (qt_link (), &qt_interpreter_events::readline_display_matches_signal,
+                   m_terminal_widget, &terminal_dock_widget::readline_display_matches_signal);
+
+          connect (qt_link (), &qt_interpreter_events::readline_end_signal,
+                   m_terminal_widget, &terminal_dock_widget::readline_end_signal);
+
+          connect (m_terminal_widget, &terminal_dock_widget::readline_post_key_signal,
+                   qt_link (), &qt_interpreter_events::post_readline_key);
+
+          connect (m_terminal_widget, &terminal_dock_widget::readline_post_text_signal,
+                   qt_link (), &qt_interpreter_events::post_readline_text);
+
+          connect (m_terminal_widget, &terminal_dock_widget::readline_insert_text_signal,
+                   qt_link (), &qt_interpreter_events::insert_readline_text);
+
+          connect (m_terminal_widget, &terminal_dock_widget::readline_end_finished_signal,
+                   qt_link (), &qt_interpreter_events::finish_readline_end,
                    Qt::DirectConnection);
 
           connect (mw, &main_window::update_prompt_signal,
@@ -983,6 +1006,9 @@ base_qobject::start_gui (bool gui_app)
         }
 
       m_app_context.gui_running (true);
+
+      // The interpreter can use the console as soon as it wakes.
+      qt_link ()->notify_gui_ready ();
     }
 }
 
@@ -1216,7 +1242,13 @@ base_qobject::interpreter_event (const meth_callback& meth)
 void
 base_qobject::interpreter_interrupt ()
 {
-  m_interpreter_qobj->interrupt ();
+  if (experimental_terminal_widget ())
+    qt_link ()->discard_console_output ();
+
+  if (experimental_terminal_widget () && is_gui_app ())
+    qt_link ()->interrupt_interpreter ();
+  else
+    m_interpreter_qobj->interrupt ();
 }
 
 // FIXME: Should we try to make the pause, stop, and resume actions

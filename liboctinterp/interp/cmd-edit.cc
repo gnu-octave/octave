@@ -33,6 +33,7 @@
 #include <string>
 
 #include "cmd-edit.h"
+#include "input.h"
 #include "cmd-hist.h"
 #include "file-ops.h"
 #include "file-stat.h"
@@ -1154,6 +1155,9 @@ command_editor::pre_input_handler ()
 int
 command_editor::event_handler ()
 {
+  if (input_system::inside_gui_readline ())
+    return 0;
+
   if (octave_interrupt_state)
     handle_interrupt_signal ();
 

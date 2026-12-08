@@ -28,6 +28,7 @@
 
 #include "octave-config.h"
 
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <list>
@@ -36,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "event-manager.h"
 #include "ov.h"
@@ -189,9 +191,36 @@ public:
 
   void clear_command_window ();
 
+  // The interpreter thread drives Readline and sends edits to the console.
+
+  void readline_begin (const std::string& prompt);
+
+  void readline_redisplay (const std::string& prompt,
+                           const std::string& line, int point);
+
+  void readline_display_matches (const std::vector<std::string>& matches);
+
+  void readline_end (const std::string& final_line, bool accepted);
+
+  bool readline_input_available (bool more_input);
+
+  readline_input_event readline_wait_for_input (int timeout_ms, bool defer_paste);
+
+  void interrupt_interpreter ();
   void discard_console_output ();
   void listen_for_output (self_listener& listener);
-  void close_console_output ();
+
+  bool readline_line_cancelled ();
+
+  void readline_shutdown_input ();
+
+  // Wait for the console's signal connections before showing the first
+  // prompt.  The interpreter processes events between timed waits.
+  bool wait_for_gui_ready (int timeout_ms);
+
+  // Called from the GUI thread once terminal_widget() has set up the
+  // readline signal/slot connections.
+  void notify_gui_ready ();
 
   void register_documentation (const std::string& file);
 
@@ -260,7 +289,20 @@ public Q_SLOTS:
 
   void finished_input_from_terminal (const QString& input);
 
-  void post_command_line (const QString& command = QString ());
+  // Queue one keystroke and wake the interpreter if it is waiting.
+  void post_readline_key (int key, bool at_prompt);
+
+  // Queue typed text or a terminal key sequence as one input event.
+  void post_readline_text (const QString& text);
+
+  // Queue literal text for insertion into the current edit.
+  void insert_readline_text (const QString& text);
+
+
+  // Close the input channel and wake any pending read.
+  void post_readline_eof ();
+
+  void finish_readline_end ();
 
 Q_SIGNALS:
 
@@ -287,6 +329,12 @@ Q_SIGNALS:
   void get_input_from_terminal_signal (const QString& prompt);
 
   void clear_command_window_signal ();
+
+  void readline_begin_signal (const QString& prompt);
+  void readline_redisplay_signal (const QString& prompt,
+                                  const QString& line, int point);
+  void readline_display_matches_signal (const QStringList& matches);
+  void readline_end_signal (const QString& final_line);
 
   void set_workspace_signal (bool top_level, bool debug,
                              const QString& scopes,
@@ -341,7 +389,6 @@ Q_SIGNALS:
   // Output for the experimental terminal.
   void redirected_output_signal (const QByteArray& bytes, int fd);
   void interpreter_output_signal (const QByteArray& msg, int style = 0);
-  void new_command_line_signal (const QString& msg = QString ());
 
   void gui_status_update_signal (const QString& feature, const QString& status);
 
@@ -408,6 +455,45 @@ private:
   QMutex m_mutex;
 
   QWaitCondition m_waitcondition;
+
+  // Independent of m_mutex/m_waitcondition (which serve
+  // get_input_from_terminal): protects the readline input queue used
+  // by readline_wait_for_input / post_readline_key.
+  QMutex m_readline_mutex;
+
+  QWaitCondition m_readline_cond;
+
+  // Caller holds m_readline_mutex.
+  void discard_readline_input ();
+
+  void enqueue_readline_input (readline_input_event event,
+                               bool at_prompt = true);
+
+  // Input may be queued at any time.  Whatever one session does not read
+  // is left for the next one, subject to the Ctrl-C and Ctrl-D handling
+  // in readline_end and readline_begin.
+  std::deque<readline_input_event> m_readline_input_queue;
+
+  // True from readline_begin to readline_end.  The GUI's own idea of
+  // whether there is a prompt lags behind this one.
+  bool m_readline_session_active;
+
+  // Set from acceptance until the interpreter takes the line.  Ctrl-C
+  // can cancel this handoff without sending a signal into the next edit.
+  std::optional<bool> m_readline_line_cancelled;
+
+  bool m_readline_waiting = false;
+
+  bool m_readline_eof;
+  std::atomic<bool> m_readline_shutting_down;
+
+  QMutex m_readline_end_mutex;
+  QWaitCondition m_readline_end_cond;
+  bool m_readline_end_finished;
+
+  QMutex m_gui_ready_mutex;
+  QWaitCondition m_gui_ready_cond;
+  bool m_gui_ready;
 };
 
 OCTAVE_END_NAMESPACE(octave)

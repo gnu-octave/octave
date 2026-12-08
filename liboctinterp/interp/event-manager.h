@@ -33,6 +33,7 @@
 #include <memory>
 #include <stack>
 #include <string>
+#include <vector>
 
 #include "oct-mutex.h"
 #include "octave.h"
@@ -46,6 +47,20 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 
 typedef std::function<void ()> fcn_callback;
 typedef std::function<void (interpreter&)> meth_callback;
+
+// One GUI input event.  Keep the bytes of a single keystroke or escape
+// sequence together so Readline can read its continuation.  A paste may
+// be empty when the first pasted line is just a newline.
+struct readline_input_event
+{
+  enum class kind
+  {
+    none, keys, typed_text, paste, deferred_paste, end_of_input
+  };
+
+  kind type = kind::none;
+  std::string text;
+};
 
 class execution_exception;
 class symbol_info_list;
@@ -227,6 +242,36 @@ public:
   }
 
   virtual void clear_command_window () { }
+
+  // The interpreter drives Readline.  Qt queues input from the console
+  // and displays edits sent back by the interpreter.
+
+  virtual void readline_begin (const std::string& /*prompt*/) { }
+
+  virtual void readline_redisplay (const std::string& /*prompt*/,
+                                   const std::string& /*line*/,
+                                   int /*point*/) { }
+
+  virtual void
+  readline_display_matches (const std::vector<std::string>& /*matches*/) { }
+
+  virtual void readline_end (const std::string& /*final_line*/, bool /*accepted*/) { }
+
+  virtual bool readline_input_available (bool /*more_input*/) { return false; }
+
+  // A callback asking for a byte must leave literal pastes at the head
+  // of the queue.  Report deferred_paste so it can finish the read.
+  virtual readline_input_event readline_wait_for_input (int /*timeout_ms*/,
+                                                        bool /*defer_paste*/)
+  { return {readline_input_event::kind::end_of_input, {}}; }
+
+  // True if the user interrupted Octave after the last session accepted
+  // its line.  The interpreter may handle that interrupt before it gets
+  // to the line, so it must check this before executing the line.
+
+  virtual bool readline_line_cancelled () { return false; }
+
+  virtual bool wait_for_gui_ready (int) { return true; }
 
   virtual void register_documentation (const std::string& /*file*/) { }
 
@@ -594,6 +639,54 @@ public:
   {
     if (enabled ())
       m_instance->clear_command_window ();
+  }
+
+  void readline_begin (const std::string& prompt)
+  {
+    if (enabled ())
+      m_instance->readline_begin (prompt);
+  }
+
+  void readline_redisplay (const std::string& prompt,
+                           const std::string& line, int point)
+  {
+    if (enabled ())
+      m_instance->readline_redisplay (prompt, line, point);
+  }
+
+  void readline_display_matches (const std::vector<std::string>& matches)
+  {
+    if (enabled ())
+      m_instance->readline_display_matches (matches);
+  }
+
+  void readline_end (const std::string& final_line, bool accepted = false)
+  {
+    if (enabled ())
+      m_instance->readline_end (final_line, accepted);
+  }
+
+  bool readline_input_available (bool more_input)
+  {
+    return enabled () && m_instance->readline_input_available (more_input);
+  }
+
+  readline_input_event readline_wait_for_input (int timeout_ms,
+                                                bool defer_paste = false)
+  {
+    if (enabled ())
+      return m_instance->readline_wait_for_input (timeout_ms, defer_paste);
+    return {readline_input_event::kind::end_of_input, {}};
+  }
+
+  bool readline_line_cancelled ()
+  {
+    return enabled () && m_instance->readline_line_cancelled ();
+  }
+
+  bool wait_for_gui_ready (int timeout_ms)
+  {
+    return ! enabled () || m_instance->wait_for_gui_ready (timeout_ms);
   }
 
   bool register_documentation (const std::string& file)

@@ -34,8 +34,11 @@
 #include <string>
 #include <string_view>
 
+#include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QEvent>
 #include <QGroupBox>
@@ -44,7 +47,9 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTextEdit>
 #include <QTextBlock>
@@ -656,6 +661,31 @@ console::execute_command (const QString& command)
 }
 
 void
+console::copyClipboard ()
+{
+  if (! hasSelectedText ())
+    return;
+
+  QString text = selectedText ();
+  text.replace (QChar::ParagraphSeparator, QLatin1Char ('\n'));
+
+  QApplication::clipboard ()->setText (text);
+}
+
+void
+console::pasteClipboard ()
+{
+  QString text = QApplication::clipboard ()->text ();
+  if (text.isEmpty ())
+    return;
+
+  text.replace ("\r\n", "\n");
+  text.replace ('\r', '\n');
+
+  post_readline_paste_text (text);
+}
+
+void
 console::interrupt ()
 {
   reset_input_method ();
@@ -1084,6 +1114,7 @@ has_altgr_text (QKeyEvent *e)
 //   Ctrl-C           terminal interrupt.  Claimed unconditionally: it
 //                    has to work while a command is running, which is
 //                    exactly when there is no readline session.
+//   Ctrl-Shift-C/V   the console's own copy and paste bindings.
 //   Ctrl-A/R/V/Z     readline editing keys, including type-ahead while a
 //                    command runs.  The console must receive these in
 //                    sequence with the text they edit.
@@ -1099,10 +1130,13 @@ console_owns_shortcut (QKeyEvent *e)
   Qt::KeyboardModifiers mods = e->modifiers ();
 
   if (! (mods & Qt::ControlModifier)
-      || (mods & (Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)))
+      || (mods & (Qt::AltModifier | Qt::MetaModifier)))
     return false;
 
   int key = e->key ();
+
+  if (mods & Qt::ShiftModifier)
+    return key == Qt::Key_C || key == Qt::Key_V;
 
   return (key == Qt::Key_A || key == Qt::Key_C || key == Qt::Key_R
           || key == Qt::Key_V || key == Qt::Key_Z);
@@ -1237,6 +1271,22 @@ console::keyPressEvent (QKeyEvent *e)
                           && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
   bool plain_ctrl = ctrl && ! shift
                     && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
+  bool clipboard_modifiers = ctrl_no_alt_meta && shift;
+#if defined (Q_OS_MACOS)
+  clipboard_modifiers = clipboard_modifiers || mods == Qt::MetaModifier;
+#endif
+
+  if (clipboard_modifiers && e->key () == Qt::Key_C)
+    {
+      copyClipboard ();
+      return;
+    }
+
+  if (clipboard_modifiers && e->key () == Qt::Key_V)
+    {
+      pasteClipboard ();
+      return;
+    }
 
   // Terminal semantics: Ctrl-C interrupts.
   if (plain_ctrl && e->key () == Qt::Key_C)
@@ -1318,6 +1368,63 @@ console::keyPressEvent (QKeyEvent *e)
       }
       break;
     }
+}
+
+void
+console::mousePressEvent (QMouseEvent *e)
+{
+  if (e->button () == Qt::MiddleButton)
+    {
+      QClipboard *clipboard = QApplication::clipboard ();
+      QString text;
+
+      if (clipboard->supportsSelection ())
+        text = clipboard->text (QClipboard::Selection);
+
+      if (! text.isEmpty ())
+        {
+          text.replace ("\r\n", "\n");
+          text.replace ('\r', '\n');
+          post_readline_paste_text (text);
+        }
+
+      e->accept ();
+      return;
+    }
+
+  QsciScintilla::mousePressEvent (e);
+}
+
+void
+console::contextMenuEvent (QContextMenuEvent *e)
+{
+  QMenu menu (this);
+
+#if defined (Q_OS_MACOS)
+  // Octave sets AA_MacDontSwapCtrlAndMeta, so Meta is Command.
+  const auto modifiers = Qt::MetaModifier;
+#else
+  const auto modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+#endif
+
+  QAction *copy_action = menu.addAction (tr ("Copy"), this,
+                                         &console::copyClipboard);
+  copy_action->setShortcut
+    (QKeySequence (modifiers | Qt::Key_C));
+  copy_action->setEnabled (hasSelectedText ());
+
+  QAction *paste_action = menu.addAction (tr ("Paste"), this,
+                                          &console::pasteClipboard);
+  paste_action->setShortcut
+    (QKeySequence (modifiers | Qt::Key_V));
+  paste_action->setEnabled (! QApplication::clipboard ()->text ().isEmpty ());
+
+  menu.addSeparator ();
+
+  menu.addAction (tr ("Select All"), this,
+                  [this] () { selectAll (); });
+
+  menu.exec (e->globalPos ());
 }
 
 OCTAVE_END_NAMESPACE(octave)

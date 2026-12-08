@@ -101,7 +101,13 @@ Q_SIGNALS:
 
 public Q_SLOTS:
 
-  void notice_settings ();
+  void notice_settings () override;
+
+protected Q_SLOTS:
+
+  void copyClipboard () override;
+  void pasteClipboard () override;
+  void selectAll () override;
 
 private:
 

@@ -51,7 +51,9 @@
 #include "event-manager.h"
 
 class QsciScintilla;
+class QContextMenuEvent;
 class QEvent;
+class QMouseEvent;
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
@@ -105,6 +107,8 @@ public Q_SLOTS:
 
   void execute_command (const QString& command);
 
+  void copyClipboard ();
+  void pasteClipboard ();
   void interrupt ();
 
   // Finish resetting composed text before the input queue is cleared.
@@ -131,6 +135,8 @@ protected:
   void keyPressEvent (QKeyEvent *e) override;
   void inputMethodEvent (QInputMethodEvent *e) override;
   QVariant inputMethodQuery (Qt::InputMethodQuery query) const override;
+  void contextMenuEvent (QContextMenuEvent *e) override;
+  void mousePressEvent (QMouseEvent *e) override;
 
 private:
 

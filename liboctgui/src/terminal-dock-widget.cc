@@ -204,6 +204,60 @@ terminal_dock_widget::notice_settings ()
 }
 
 void
+terminal_dock_widget::copyClipboard ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  if (! cmd)
+    return;
+
+  console *con = cmd->get_console ();
+
+  // The main window broadcasts its Edit menu actions to every dock, so
+  // act only when the console really has the keyboard focus -- the same
+  // rule the history and file browser docks follow.  Ctrl-C never gets
+  // here: console::event () claims it as a ShortcutOverride, so the only
+  // ways in are the Edit menu and Ctrl-Shift-C, both of which mean
+  // "copy".
+  if (con && con->hasFocus ())
+    con->copyClipboard ();
+#endif
+}
+
+void
+terminal_dock_widget::pasteClipboard ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  console *con = (cmd ? cmd->get_console () : nullptr);
+
+  if (con && con->hasFocus ())
+    con->pasteClipboard ();
+#endif
+}
+
+void
+terminal_dock_widget::selectAll ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  console *con = (cmd ? cmd->get_console () : nullptr);
+
+  if (con && con->hasFocus ())
+    con->selectAll ();
+#endif
+}
+
+void
 terminal_dock_widget::clear_command_window ()
 {
   if (! m_experimental_terminal_widget)

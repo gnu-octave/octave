@@ -206,6 +206,8 @@ public:
 
   readline_input_event readline_wait_for_input (int timeout_ms, bool defer_paste);
 
+  int readline_read_key (int timeout_ms);
+
   void interrupt_interpreter ();
   void discard_console_output ();
   void listen_for_output (self_listener& listener);
@@ -473,6 +475,9 @@ private:
   // is left for the next one, subject to the Ctrl-C and Ctrl-D handling
   // in readline_end and readline_begin.
   std::deque<readline_input_event> m_readline_input_queue;
+
+  // Unread bytes of the key most recently taken by kbhit.
+  std::deque<char> m_raw_key_bytes;
 
   // True from readline_begin to readline_end.  The GUI's own idea of
   // whether there is a prompt lags behind this one.

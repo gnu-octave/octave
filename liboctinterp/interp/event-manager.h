@@ -268,6 +268,11 @@ public:
                                                         bool /*defer_paste*/)
   { return {readline_input_event::kind::end_of_input, {}}; }
 
+  // Return the next byte of keyboard input for kbhit and pause.
+  // Leave literal pastes for Readline.  Return -1 if there is no byte within
+  // TIMEOUT_MS, or 0 if the GUI is shutting down.
+  virtual int readline_read_key (int /*timeout_ms*/) { return 0; }
+
   // True if the user interrupted Octave after the last session accepted
   // its line.  The interpreter may handle that interrupt before it gets
   // to the line, so it must check this before executing the line.
@@ -680,6 +685,11 @@ public:
     if (enabled ())
       return m_instance->readline_wait_for_input (timeout_ms, defer_paste);
     return {readline_input_event::kind::end_of_input, {}};
+  }
+
+  int readline_read_key (int timeout_ms)
+  {
+    return enabled () ? m_instance->readline_read_key (timeout_ms) : 0;
   }
 
   bool readline_line_cancelled ()

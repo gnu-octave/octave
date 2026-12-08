@@ -780,6 +780,28 @@ pclose (FILE *f)
 int
 kbhit (bool wait)
 {
+  interpreter& interp = __get_interpreter__ ();
+
+  if (interp.experimental_terminal_widget () && application::is_gui_running ())
+    {
+      // Keys typed in the GUI command window do not go to stdin.
+      event_manager& evmgr = interp.get_event_manager ();
+
+      int key = -1;
+
+      do
+        {
+          octave_quit ();
+
+          // Wake up regularly to check for an interrupt.
+          key = evmgr.readline_read_key (wait ? 100 : 0);
+        }
+      while (wait && key < 0);
+
+      // As in a terminal, Enter is read as a newline.
+      return key == '\r' ? '\n' : key;
+    }
+
 #if defined (HAVE__KBHIT) && defined (HAVE__GETCH)
   // This essentially means we are on a Windows system.
 

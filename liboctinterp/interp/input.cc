@@ -551,6 +551,7 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
           octave_rl_callback_sigcleanup ();
 
           // Keep a pasted newline with its text until the edit is applied.
+          // A physical Ctrl-J remains a keystroke available to kbhit.
           bool submit = (session.input.type == kind::paste
                          && ! session.input.replace_from
                          && ! session.input.replace_length

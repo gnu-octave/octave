@@ -34,6 +34,7 @@
 #include <utility>
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QDialog>
 #include <QDir>
 #include <QIcon>
@@ -95,6 +96,14 @@ translate_typeahead_eof (readline_input_event& event)
 {
   if (event.type == readline_input_event::kind::keys && event.text == "\004")
     event.text = "\033[3~";
+}
+
+// A literal paste, including its terminating newline, belongs to Readline.
+static bool
+is_keystroke (const readline_input_event& event)
+{
+  return (event.type == readline_input_event::kind::typed_text
+          || event.type == readline_input_event::kind::keys);
 }
 
 static QStringList
@@ -596,9 +605,11 @@ qt_interpreter_events::readline_begin (const std::string& prompt)
 {
   {
     QMutexLocker autolock (&m_readline_mutex);
-    // A Ctrl-D typed during execution must never signal EOF at the
-    // next prompt.
+    // A Ctrl-D typed during execution can be read by kbhit, but must
+    // never signal EOF at the next prompt.  A partial raw key is also
+    // owned by kbhit (e.g., the trailing bytes of UTF-8 or an arrow).
     std::ranges::for_each (m_readline_input_queue, translate_typeahead_eof);
+    m_raw_key_bytes.clear ();
     m_readline_session_active = true;
   }
 
@@ -713,6 +724,36 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste
   return event;
 }
 
+int
+qt_interpreter_events::readline_read_key (int timeout_ms)
+{
+  QMutexLocker autolock (&m_readline_mutex);
+
+  QDeadlineTimer deadline (timeout_ms);
+
+  while (m_raw_key_bytes.empty ())
+    {
+      if (m_readline_eof)
+        return 0;
+
+      auto it = std::ranges::find_if (m_readline_input_queue, is_keystroke);
+
+      if (it != m_readline_input_queue.end ())
+        {
+          m_raw_key_bytes.assign (it->text.begin (), it->text.end ());
+          m_readline_input_queue.erase (it);
+          break;
+        }
+
+      if (! m_readline_cond.wait (&m_readline_mutex, deadline))
+        return -1;
+    }
+
+  int key = static_cast<unsigned char> (m_raw_key_bytes.front ());
+  m_raw_key_bytes.pop_front ();
+  return key;
+}
+
 void
 qt_interpreter_events::enqueue_readline_input (readline_input_event event,
                                               bool at_prompt)
@@ -764,6 +805,7 @@ void
 qt_interpreter_events::discard_readline_input ()
 {
   m_readline_input_queue.clear ();
+  m_raw_key_bytes.clear ();
 }
 
 bool
@@ -798,6 +840,7 @@ qt_interpreter_events::post_readline_eof ()
 {
   QMutexLocker autolock (&m_readline_mutex);
   m_readline_input_queue.clear ();
+  m_raw_key_bytes.clear ();
   m_readline_eof = true;
   m_readline_cond.wakeAll ();
 }

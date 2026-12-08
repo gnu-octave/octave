@@ -28,8 +28,13 @@
 #if ! defined (octave_self_listener_h)
 #define octave_self_listener_h 1
 
+#include <QByteArray>
 #include <QThread>
-#include <unistd.h>
+
+#include <atomic>
+#include <cstddef>
+#include <string>
+#include <vector>
 
 class self_listener : public QThread
 {
@@ -41,38 +46,41 @@ public:
                           const QString& caller = QString (),
                           QObject *parent = nullptr);
 
-  ~self_listener (void);
+  ~self_listener () override;
+
+  struct redir_stream
+  {
+    int fd;         // File descriptor of stream
+    int old_fd;     // Store file descriptor for restore later
+    int pipe_fd;    // file descriptor of pipe used for redirection
+    qint64 bytes_read = 0;
+
+    int available () const;
+  };
+
+  const std::vector<redir_stream>& streams () const { return m_redir_streams; }
+  int read (std::size_t index, QByteArray& buffer, int count);
 
 Q_SIGNALS:
 
-  void receive_data (const char *buf_stdout, int len_stdout, int fd);
-
-public Q_SLOTS:
-
-private Q_SLOTS:
-
-  void restore_streams (void);
+  void ready_read (std::size_t index);
+  void stopping ();
+  void report_error (const QString& title, const QString& message);
 
 protected:
 
-  void run ();
+  void run () override;
 
 private:
 
+  void stop ();
+  void restore_streams ();
   void error_msg (const QString& msg, const std::string& err_str = std::string ());
 
   QString m_caller;
 
-  struct redir_stream
-  {
-    FILE *stream;   // Stream to be redirected
-    int fd;         // File descriptor of stream
-    int old_fd;     // Store file descriptor for restore later
-    int pipe_fd;    // file descriptor of pipe used for redirection
-  };
-
   std::vector<redir_stream> m_redir_streams;
-  int m_num_fds;
+  std::atomic<bool> m_stopping {false};
 };
 
 #endif

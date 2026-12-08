@@ -26,11 +26,16 @@
 #if ! defined (octave_command_widget_h)
 #define octave_command_widget_h 1
 
+#include <QByteArray>
 #include <QFileSystemWatcher>
 #include <QWidget>
 #include <Qsci/qsciscintilla.h>
 #include <QShortcut>
 #include <QTemporaryFile>
+#include <QtGlobal>
+
+#include <map>
+#include <string>
 
 #include "find-widget.h"
 #include "gui-preferences-sc.h"
@@ -43,11 +48,11 @@
 #include "event-manager.h"
 
 class QsciScintilla;
-class self_listener;
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 class command_widget;
+class qt_interpreter_events;
 
 class console : public QsciScintilla
 {
@@ -57,7 +62,11 @@ public:
 
   console (command_widget *p);
 
+  void set_scrollback_lines (int lines);
+
   void append_string (const QString& string, int style = console_lexer::Default);
+  void append_output_string (const QString& string,
+                             int style = console_lexer::Default);
 
 Q_SIGNALS:
 
@@ -91,6 +100,7 @@ protected:
 
 private:
 
+  void trim_scrollback ();
   void accept_command_line ();
 
   int m_command_position;
@@ -98,6 +108,7 @@ private:
   bool m_text_changed;
   command_widget *m_command_widget;
   QString m_last_key_string;
+  int m_scrollback_lines;
   bool m_find_result_available;
   bool m_find_direction;
   QString m_last_find_inc_result;
@@ -113,7 +124,7 @@ public:
 
   command_widget (QWidget *p);
 
-  ~command_widget (void);
+  void start_listening (qt_interpreter_events& events);
 
   console * get_console ( ) { return m_console; };
 
@@ -137,24 +148,38 @@ Q_SIGNALS:
 
 public Q_SLOTS:
 
-  void process_redirected_streams (const char *buf, int len, int fd);
+  void process_redirected_streams (const QByteArray& bytes, int fd);
 
   void process_input_line (const QString& input_line);
 
   void update_prompt (const QString& prompt);
 
-  void insert_interpreter_output (const QString& msg, int style);
+  void insert_interpreter_output (const QByteArray& bytes, int style);
 
   void notice_settings ();
 
+private Q_SLOTS:
+
+  void discard_pending_output ();
+
 private:
+
+  struct output_parser_state
+  {
+    QByteArray pending_bytes;
+  };
+
+  void append_output_bytes (const QByteArray& bytes, int style,
+                           output_parser_state& state);
 
   bool m_incomplete_parse;
   QString m_prompt;
   console *m_console;
-  QPointer<self_listener> m_listener;
   find_widget *m_find_widget;
   QShortcut *m_find_shortcut;
+
+  std::map<int, output_parser_state> m_redirected_parser_states;
+  std::map<int, output_parser_state> m_interpreter_parser_states;
 };
 
 OCTAVE_END_NAMESPACE(octave)

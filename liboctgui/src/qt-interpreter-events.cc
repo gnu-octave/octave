@@ -27,9 +27,13 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
 #include <iostream>
 #include <sstream>
+#include <string>
+#include <utility>
 
+#include <QByteArray>
 #include <QDialog>
 #include <QDir>
 #include <QIcon>
@@ -37,6 +41,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QThread>
 
 #include "dialog.h"
 #include "gui-preferences-ed.h"
@@ -44,6 +49,7 @@
 #include "octave-qobject.h"
 #include "qt-interpreter-events.h"
 #include "qt-utils.h"
+#include "self-listener.h"
 #include "variable-editor-model.h"
 #if defined (HAVE_QSCINTILLA)
 #  include "console-lexer.h"
@@ -529,7 +535,9 @@ qt_interpreter_events::get_input_from_terminal (const std::string& prompt)
       // currently only works with experimental terminal widget
       QMutexLocker autolock (&m_mutex);
 
-      Q_EMIT get_input_from_terminal_signal (QString::fromStdString (prompt));
+      // Show the prompt after any output that is still queued.
+      post_console_action ([this, msg = QString::fromStdString (prompt)] ()
+                           { Q_EMIT get_input_from_terminal_signal (msg); });
 
       // Wait for user input
       wait ();
@@ -560,12 +568,245 @@ qt_interpreter_events::unregister_documentation (const std::string& file)
   Q_EMIT unregister_documentation_signal (QString::fromStdString (file));
 }
 
+// Console display operations share a FIFO. A prompt, a clear or a style
+// change closes the current batch. Keep at most one Qt delivery posted.
+static constexpr int output_block_size = 32 * 1024;
+static constexpr int max_output_bytes = 8 * output_block_size;
+static constexpr unsigned int max_output_blocks = 256;
+
+void
+qt_interpreter_events::schedule_console_delivery ()
+{
+  // Caller holds m_output_mutex.
+  if (! m_delivery_scheduled)
+    {
+      m_delivery_scheduled = true;
+      QMetaObject::invokeMethod (this, [this] ()
+      {
+        deliver_console_item ();
+
+        QMutexLocker lock (&m_output_mutex);
+        m_delivery_scheduled = false;
+        if (! m_console_queue.empty ())
+          schedule_console_delivery ();
+      }, Qt::QueuedConnection);
+    }
+}
+
+void
+qt_interpreter_events::post_console_action (std::function<void ()> action)
+{
+  QMutexLocker lock (&m_output_mutex);
+  queue_action (std::move (action));
+}
+
+void
+qt_interpreter_events::queue_action (std::function<void ()> action)
+{
+  m_console_queue.push_back ({{}, 0, std::move (action)});
+  schedule_console_delivery ();
+}
+
+void
+qt_interpreter_events::listen_for_output (self_listener& listener)
+{
+  QMutexLocker lock (&m_output_mutex);
+  m_output_listener = &listener;
+  connect (&listener, &self_listener::ready_read, this,
+           [this, &listener] (std::size_t index)
+           {
+             std::unique_lock guard (m_output_mutex);
+             if (m_output_listener == &listener)
+               drain_pipe (guard, index);
+           }, Qt::DirectConnection);
+  connect (&listener, &self_listener::stopping, this, [this, &listener] ()
+  {
+    QMutexLocker guard (&m_output_mutex);
+    if (m_output_listener == &listener)
+      m_output_listener = nullptr;
+    m_output_space.wakeAll ();
+  }, Qt::DirectConnection);
+}
+
+// A queued readiness notification may be stale.  Both the reader and the
+// interpreter check and consume bytes under the mutex that orders the FIFO.
+// Take a finite snapshot so a concurrent writer cannot prolong this flush.
+void
+qt_interpreter_events::drain_pipe (std::unique_lock<QMutex>& lock,
+                                   std::size_t index,
+                                   std::optional<unsigned int> generation)
+{
+  auto listener = m_output_listener;
+  const auto& stream = listener->streams ()[index];
+  qint64 end = stream.bytes_read + stream.available ();
+  while (! m_output_closed && listener && m_output_listener == listener
+         && (! generation || *generation == m_output_generation)
+         && stream.bytes_read < end)
+    {
+      auto [tail, room] = output_buffer (0, stream.fd);
+      if (! room)
+        {
+          wait_for_output_space (lock);
+          continue;
+        }
+
+      int n = listener->read (index, *tail, std::min<qint64> (room, end - stream.bytes_read));
+      if (n <= 0)
+        {
+          if (n < 0)
+            {
+              m_output_listener = nullptr;
+              m_output_space.wakeAll ();
+            }
+          return;
+        }
+      m_output_bytes += n;
+    }
+}
+
+void
+qt_interpreter_events::flush_redirected_output (std::unique_lock<QMutex>& lock,
+                                                std::optional<unsigned int> generation)
+{
+  auto listener = m_output_listener;
+  for (std::size_t i = 0; listener && m_output_listener == listener
+       && i < listener->streams ().size (); ++i)
+    drain_pipe (lock, i, generation);
+}
+
+// Return a batch with space for at least one byte.  All sources share the
+// byte limit.  Also bound the number of draws when tiny writes alternate.
+std::pair<QByteArray *, int>
+qt_interpreter_events::output_buffer (int style, int fd)
+{
+  int room = max_output_bytes - m_output_bytes;
+  if (room == 0)
+    return {};
+
+  if (! m_console_queue.empty ())
+    {
+      auto& tail = m_console_queue.back ();
+      if (! tail.action && tail.style == style && tail.fd == fd
+          && tail.bytes.size () < output_block_size)
+        return {&tail.bytes, std::min<int> (room, output_block_size - tail.bytes.size ())};
+    }
+
+  auto& blocks = (fd < 0 ? m_interpreter_blocks : m_redirected_blocks);
+  if (blocks == max_output_blocks)
+    return {};
+  m_console_queue.push_back ({{}, style, {}, fd});
+  ++blocks;
+  schedule_console_delivery ();
+  return {&m_console_queue.back ().bytes, std::min (room, output_block_size)};
+}
+
+void
+qt_interpreter_events::wait_for_output_space (std::unique_lock<QMutex>& lock)
+{
+  if (QThread::currentThread () == thread ())
+    {
+      // A GUI-thread writer can make room by drawing the oldest item.
+      lock.unlock ();
+      deliver_console_item ();
+      lock.lock ();
+    }
+  else
+    m_output_space.wait (&m_output_mutex);
+}
+
+void
+qt_interpreter_events::post_output (std::string_view bytes, int style)
+{
+  std::unique_lock lock (m_output_mutex);
+  const unsigned int generation = m_output_generation;
+  flush_redirected_output (lock, generation);
+
+  while (! bytes.empty () && generation == m_output_generation && ! m_output_closed)
+    {
+      auto [tail, room] = output_buffer (style, -1);
+      if (! room)
+        {
+          wait_for_output_space (lock);
+          continue;
+        }
+
+      int count = std::min<std::size_t> (bytes.size (), room);
+      tail->append (bytes.data (), count);
+      m_output_bytes += count;
+      bytes.remove_prefix (count);
+    }
+}
+
+void
+qt_interpreter_events::deliver_console_item ()
+{
+  console_item next;
+  {
+    QMutexLocker lock (&m_output_mutex);
+    if (m_console_queue.empty ())  // Ctrl-C can discard a scheduled block.
+      return;
+
+    next = std::move (m_console_queue.front ());
+    m_console_queue.pop_front ();
+    if (! next.action)
+      {
+        auto& blocks = (next.fd < 0 ? m_interpreter_blocks : m_redirected_blocks);
+        --blocks;
+        m_output_bytes -= next.bytes.size ();
+        if (m_output_bytes <= max_output_bytes / 2
+            && m_interpreter_blocks <= max_output_blocks / 2
+            && m_redirected_blocks <= max_output_blocks / 2)
+          m_output_space.wakeAll ();
+      }
+  }
+
+  if (next.action)
+    next.action ();
+  else if (next.fd >= 0)
+    Q_EMIT redirected_output_signal (next.bytes, next.fd);
+  else
+    Q_EMIT interpreter_output_signal (next.bytes, next.style);
+}
+
+void
+qt_interpreter_events::discard_console_output ()
+{
+  QMutexLocker lock (&m_output_mutex);
+  ++m_output_generation;
+  std::erase_if (m_console_queue, [this] (const console_item& item)
+  {
+    if (item.action || item.fd >= 0)
+      return false;
+    --m_interpreter_blocks;
+    m_output_bytes -= item.bytes.size ();
+    return true;
+  });
+  m_output_space.wakeAll ();
+}
+
+void
+qt_interpreter_events::close_console_output ()
+{
+  // aboutToQuit: Qt may never deliver another event.
+  QMutexLocker lock (&m_output_mutex);
+  m_output_closed = true;
+  m_output_space.wakeAll ();
+}
+
+void
+qt_interpreter_events::post_command_line (const QString& command)
+{
+  // Show the prompt after any output that is still queued.
+  post_console_action ([this, command] ()
+                       { Q_EMIT new_command_line_signal (command); });
+}
+
 void
 qt_interpreter_events::interpreter_output (const std::string& msg)
 {
   if (m_octave_qobj.experimental_terminal_widget ()
       && m_octave_qobj.have_terminal_window ())
-    Q_EMIT interpreter_output_signal (QString::fromStdString (msg));
+    post_output (msg);
   else
     {
       // FIXME: is this the correct thing to do?
@@ -583,14 +824,13 @@ qt_interpreter_events::display_exception (const execution_exception& ee,
       // Output the exception message
       std::ostringstream buf;
       ee.display (buf);
-      Q_EMIT interpreter_output_signal (QString::fromStdString (buf.str ()),
 #if defined (HAVE_QSCINTILLA)
-                                        console_lexer::Error);
+      post_output (buf.str (), console_lexer::Error);
 #else
-                                        100);
+      post_output (buf.str (), 100);
 #endif
       // Create w new command line
-      Q_EMIT new_command_line_signal ();
+      post_command_line ();
     }
   else
     {

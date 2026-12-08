@@ -29,6 +29,10 @@
 
 #if defined (HAVE_QSCINTILLA)
 
+#include <algorithm>
+#include <string>
+
+#include <QByteArray>
 #include <QDir>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -48,6 +52,7 @@
 
 #include "command-widget.h"
 #include "self-listener.h"
+#include "qt-interpreter-events.h"
 
 #include "cmd-edit.h"
 #include "event-manager.h"
@@ -60,18 +65,60 @@
 #include "oct-env.h"
 #include "version.h"
 
-
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 static const int stdout_fileno = octave_stdout_fileno ();
 static const int stderr_fileno = octave_stderr_fileno ();
+
+// Console output arrives in blocks of limited size (see output_block_size
+// in qt-interpreter-events.cc), so a multi-byte UTF-8 character can be
+// split across two blocks.  Return the number of trailing bytes that form an
+// incomplete (truncated) UTF-8 sequence so the caller can hold them back
+// and prepend them to the next chunk; otherwise QString::fromUtf8 would
+// turn the split character into replacement glyphs.  Returns 0 when the
+// buffer already ends on a character boundary or ends with bytes we
+// can't interpret (let fromUtf8 substitute in that case).
+static int
+terminal_incomplete_utf8_tail_length (const QByteArray& bytes)
+{
+  int n = bytes.size ();
+
+  // Walk back over up to three trailing continuation bytes (10xxxxxx).
+  int cont = 0;
+  while (cont < 3 && cont < n
+         && (static_cast<unsigned char> (bytes[n - 1 - cont]) & 0xc0) == 0x80)
+    cont++;
+
+  int lead_pos = n - 1 - cont;
+  if (lead_pos < 0)
+    return 0;  // nothing but continuation bytes: malformed, don't hold
+
+  unsigned char lead = static_cast<unsigned char> (bytes[lead_pos]);
+
+  int expected;
+  if ((lead & 0x80) == 0x00)
+    expected = 1;             // ASCII -- already complete
+  else if ((lead & 0xe0) == 0xc0)
+    expected = 2;
+  else if ((lead & 0xf0) == 0xe0)
+    expected = 3;
+  else if ((lead & 0xf8) == 0xf0)
+    expected = 4;
+  else
+    return 0;                 // not a valid lead byte; don't hold
+
+  int have = cont + 1;        // lead byte plus its trailing continuations
+  return have < expected ? have : 0;
+}
 
 command_widget::command_widget (QWidget *p)
   : QWidget (p), m_incomplete_parse (false),
     m_prompt (QString ()),
     m_console (new console (this)),
     m_find_widget (new find_widget (false, this)),
-    m_find_shortcut (new QShortcut (this))
+    m_find_shortcut (new QShortcut (this)),
+    m_redirected_parser_states (),
+    m_interpreter_parser_states ()
 {
   QPushButton *pause_button = new QPushButton (tr("Pause"), this);
   QPushButton *stop_button = new QPushButton (tr("Stop"), this);
@@ -110,13 +157,12 @@ command_widget::command_widget (QWidget *p)
            this, &command_widget::interpreter_resume);
 
   connect (stop_button, &QPushButton::clicked,
+           this, &command_widget::discard_pending_output);
+  connect (stop_button, &QPushButton::clicked,
            this, &command_widget::interpreter_stop);
 
   connect (this, &command_widget::update_prompt_signal,
            this, &command_widget::update_prompt);
-
-  connect (this, &command_widget::new_command_line_signal,
-           m_console, &console::new_command_line);
 
   connect (m_console, qOverload<const fcn_callback&> (&console::interpreter_event),
            this, qOverload<const fcn_callback&> (&command_widget::interpreter_event));
@@ -128,44 +174,59 @@ command_widget::command_widget (QWidget *p)
   connect (m_find_shortcut, &QShortcut::activated,
            m_find_widget, &find_widget::activate_find);
 
-  // The self_listener object executes in a separate thread.  It
-  // captures output and emits a Qt signal to provide access to the
-  // captured output.  See TODO comment in self-listener.cc
-  m_listener = new self_listener (std::vector<int> {stdout_fileno, stderr_fileno},
-                                  QString (tr ("Command Widget")));
-
-  // Connect the listener thread to the command widget function that
-  // inserts text into the command widget.
-  connect (m_listener, &self_listener::receive_data,
-           this, &command_widget::process_redirected_streams,
-           Qt::BlockingQueuedConnection);
-
-  m_listener->start ();
-
   insert_interpreter_output (
-    QString::fromStdString (octave_startup_message () + "\n "),
+    QByteArray::fromStdString (octave_startup_message () + "\n"),
     console_lexer::Default);
 }
 
-command_widget::~command_widget ()
+void
+command_widget::start_listening (qt_interpreter_events& events)
 {
-  // m_listener is a guarded pointer and therefore null if already destroyed
-  if (m_listener && m_listener->isRunning ())
-    m_listener->terminate ();
+  auto *listener = new self_listener ({stdout_fileno, stderr_fileno},
+                                      tr ("Command Widget"), this);
+  connect (&events, &qt_interpreter_events::redirected_output_signal,
+           this, &command_widget::process_redirected_streams);
+  events.listen_for_output (*listener);
+  listener->start ();
 }
 
 void
-command_widget::process_redirected_streams (const char *buf, int len, int fd)
+command_widget::process_redirected_streams (const QByteArray& bytes, int fd)
 {
-  int style;
+  int style = (fd == stderr_fileno
+               ? console_lexer::Error : console_lexer::Default);
+  append_output_bytes (bytes, style, m_redirected_parser_states[fd]);
+}
 
-  if (fd == stderr_fileno)
-    style = console_lexer::Error;
-  else
-    style = console_lexer::Default;
+void
+command_widget::discard_pending_output ()
+{
+  // Redirected bytes remain in the pipe or FIFO across an interrupt.
+  // Preserve a partial UTF-8 character.
+  m_interpreter_parser_states.clear ();
+}
 
-  m_console->append_string (
-    QString::fromStdString (std::string (buf, len)), style);
+void
+command_widget::append_output_bytes (const QByteArray& bytes_arg, int style,
+                                     output_parser_state& state)
+{
+  if (bytes_arg.isEmpty ())
+    return;
+
+  QByteArray bytes = state.pending_bytes + bytes_arg;
+  state.pending_bytes.clear ();
+
+  // Hold back a UTF-8 character truncated by the read boundary; it is
+  // prepended to the next chunk above.
+  int hold = terminal_incomplete_utf8_tail_length (bytes);
+  if (hold > 0)
+    {
+      state.pending_bytes = bytes.right (hold);
+      bytes.chop (hold);
+    }
+
+  if (! bytes.isEmpty ())
+    m_console->append_output_string (QString::fromUtf8 (bytes), style);
 }
 
 void
@@ -211,9 +272,9 @@ command_widget::prompt ()
 }
 
 void
-command_widget::insert_interpreter_output (const QString& msg, int style)
+command_widget::insert_interpreter_output (const QByteArray& bytes, int style)
 {
-  m_console->append_string (msg, style);
+  append_output_bytes (bytes, style, m_interpreter_parser_states[style]);
 }
 
 void
@@ -257,6 +318,8 @@ void
 command_widget::notice_settings ()
 {
   gui_settings settings;
+
+  m_console->set_scrollback_lines (settings.int_value (cs_hist_buffer));
 
   // Set terminal font:
   QFont term_font = QFont ();
@@ -303,6 +366,7 @@ console::console (command_widget *p)
     m_text_changed (false),
     m_command_widget (p),
     m_last_key_string (QString ()),
+    m_scrollback_lines (gui_settings ().int_value (cs_hist_buffer)),
     m_find_result_available (false),
     m_find_direction (false),
     m_last_find_inc_result (QString ()),
@@ -406,20 +470,61 @@ console::finish_input_from_terminal ()
 void
 console::append_string (const QString& string, int style)
 {
-  size_t pos_begin = text ().length ();
-
   setReadOnly (false);
 
-  append (string);
+  const QByteArray utf8 = string.toUtf8 ();
+  int start = length ();
+  SendScintilla (SCI_APPENDTEXT, utf8.size (), utf8.constData ());
+  SendScintilla (SCI_STARTSTYLING, start);
+  SendScintilla (SCI_SETSTYLING, length () - start, style);
+  SendScintilla (SCI_GOTOPOS, length ());
+}
 
-  size_t pos_end = text ().length ();
+void
+console::set_scrollback_lines (int lines)
+{
+  m_scrollback_lines = lines;
+  trim_scrollback ();
+}
 
-  SendScintilla (QsciScintillaBase::SCI_SETSTYLING, pos_end - pos_begin, style);
+void
+console::trim_scrollback ()
+{
+  // Keep the visible screen in addition to the configured history. A
+  // stream without newlines also needs a byte limit.
+  int end = length ();
+  if (end <= 0)
+    return;
 
-  int line, index;
-  lineIndexFromPosition (pos_end, &line, &index);
+  int last = SendScintilla (SCI_LINEFROMPOSITION, end);
+  int screen = std::max (1L, SendScintilla (SCI_LINESONSCREEN));
+  int excess = std::max (0, last - screen) - std::max (0, m_scrollback_lines);
+  int cut = excess > 0 ? SendScintilla (SCI_POSITIONFROMLINE, excess) : 0;
+  constexpr int max_bytes = 1024 * 1024;
+  if (end - cut > max_bytes)
+    {
+      // Step to a UTF-8 boundary even if the first retained line itself
+      // is longer than the budget.
+      cut = SendScintilla (SCI_POSITIONAFTER, end - max_bytes);
+    }
 
-  setCursorPosition (line, index);
+  if (cut > 0)
+    {
+      bool read_only = isReadOnly ();
+      setReadOnly (false);
+      SendScintilla (SCI_DELETERANGE, 0, cut);
+      // Undo must not keep, or restore, the discarded output.
+      SendScintilla (SCI_EMPTYUNDOBUFFER);
+      setReadOnly (read_only);
+      m_command_position = std::max (0, m_command_position - cut);
+    }
+}
+
+void
+console::append_output_string (const QString& string, int style)
+{
+  append_string (string, style);
+  trim_scrollback ();
 }
 
 // Cursor position changed: Are we in the command line or not?

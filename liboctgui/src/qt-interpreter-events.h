@@ -28,21 +28,31 @@
 
 #include "octave-config.h"
 
+#include <deque>
+#include <functional>
 #include <list>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "event-manager.h"
 #include "ov.h"
 
+#include <QByteArray>
 #include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QPair>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QWaitCondition>
 #include "dialog.h"
+
+class self_listener;
 
 // Defined for purposes of sending QList<int> as part of signal.
 typedef QList<int> QIntList;
@@ -177,6 +187,10 @@ public:
   // widget.
   std::string get_input_from_terminal (const std::string& prompt);
 
+  void discard_console_output ();
+  void listen_for_output (self_listener& listener);
+  void close_console_output ();
+
   void register_documentation (const std::string& file);
 
   void unregister_documentation (const std::string& file);
@@ -243,6 +257,8 @@ public Q_SLOTS:
   void gui_preference_slot (const QString& key, const QString& value);
 
   void finished_input_from_terminal (const QString& input);
+
+  void post_command_line (const QString& command = QString ());
 
 Q_SIGNALS:
 
@@ -318,8 +334,9 @@ Q_SIGNALS:
   void show_community_news_signal (int serial);
   void show_release_notes_signal ();
 
-  // Note: the next two signals are currently not used by the old terminal widget.
-  void interpreter_output_signal (const QString& msg, int style = 0);
+  // Output for the experimental terminal.
+  void redirected_output_signal (const QByteArray& bytes, int fd);
+  void interpreter_output_signal (const QByteArray& msg, int style = 0);
   void new_command_line_signal (const QString& msg = QString ());
 
   void gui_status_update_signal (const QString& feature, const QString& status);
@@ -346,6 +363,37 @@ private:
   void insert_debugger_pointer (const std::string& file, int line);
 
   void delete_debugger_pointer (const std::string& file, int line);
+
+  struct console_item
+  {
+    QByteArray bytes;
+    int style = 0;
+    std::function<void ()> action;
+    int fd = -1;  // A pipe descriptor for redirected output.
+  };
+
+  void post_console_action (std::function<void ()> action);
+  void queue_action (std::function<void ()> action);
+  void flush_redirected_output (std::unique_lock<QMutex>& lock,
+                                std::optional<unsigned int> generation = {});
+  void drain_pipe (std::unique_lock<QMutex>& lock, std::size_t index,
+                   std::optional<unsigned int> generation = {});
+  std::pair<QByteArray *, int> output_buffer (int style, int fd);
+  void wait_for_output_space (std::unique_lock<QMutex>& lock);
+  void post_output (std::string_view bytes, int style = 0);
+  void schedule_console_delivery ();
+  void deliver_console_item ();
+
+  QMutex m_output_mutex;
+  QWaitCondition m_output_space;
+  std::deque<console_item> m_console_queue;
+  QPointer<self_listener> m_output_listener;  // Guarded by m_output_mutex.
+  int m_output_bytes = 0;
+  unsigned int m_interpreter_blocks = 0;
+  unsigned int m_redirected_blocks = 0;
+  unsigned int m_output_generation = 0;
+  bool m_delivery_scheduled = false;
+  bool m_output_closed = false;
 
   base_qobject& m_octave_qobj;
 

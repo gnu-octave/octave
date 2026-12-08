@@ -26,6 +26,7 @@
 #if ! defined (octave_terminal_dock_widget_h)
 #define octave_terminal_dock_widget_h 1
 
+#include <QByteArray>
 #include <QString>
 
 #include "octave-dock-widget.h"
@@ -72,7 +73,7 @@ Q_SIGNALS:
 
   void update_prompt_signal (const QString&);
 
-  void interpreter_output_signal (const QString&, int style = 0);
+  void interpreter_output_signal (const QByteArray&, int style = 0);
 
   void new_command_line_signal (const QString& = QString ());
 

@@ -276,6 +276,12 @@ base_qobject::base_qobject (qt_application& app_context, bool gui_app)
 
       connect (qt_link (), &qt_interpreter_events::show_terminal_window_signal,
                this, &base_qobject::show_terminal_window);
+
+      connect (m_qapplication, &QApplication::aboutToQuit, this,
+               [this] ()
+               {
+                 qt_link ()->close_console_output ();
+               }, Qt::DirectConnection);
     }
 
   connect (qt_link (), &qt_interpreter_events::copy_image_to_clipboard_signal,
@@ -570,10 +576,15 @@ base_qobject::terminal_widget (main_window *mw)
           connect (qt_link (), &qt_interpreter_events::new_command_line_signal,
                    m_terminal_widget, &terminal_dock_widget::new_command_line_signal);
 
+          connect (cmd_widget, &command_widget::new_command_line_signal,
+                   qt_link (), &qt_interpreter_events::post_command_line,
+                   Qt::DirectConnection);
+
           connect (mw, &main_window::update_prompt_signal,
                    m_terminal_widget, &terminal_dock_widget::update_prompt_signal);
 
           connect_interpreter_events (cmd_widget);
+          cmd_widget->start_listening (*qt_link ());
 #endif
         }
       else
@@ -1219,7 +1230,10 @@ void
 base_qobject::interpreter_stop ()
 {
   if (m_app_context.experimental_terminal_widget ())
-    m_interpreter_qobj->stop ();
+    {
+      qt_link ()->discard_console_output ();
+      m_interpreter_qobj->stop ();
+    }
 }
 
 void

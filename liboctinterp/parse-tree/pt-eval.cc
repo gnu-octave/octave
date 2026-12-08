@@ -32,6 +32,7 @@
 #include <list>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "cmd-edit.h"
 #include "file-ops.h"
@@ -261,6 +262,60 @@ debugger::server_loop ()
   return exit_status;
 }
 
+// Only a successful interactive parse may release a History block's remaining
+// rows as top-level input.  On Ctrl-C or a parse error, drop the pending rows.
+class gui_command_read
+{
+public:
+  gui_command_read (gui_command_prompt& prompt, bool enabled, event_manager& events)
+    : m_prompt (prompt), m_events (events),
+      m_saved (std::exchange (input_system::command_prompt (), enabled ? &prompt : nullptr))
+  {
+    m_prompt.command.clear ();
+  }
+
+  OCTAVE_DISABLE_COPY_MOVE (gui_command_read)
+
+  ~gui_command_read ()
+  {
+    input_system::command_prompt () = m_saved;
+    if (m_prompt.history_continuation)
+      {
+        m_events.discard_gui_history_rows ();
+        m_prompt.history_continuation = false;
+      }
+  }
+
+  void finish ()
+  {
+    input_system::command_prompt () = nullptr;
+    m_prompt.history_continuation = false;
+  }
+
+private:
+  gui_command_prompt& m_prompt;
+  event_manager& m_events;
+  gui_command_prompt *m_saved;
+};
+
+// Parse all of a submitted selection before allowing any statement to run.
+// The string parser returns one command at a time and diagnoses errors at EOF.
+static std::shared_ptr<tree_statement_list>
+parse_gui_command (const std::string& text, interpreter& interp)
+{
+  parser p (text, interp);
+  auto statements = std::make_shared<tree_statement_list> ();
+  do
+    {
+      p.reset ();
+      p.run ();
+      if (auto part = p.statement_list ())
+        statements->splice (statements->end (), *part);
+    }
+  while (! p.at_end_of_input ());
+  return statements;
+}
+
 void
 debugger::repl (const std::string& prompt_arg)
 {
@@ -430,6 +485,7 @@ debugger::repl (const std::string& prompt_arg)
 
       error_system& es = m_interpreter.get_error_system ();
 
+      gui_command_prompt commands;
       while (m_in_debug_repl)
         {
           if (m_execution_mode == EX_CONTINUE || tw.dbstep_flag ())
@@ -440,6 +496,7 @@ debugger::repl (const std::string& prompt_arg)
 
           try
             {
+              gui_command_read read (commands, gui_readline_debug_repl, evmgr);
               debug_parser.reset ();
 
 #if defined (OCTAVE_ENABLE_COMMAND_LINE_PUSH_PARSER)
@@ -475,6 +532,8 @@ debugger::repl (const std::string& prompt_arg)
               int retval = debug_parser.run ();
 
 #endif
+              if (retval == 0)
+                read.finish ();
               if (command_editor::interrupt (false))
                 {
                   // Break regardless of m_execution_mode value.
@@ -488,7 +547,8 @@ debugger::repl (const std::string& prompt_arg)
                   if (retval == 0)
                     {
                       std::shared_ptr<tree_statement_list> stmt_list
-                        = debug_parser.statement_list ();
+                        = (commands.command.empty () ? debug_parser.statement_list ()
+                           : parse_gui_command (commands.command, m_interpreter));
 
                       if (stmt_list)
                         stmt_list->accept (tw);
@@ -806,6 +866,8 @@ tree_evaluator::repl ()
   else
     repl_parser = std::make_shared<parser> (new lexer (stdin, m_interpreter));
 
+  gui_command_prompt commands;
+
   do
     {
       try
@@ -820,12 +882,15 @@ tree_evaluator::repl ()
               reset_debug_state ();
             }
 
+          gui_command_read read (commands, gui_terminal, m_interpreter.get_event_manager ());
           exit_status = repl_parser->run ();
 
           if (exit_status == 0)
             {
+              read.finish ();
               std::shared_ptr<tree_statement_list>
-                stmt_list = repl_parser->statement_list ();
+                stmt_list = (commands.command.empty () ? repl_parser->statement_list ()
+                             : parse_gui_command (commands.command, m_interpreter));
 
               if (stmt_list)
                 {

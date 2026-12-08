@@ -37,6 +37,7 @@
 #include <chrono>
 #include <queue>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cmd-edit.h"
@@ -375,7 +376,8 @@ input_system::gui_main_prompt_active ()
 
 static std::string
 gui_readline_session (interpreter& interp, const std::string& prompt,
-                      input_prompt purpose, gui_readline_status& status)
+                      input_prompt purpose, gui_readline_status& status,
+                      gui_command_prompt *commands)
 {
   event_manager& evmgr = interp.get_event_manager ();
   auto *outer = s_gui_readline_session;
@@ -444,6 +446,12 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
 
   s_gui_readline_session = &session;
 
+  if (commands && ! commands->history_continuation && commands->draft)
+    {
+      session.draft = std::move (*commands->draft);
+      commands->draft.reset ();
+      session.suspended = true;
+    }
   begin_edit (session);
 
   unwind_action finish_readline
@@ -496,6 +504,23 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
 
           if (session.suspended)
             begin_edit (session);
+          if (commands && (! commands->history_continuation || ! *octave_rl_line_buffer ()))
+            {
+              auto submitted = evmgr.take_gui_command (commands->history_continuation);
+              if (! submitted.text.empty ())
+                {
+                  if (! commands->history_continuation)
+                    commands->draft = save_gui_edit ();
+
+                  session.line = std::move (submitted.text);
+                  if (submitted.history_row)
+                    commands->history_continuation = true;
+                  else
+                    commands->command = session.line;
+                  session.done = true;
+                  break;
+                }
+            }
           next_events = clock::now () + interval;
         }
 
@@ -1279,6 +1304,13 @@ input_system::clear_input_event_hooks ()
   m_input_event_hook_functions.clear ();
 }
 
+gui_command_prompt *&
+input_system::command_prompt ()
+{
+  static thread_local gui_command_prompt *prompt = nullptr;
+  return prompt;
+}
+
 void
 input_system::run_input_event_hooks ()
 {
@@ -1327,10 +1359,12 @@ input_system::gnu_readline (const std::string& s, bool& eof, input_prompt purpos
       || (purpose == input_prompt::user && m_interpreter.experimental_terminal_widget ()
           && application::is_gui_running ()))
     {
+      auto *commands = (purpose == input_prompt::main || purpose == input_prompt::debugger)
+                       ? std::exchange (command_prompt (), nullptr) : nullptr;
       for (;;)
         {
           gui_readline_status status;
-          retval = gui_readline_session (m_interpreter, s, purpose, status);
+          retval = gui_readline_session (m_interpreter, s, purpose, status, commands);
           if (status == gui_readline_status::closed)
             m_interpreter.quit (0, true);
           octave_quit ();
@@ -1341,6 +1375,8 @@ input_system::gnu_readline (const std::string& s, bool& eof, input_prompt purpos
           else
             {
               eof = status == gui_readline_status::eof;
+              if (commands && commands->history_continuation)
+                command_prompt () = commands;
               break;
             }
           // A vetoed quit resumes this reader, including a pending PS2.
@@ -1396,6 +1432,8 @@ base_reader::octave_gets (const std::string& prompt, bool& eof, input_prompt pur
 
   octave_diary << prompt;
 
+  auto *commands = ((purpose == input_prompt::main || purpose == input_prompt::debugger)
+                    ? input_system::command_prompt () : nullptr);
   retval = input_sys.interactive_input (prompt, eof, purpose);
 
   // There is no need to update the load_path cache if there is no
@@ -1439,6 +1477,11 @@ base_reader::octave_gets (const std::string& prompt, bool& eof, input_prompt pur
 
   if (m_interpreter.interactive ())
     evmgr.post_input_event ();
+
+  // The REPL evaluates a submitted source as one complete program.  Its
+  // interactive parser has no line to consume for this turn.
+  if (commands && ! commands->command.empty ())
+    return "\n";
 
   return retval;
 }
@@ -1551,7 +1594,13 @@ terminal_reader::get_input (const std::string& prompt, bool& eof)
 
   eof = false;
 
-  if (m_input_queue.empty ())
+  if (! m_input_queue.empty ())
+    {
+      // A buffered paste can supply the first line of a new command.
+      // Any subsequent GUI read in this parse is a continuation.
+      input_system::command_prompt () = nullptr;
+    }
+  else
     {
       std::string input = octave_gets (prompt, m_eof, m_purpose);
 

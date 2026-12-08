@@ -65,6 +65,12 @@ struct readline_input_event
   int replace_length = 0;
 };
 
+struct gui_terminal_command
+{
+  std::string text;
+  bool history_row = false;
+};
+
 class execution_exception;
 class symbol_info_list;
 
@@ -404,6 +410,12 @@ public:
   // way for the GUI to queue interpreter functions for execution.
   // The queued functions are executed when the interpreter is
   // otherwise idle.
+
+  // Interpreter thread only.  Only History rows can continue a block
+  // started by another History row.
+  OCTINTERP_API void queue_gui_command (std::string text, bool history_row = false);
+  gui_terminal_command take_gui_command (bool history_only);
+  void discard_gui_history_rows ();
 
   void push_event_queue ();
   void pop_event_queue ();
@@ -893,7 +905,8 @@ protected:
   // (dbcont or dbstep, for example) we pop the queue and return to
   // the previous point of execution.
 
-  std::stack<std::shared_ptr<event_queue>> m_gui_event_queue;
+  struct gui_event_queue;
+  std::stack<std::shared_ptr<gui_event_queue>> m_gui_event_queue;
 
   bool m_debugging;
   bool m_link_enabled;

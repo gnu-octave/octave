@@ -33,6 +33,7 @@
 #include <cstdio>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -64,6 +65,14 @@ struct gui_readline_draft
   int point = 0;
   int mark = 0;
   int history_pos = -1;
+};
+
+// Each REPL, including a nested debugger, owns its unfinished edit.
+struct gui_command_prompt
+{
+  bool history_continuation = false;
+  std::optional<gui_readline_draft> draft;
+  std::string command;
 };
 
 struct debugger_prompt_wakeup { };
@@ -196,6 +205,10 @@ public:
   void clear_input_event_hooks ();
 
   void run_input_event_hooks ();
+
+  // Accessed only on the interpreter thread.  A primary prompt claims the
+  // command slot.  A History row keeps it available for its continuations.
+  static gui_command_prompt *& command_prompt ();
 
   static bool inside_gui_readline ();
   static bool gui_main_prompt_active ();

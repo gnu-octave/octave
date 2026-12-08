@@ -105,8 +105,6 @@ public Q_SLOTS:
 
   void move_cursor_to_end ();
 
-  void execute_command (const QString& command);
-
   void copyClipboard ();
   void pasteClipboard ();
   void interrupt ();

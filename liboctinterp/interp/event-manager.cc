@@ -27,7 +27,9 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
 #include <iostream>
+#include <utility>
 
 #include "builtin-defun-decls.h"
 #include "cmd-edit.h"
@@ -65,6 +67,13 @@ interpreter_events::display_exception (const execution_exception& ee,
 
   ee.display (std::cerr);
 }
+
+// Only the interpreter thread accesses the submitted commands.  A nested
+// debugger gets its own queue along with its posted interpreter events.
+struct event_manager::gui_event_queue : public event_queue
+{
+  std::list<gui_terminal_command> commands;
+};
 
 event_manager::event_manager (interpreter& interp)
   : m_event_queue_mutex (new mutex ()), m_gui_event_queue (),
@@ -142,9 +151,38 @@ event_manager::discard_events ()
 }
 
 void
+event_manager::queue_gui_command (std::string text, bool history_row)
+{
+  m_gui_event_queue.top ()->commands.push_back ({std::move (text), history_row});
+}
+
+gui_terminal_command
+event_manager::take_gui_command (bool history_only)
+{
+  auto& commands = m_gui_event_queue.top ()->commands;
+  auto it = commands.begin ();
+  if (history_only)
+    it = std::find_if (it, commands.end (), [] (const auto& cmd) { return cmd.history_row; });
+
+  if (it == commands.end ())
+    return {};
+
+  auto command = std::move (*it);
+  commands.erase (it);
+  return command;
+}
+
+void
+event_manager::discard_gui_history_rows ()
+{
+  auto& commands = m_gui_event_queue.top ()->commands;
+  commands.remove_if ([] (const auto& cmd) { return cmd.history_row; });
+}
+
+void
 event_manager::push_event_queue ()
 {
-  std::shared_ptr<event_queue> evq (new event_queue ());
+  auto evq = std::make_shared<gui_event_queue> ();
 
   autolock guard (*m_event_queue_mutex);
 
@@ -167,13 +205,15 @@ event_manager::pop_event_queue ()
   // is left in that queue, which must not happen under the mutex.  This
   // runs on the interpreter thread, which is where those leftovers
   // belong -- see the note above post_event.
-  std::shared_ptr<event_queue> evq;
+  std::shared_ptr<gui_event_queue> evq;
 
   {
     autolock guard (*m_event_queue_mutex);
 
     evq = m_gui_event_queue.top ();
     m_gui_event_queue.pop ();
+    auto& outer = m_gui_event_queue.top ()->commands;
+    outer.splice (outer.end (), evq->commands);
   }
 }
 

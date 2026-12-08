@@ -646,20 +646,6 @@ void
 console::finish_input_from_terminal ()
 { }
 
-// Inject COMMAND into the active readline session as if the user had
-// typed it.  No-op if no session is active.
-void
-console::execute_command (const QString& command)
-{
-  if (command.trimmed ().isEmpty ())
-    return;
-
-  if (! m_readline_active)
-    return;
-
-  post_readline_paste_text (command + '\n');
-}
-
 void
 console::copyClipboard ()
 {

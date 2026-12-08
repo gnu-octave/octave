@@ -78,8 +78,6 @@ Q_SIGNALS:
 
   void interpreter_output_signal (const QByteArray&, int style = 0);
 
-  void execute_command_signal (const QString&);
-
   void get_input_from_terminal_signal (const QString& prompt);
   void finished_input_from_terminal_signal (const QString& input);
   void clear_command_window_signal ();

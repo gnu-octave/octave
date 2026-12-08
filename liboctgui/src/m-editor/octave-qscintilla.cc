@@ -66,6 +66,7 @@
 #include "cmd-edit.h"
 #include "interpreter-private.h"
 #include "interpreter.h"
+#include "octave.h"
 #include "oct-env.h"
 
 // Return true if CANDIDATE is a "closing" that matches OPENING,
@@ -370,9 +371,10 @@ octave_qscintilla::context_run ()
     {
       contextmenu_run (true);
 
-      Q_EMIT interpreter_event
-      ([] (interpreter&)
-      { command_editor::erase_empty_line (false); });
+      if (! application::app ()->experimental_terminal_widget ())
+        Q_EMIT interpreter_event
+        ([] (interpreter&)
+        { command_editor::erase_empty_line (false); });
     }
 }
 
@@ -910,6 +912,13 @@ octave_qscintilla::contextmenu_run (bool)
       // Add codeline
       code += line + "\n";
       hist += line_history + "\n";
+    }
+
+  if (application::app ()->experimental_terminal_widget ())
+    {
+      code.chop (1);  // The console terminates the submitted command.
+      Q_EMIT execute_command_in_terminal_signal (code);
+      return;
     }
 
   octave_stdout << hist.toStdString ();

@@ -28,6 +28,7 @@
 #endif
 
 #include <cstdlib>
+#include <sstream>
 
 #include <QAction>
 #include <QApplication>
@@ -278,9 +279,6 @@ main_window::adopt_terminal_widget ()
     }
   else
     {
-      connect (this, &main_window::execute_command_signal,
-               m_command_window, &terminal_dock_widget::execute_command_signal);
-
       connect (this, &main_window::get_input_from_terminal_signal,
                m_command_window, &terminal_dock_widget::get_input_from_terminal_signal);
 
@@ -347,8 +345,8 @@ main_window::adopt_history_widget ()
   connect (m_history_window, &history_dock_widget::command_create_script,
            this, &main_window::new_file_signal);
 
-  connect (m_history_window, &history_dock_widget::command_double_clicked,
-           this, &main_window::execute_command_in_terminal);
+  connect (m_history_window, &history_dock_widget::run_history,
+           this, &main_window::run_history);
 }
 
 void
@@ -1154,11 +1152,42 @@ main_window::accept_directory_line_edit ()
 }
 
 void
+main_window::run_history (const QStringList& rows)
+{
+  if (! m_octave_qobj.experimental_terminal_widget ())
+    {
+      for (const auto& row : rows)
+        execute_command_in_terminal (row);
+      return;
+    }
+
+  Q_EMIT interpreter_event
+    ([rows] (interpreter& interp)
+     {
+       // An in-memory History entry can contain several physical lines.
+       auto& events = interp.get_event_manager ();
+       for (const auto& row : rows)
+         {
+           std::istringstream entry (row.toStdString ());
+           std::string line;
+           while (std::getline (entry, line))
+             events.queue_gui_command (line.empty () ? "\n" : line, true);
+         }
+     });
+  focus_console_after_command ();
+}
+
+void
 main_window::execute_command_in_terminal (const QString& command)
 {
   if (m_octave_qobj.experimental_terminal_widget ())
     {
-      Q_EMIT execute_command_signal (command);
+      if (! command.trimmed ().isEmpty ())
+        Q_EMIT interpreter_event
+          ([command] (interpreter& interp)
+           {
+             interp.get_event_manager ().queue_gui_command (command.toStdString ());
+           });
     }
   else
     {
@@ -1192,7 +1221,9 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
        function_name.chop (info.suffix ().length () + 1);
        std::string file_path = info.absoluteFilePath ().toStdString ();
 
-       std::string pending_input = command_editor::get_current_line ();
+       std::string pending_input;
+       if (! m_octave_qobj.experimental_terminal_widget ())
+         pending_input = command_editor::get_current_line ();
 
        if (valid_identifier (function_name.toStdString ()))
          {
@@ -1220,7 +1251,7 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
                cmd = cmd + function_name;
 
                if (m_octave_qobj.experimental_terminal_widget ())
-                 Q_EMIT execute_command_signal (cmd);
+                 interp.get_event_manager ().queue_gui_command (cmd.toStdString ());
                else
                  command_editor::replace_line (cmd.toStdString ());
              }
@@ -1232,8 +1263,17 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
 
            if (opts == ED_RUN_FILE)
              {
-               interp.source_file (file_path);
-               command_editor::replace_line ("");
+               if (m_octave_qobj.experimental_terminal_widget ())
+                 {
+                   QString path = info.absoluteFilePath ();
+                   QString cmd = "source ('" + path.replace ("'", "''") + "')";
+                   interp.get_event_manager ().queue_gui_command (cmd.toStdString ());
+                 }
+               else
+                 {
+                   interp.source_file (file_path);
+                   command_editor::replace_line ("");
+                 }
              }
          }
 

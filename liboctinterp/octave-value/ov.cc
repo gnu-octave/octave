@@ -3393,27 +3393,21 @@ colon_op (const octave_value& base, const octave_value& increment_arg,
 
       symbol_table& symtab = interp.get_symbol_table ();
 
-      // An enumeration class has no colon operator unless it defines one,
-      // even an enumeration class derived from a built-in class.
+      // Only a colon method of the class that dispatch selects defines the
+      // colon operator for objects: the built-in colon function would call
+      // this function again.
 
-      for (const octave_value *arg : {&base, &increment_arg, &limit})
-        {
-          if (arg->is_classdef_object ()
-              && arg->classdef_object_value ()->is_enum_value ()
-              && symtab.find_method ("colon",
-                                     arg->class_name ()).is_undefined ())
-            error ("colon operator not defined for the enumeration class '%s'",
-                   arg->class_name ().c_str ());
-        }
+      std::string dispatch_type = get_dispatch_type (tmp1);
 
-      octave_value fcn = symtab.find_function ("colon", tmp1);
+      octave_value fcn = symtab.find_method ("colon", dispatch_type);
 
-      if (fcn.is_defined ())
-        {
-          octave_value_list tmp2 = interp.feval (fcn, tmp1, 1);
+      if (fcn.is_undefined ())
+        error ("colon method not defined for class %s",
+               dispatch_type.c_str ());
 
-          return tmp2(0);
-        }
+      octave_value_list tmp2 = interp.feval (fcn, tmp1, 1);
+
+      return tmp2(0);
     }
 
   octave_value increment

@@ -3380,3 +3380,11 @@
 %! x = [class_empty_plain.empty(), class_empty_plain()];
 %! assert (class (x), "class_empty_plain");
 %! assert (size (x), [1, 1]);
+
+## The colon operator is an error for a class without a colon method.
+%!error <colon method not defined for class foo_value_class> 1:foo_value_class ()
+%!error <colon method not defined for class foo_value_class> foo_value_class ():5
+%!error <colon method not defined for class foo_value_class>
+%! 1:2:foo_value_class ();
+%!error <colon method not defined for class foo_value_class>
+%! colon (1, foo_value_class ());

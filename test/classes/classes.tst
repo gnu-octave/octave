@@ -435,3 +435,7 @@
 %!assert <*44334> (isequal (st, st))
 %!assert <*44498> (not (isscalar (st)))
 %!assert <*44498> (not (isvector (st)))
+
+## The colon operator is an error for a class without a colon method.
+%!error <colon method not defined for class Snork> 1:Snork ()
+%!error <colon method not defined for class Snork> colon (Snork (), 3)

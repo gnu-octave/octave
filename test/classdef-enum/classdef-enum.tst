@@ -1348,11 +1348,11 @@
 %! assert (a, [true, false]);
 %!error <binary operator '\+' not implemented for 'int32 scalar' by 'int8 scalar' operations>
 %! x = Level.High + int8 (1);
-%!error <colon operator not defined for the enumeration class 'Level'>
+%!error <colon method not defined for class Level>
 %! x = 1:Level.High;
-%!error <colon operator not defined for the enumeration class 'Level'>
+%!error <colon method not defined for class Level>
 %! x = Level.Low:Level.High;
-%!error <colon operator not defined for the enumeration class 'Color'>
+%!error <colon method not defined for class Color>
 %! x = 1:Color.Red;
 %!assert (IntColon.A:IntColon.B, "own colon")
 

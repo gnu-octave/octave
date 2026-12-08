@@ -81,7 +81,7 @@ octave_oncleanup::scalar_map_value () const
 bool
 octave_oncleanup::save_ascii (std::ostream& /* os */)
 {
-  warning ("save: unable to save onCleanup variables, skipping");
+  warning ("save: saving an onCleanup object does not preserve its cleanup task");
 
   return true;
 }
@@ -89,7 +89,7 @@ octave_oncleanup::save_ascii (std::ostream& /* os */)
 bool
 octave_oncleanup::load_ascii (std::istream& /* is */)
 {
-  // Silently skip object that was not saved
+  // The task was not saved.  The object is loaded without a task.
   return true;
 }
 
@@ -97,7 +97,7 @@ bool
 octave_oncleanup::save_binary (std::ostream& /* os */,
                                bool /* save_as_floats */)
 {
-  warning ("save: unable to save onCleanup variables, skipping");
+  warning ("save: saving an onCleanup object does not preserve its cleanup task");
 
   return true;
 }
@@ -106,7 +106,7 @@ bool
 octave_oncleanup::load_binary (std::istream& /* is */, bool /* swap */,
                                octave::mach_info::float_format /* fmt */)
 {
-  // Silently skip object that was not saved
+  // The task was not saved.  The object is loaded without a task.
   return true;
 }
 
@@ -115,7 +115,7 @@ octave_oncleanup::save_hdf5 (octave_hdf5_id /* loc_id */,
                              const char * /* name */,
                              bool /* save_as_floats */)
 {
-  warning ("save: unable to save onCleanup variables, skipping");
+  warning ("save: saving an onCleanup object does not preserve its cleanup task");
 
   return true;
 }
@@ -124,7 +124,7 @@ bool
 octave_oncleanup::load_hdf5 (octave_hdf5_id /* loc_id */,
                              const char * /* name */)
 {
-  // Silently skip object that was not saved
+  // The task was not saved.  The object is loaded without a task.
   return true;
 }
 
@@ -219,6 +219,10 @@ Programming Note: If multiple local @code{onCleanup} variables are created, the
 order in which they are called is unspecified.  For similar functionality
 @xref{The unwind_protect Statement}.
 
+Programming Note: @code{save} does not save @var{function}.  An
+@code{onCleanup} object that is loaded with @code{load} executes nothing upon
+destruction.
+
 Example
 
 @example
@@ -249,6 +253,81 @@ octave:3
 %!   assert ((warning ("query", "__MY_WARNING__")).state, "on");
 %! unwind_protect_cleanup
 %!   warning (old_wstate);
+%! end_unwind_protect
+
+## An onCleanup object is saved without its task, at any depth.
+%!warning <save: saving an onCleanup object does not preserve its cleanup task>
+%! x = onCleanup (@() 1);
+%! savefile = tempname ();
+%! save ("-text", savefile, "x");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (class (S.x), "onCleanup");
+%!   assert (evalc ("disp (S.x)"), "onCleanup ()\n");
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!warning <save: saving an onCleanup object does not preserve its cleanup task>
+%! x = onCleanup (@() 1);
+%! savefile = tempname ();
+%! save ("-binary", savefile, "x");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (class (S.x), "onCleanup");
+%!   assert (evalc ("disp (S.x)"), "onCleanup ()\n");
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_HDF5
+%! warning ("off", "all", "local");
+%! x = onCleanup (@() 1);
+%! savefile = tempname ();
+%! save ("-hdf5", savefile, "x");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (class (S.x), "onCleanup");
+%!   assert (evalc ("disp (S.x)"), "onCleanup ()\n");
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!warning <save: saving an onCleanup object does not preserve its cleanup task>
+%! x = onCleanup (@() 1);
+%! s = struct ("a", x, "b", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-v6", savefile, "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (class (S.x), "onCleanup");
+%!   assert (evalc ("disp (S.x)"), "onCleanup ()\n");
+%!   assert (class (S.s.a), "onCleanup");
+%!   assert (S.s.b, 2);
+%!   assert (class (S.c{1}), "onCleanup");
+%!   assert (S.c{2}, 3);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_ZLIB
+%! warning ("off", "all", "local");
+%! x = onCleanup (@() 1);
+%! s = struct ("a", x, "b", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-v7", savefile, "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (class (S.x), "onCleanup");
+%!   assert (evalc ("disp (S.x)"), "onCleanup ()\n");
+%!   assert (class (S.s.a), "onCleanup");
+%!   assert (S.s.b, 2);
+%!   assert (class (S.c{1}), "onCleanup");
+%!   assert (S.c{2}, 3);
+%! unwind_protect_cleanup
+%!   delete (savefile);
 %! end_unwind_protect
 */
 

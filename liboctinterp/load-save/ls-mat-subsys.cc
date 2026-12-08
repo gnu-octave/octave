@@ -38,6 +38,7 @@
 #include "load-save.h"
 #include "ls-mat-subsys.h"
 #include "ov-classdef.h"
+#include "ov-oncleanup.h"
 
 static uint32_t MIN_FILEWRAPPER_VERSION = 2;
 static uint32_t MCOS_MAGIC_NUMBER = 0xDD000000;
@@ -97,11 +98,13 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 static octave_value
 search_mcos_classdef_objects (const octave_value& val, bool save_mode)
 {
-  if (save_mode && val.is_classdef_object ())
+  if (save_mode && (val.is_classdef_object ()
+                    || val.type_id () == octave_oncleanup::static_type_id ()))
     {
       subsystem_handler *sh = octave::__get_load_save_system__ ().get_subsystem_handler ();
 
-      if (val.classdef_object_value ()->is_enum_value ())
+      if (val.is_classdef_object ()
+          && val.classdef_object_value ()->is_enum_value ())
         return octave_value (sh->mcos_enum_metadata (val, true));
 
       return octave_value (sh->set_mcos_object_metadata (val));
@@ -209,6 +212,27 @@ load_mcos_object (const octave_value& objmetadata, bool as_struct)
       // FIXME: Add compatible implementation of this class.
       if (classname == "function_handle_workspace")
         as_struct = true;
+      else if (classname == "onCleanup")
+        {
+          // Matlab saves an onCleanup object without its task.  Load it as an
+          // onCleanup object without a task.
+          if (nobjects != 1)
+            {
+              warning_with_id ("Octave:load:classdef-not-supported",
+                               "load: array of onCleanup objects cannot be loaded.  Returning as %s",
+                               objmetadata.class_name ().c_str ());
+              return objmetadata;
+            }
+
+          uint32_t obj_id = std::get<uint32_t> (m[0]);
+          if (! lss.is_mcos_object_cache_entry (obj_id))
+            {
+              octave_value ovc (new octave_oncleanup ());
+              lss.set_mcos_object_cache_entry (obj_id, ovc);
+            }
+
+          return lss.get_mcos_object_cache_entry (obj_id);
+        }
       else
         {
           if (sh->is_missing_class (classname))
@@ -1158,8 +1182,23 @@ subsystem_handler::set_mcos_object_metadata (const octave_value& obj)
   uint32_t current_class_id = get_or_create_class_id (namespace_name, class_name);
 
   std::vector<bool> is_new (obj.numel ());
-  std::vector<std::tuple<octave_map, uint32_t, bool>> saveobj_data
-    = obj.classdef_object_value ()->saveobj (is_new);
+  std::vector<std::tuple<octave_map, uint32_t, bool>> saveobj_data;
+
+  if (obj.type_id () == octave_oncleanup::static_type_id ())
+    {
+      // Like Matlab, save an onCleanup object without properties.  Its task
+      // is not saved.  Copies of one onCleanup object share one object ID.
+      warning ("save: saving an onCleanup object does not preserve its cleanup task");
+
+      load_save_system& lss = __get_load_save_system__ ();
+      bool is_new_elem;
+      uint32_t obj_id
+        = lss.get_mcos_object_cache_id (obj.internal_rep (), is_new_elem);
+      is_new[0] = is_new_elem;
+      saveobj_data.emplace_back (octave_map (dim_vector (1, 1)), obj_id, false);
+    }
+  else
+    saveobj_data = obj.classdef_object_value ()->saveobj (is_new);
 
   dim_vector obj_dims = obj.dims ();
   std::vector<uint32_t> actual_object_ids;

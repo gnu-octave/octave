@@ -193,6 +193,12 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   or, for `classdef` arrays, its constructor.  Only a literal `[]` or `''`
   deletes elements of a `classdef` array (bug #61676).
 
+* `save` now saves `onCleanup` objects in MAT-files (`-v6` and `-v7`) as
+  Matlab does, and `load` reads the `onCleanup` objects of MAT-files written
+  by Matlab.  As in Matlab, the cleanup task is not saved, and `save` warns
+  that it is not preserved.  Previously, an `onCleanup` object aborted a save
+  to a MAT-file.
+
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`

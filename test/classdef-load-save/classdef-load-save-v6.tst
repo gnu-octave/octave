@@ -717,6 +717,23 @@
 %!   delete (savefile);
 %! end_unwind_protect
 
+## An onCleanup object in a property is saved without its task
+%!warning <save: saving an onCleanup object does not preserve its cleanup task>
+%! obj = regular_class ();
+%! obj.a = onCleanup (@() 1);
+%! obj.b = 2;
+%! savefile = tempname ();
+%! save ('-v6', savefile, 'obj');
+%! unwind_protect
+%!   clear obj;
+%!   load (savefile);
+%!   assert (class (obj.a), "onCleanup");
+%!   assert (evalc ("disp (obj.a)"), "onCleanup ()\n");
+%!   assert (obj.b, 2);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
 ## A failed save leaves no file behind, and an existing file as it was.
 %!test
 %! a = 1;

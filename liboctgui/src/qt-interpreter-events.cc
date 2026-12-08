@@ -74,6 +74,8 @@
 #include "octave.h"
 #include "ov.h"
 #include "pager.h"
+#include "pt-eval.h"
+#include "sighandlers.h"
 #include "syminfo.h"
 #include "unwind-prot.h"
 #include "utils.h"
@@ -381,17 +383,30 @@ qt_interpreter_events::edit_variable (const std::string& expr,
                                make_variable_editor_data (interp, expr, val));
 }
 
+void
+qt_interpreter_events::executing_finish_script (bool active)
+{
+  QMutexLocker lock (&m_readline_mutex);
+  m_executing_finish_script = active;
+}
+
 bool
 qt_interpreter_events::confirm_shutdown ()
 {
-  QMutexLocker autolock (&m_mutex);
+  QMutexLocker autolock (&m_shutdown_mutex);
+  if (m_readline_shutting_down.load ())
+    return true;
 
+  m_shutdown_decision.reset ();
   Q_EMIT confirm_shutdown_signal ();
 
-  // Wait for result.
-  wait ();
+  // The GUI can close while finish.m runs or while the dialog is queued.
+  // Once its event loop has ended it cannot answer a confirmation request.
+  while (! m_shutdown_decision.has_value ()
+         && ! m_readline_shutting_down.load ())
+    m_shutdown_cond.wait (&m_shutdown_mutex);
 
-  return m_result.toBool ();
+  return m_shutdown_decision.value_or (true);
 }
 
 bool
@@ -689,7 +704,7 @@ qt_interpreter_events::readline_input_available (bool more_input)
 {
   QMutexLocker autolock (&m_readline_mutex);
   if (m_readline_input_queue.empty ())
-    return more_input && m_readline_eof;
+    return more_input && (m_readline_eof || m_readline_quit);
 
   return (more_input
           || m_readline_input_queue.front ().type == readline_input_event::kind::keys);
@@ -700,7 +715,7 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste
 {
   QMutexLocker autolock (&m_readline_mutex);
 
-  while (m_readline_input_queue.empty () && ! m_readline_eof)
+  while (m_readline_input_queue.empty () && ! m_readline_eof && ! m_readline_quit)
     {
       QScopedValueRollback<bool> waiting (m_readline_waiting, true);
       if (timeout_ms < 0)
@@ -714,6 +729,9 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste
   if (m_readline_eof)
     return {readline_input_event::kind::end_of_input, {}};
 
+  if (m_readline_quit)
+    return {readline_input_event::kind::quit, {}};
+
   if (m_readline_input_queue.empty ())
     return {};
 
@@ -724,6 +742,13 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste
   readline_input_event event = std::move (m_readline_input_queue.front ());
   m_readline_input_queue.pop_front ();
   return event;
+}
+
+bool
+qt_interpreter_events::acknowledge_readline_quit ()
+{
+  QMutexLocker lock (&m_readline_mutex);
+  return std::exchange (m_readline_quit, false) && ! m_readline_eof;
 }
 
 int
@@ -838,6 +863,47 @@ qt_interpreter_events::interrupt_interpreter ()
 }
 
 void
+qt_interpreter_events::request_terminal_quit (bool gui_closing)
+{
+  QMutexLocker lock (&m_readline_mutex);
+  if (m_readline_eof)
+    return;
+
+  discard_readline_input ();
+  if (gui_closing)
+    m_readline_eof = true;
+  else
+    m_readline_quit = true;
+  m_readline_cond.wakeAll ();
+
+  if (! gui_closing)
+    {
+      // A prompt can claim the close directly, even from a blocking getc.
+      // Otherwise the interpreter handles it when it next processes events.
+      lock.unlock ();
+      m_octave_qobj.interpreter_event ([] (interpreter& interp)
+      {
+        // Leaving debug> drains its queue from a destructor.  Leave the
+        // request for the next prompt instead of throwing exit_exception there.
+        if (! interp.get_evaluator ().in_debug_repl ()
+            && interp.get_event_manager ().acknowledge_readline_quit ())
+          interp.quit (0, false, false);
+      });
+    }
+  else if (! m_readline_waiting && ! m_executing_finish_script)
+    {
+      QMutexLocker shutdown_lock (&m_shutdown_mutex);
+      if (m_shutdown_decision.has_value ())
+        {
+          // Publish the interrupt before releasing the prompt or a blocked
+          // writer.  The signal watcher may run after the command finishes.
+          record_shutdown_interrupt ();
+          m_octave_qobj.interpreter_qobj ()->interrupt ();
+        }
+    }
+}
+
+void
 qt_interpreter_events::post_readline_eof ()
 {
   QMutexLocker autolock (&m_readline_mutex);
@@ -850,15 +916,41 @@ qt_interpreter_events::post_readline_eof ()
 void
 qt_interpreter_events::readline_shutdown_input ()
 {
-  m_readline_shutting_down.store (true);
+  {
+    QMutexLocker autolock (&m_shutdown_mutex);
+    m_readline_shutting_down.store (true);
+    m_shutdown_cond.wakeAll ();
+  }
 
   post_readline_eof ();
 
   {
-    // aboutToQuit: Qt may never deliver another event.
-    QMutexLocker lock (&m_output_mutex);
-    m_output_closed = true;
-    m_output_space.wakeAll ();
+    std::unique_lock lock (m_output_mutex);
+    if (QThread::currentThread () == thread ())
+      {
+        // aboutToQuit: Qt may never deliver another event.
+        m_output_closed = true;
+        m_output_space.wakeAll ();
+      }
+    else
+      {
+        // Normal shutdown, after exit hooks and before teardown. Let the
+        // GUI finish displaying their output while its event loop is live.
+        // A child process may keep writing after the exit hooks return.
+        // Wait through the bytes already produced, even if more follow.
+        flush_redirected_output (lock);
+        if (m_delivery_scheduled && ! m_output_closed)
+          {
+            queue_action ([this] ()
+            {
+              QMutexLocker guard (&m_output_mutex);
+              m_output_drained = true;
+              m_output_space.wakeAll ();
+            });
+            while (! m_output_drained && ! m_output_closed)
+              m_output_space.wait (&m_output_mutex);
+          }
+      }
   }
 
   {
@@ -1400,11 +1492,15 @@ qt_interpreter_events::delete_debugger_pointer (const std::string& file,
 void
 qt_interpreter_events::confirm_shutdown_octave ()
 {
-  QMutexLocker autolock (&m_mutex);
+  if (m_readline_shutting_down.load ())
+    return;
 
-  m_result = m_octave_qobj.confirm_shutdown ();
+  // The modal dialog runs a nested GUI event loop.
+  bool decision = m_octave_qobj.confirm_shutdown ();
 
-  wake_all ();
+  QMutexLocker autolock (&m_shutdown_mutex);
+  m_shutdown_decision = decision;
+  m_shutdown_cond.wakeAll ();
 }
 
 // If VALUE is empty, return current value of preference named by KEY.

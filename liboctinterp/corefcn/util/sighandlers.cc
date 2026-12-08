@@ -286,6 +286,21 @@ set_signal_handler (const char *signame, sig_handler *handler,
          restart_syscalls);
 }
 
+// The terminal can request a forced exit only once.  SIGINT is still sent
+// to interrupt child processes, but the watcher may see it during teardown.
+static std::atomic<bool> shutdown_sigint_pending {false};
+
+void
+record_shutdown_interrupt ()
+{
+  shutdown_sigint_pending = true;
+  if (can_interrupt)
+    {
+      octave_interrupt_state++;
+      octave_signal_caught = true;
+    }
+}
+
 static void
 generic_sig_handler (int sig)
 {
@@ -293,13 +308,15 @@ generic_sig_handler (int sig)
   // signal watcher thread so it should probably be more careful about
   // how it accesses global objects.
 
-  octave_signal_caught = true;
-
-  signals_caught[sig] = true;
-
   static int sigint;
   static const bool have_sigint
     = octave_get_sig_number ("SIGINT", &sigint);
+
+  if (have_sigint && sig == sigint && shutdown_sigint_pending.exchange (false))
+    return;
+
+  octave_signal_caught = true;
+  signals_caught[sig] = true;
 
   static int sigbreak;
   static const bool have_sigbreak

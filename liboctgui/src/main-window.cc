@@ -546,6 +546,8 @@ bool
 main_window::confirm_shutdown ()
 {
   bool closenow = true;
+  bool console_focused = (m_octave_qobj.experimental_terminal_widget ()
+                          && command_window_has_focus ());
 
   gui_settings settings;
 
@@ -566,6 +568,10 @@ main_window::confirm_shutdown ()
   if (closenow)
     closenow = m_editor_window->check_closing ();
 #endif
+
+  // Both the confirmation dialog and closing editor tabs can take focus.
+  if (console_focused)
+    focus_command_window ();
 
   return closenow;
 }
@@ -2156,6 +2162,8 @@ main_window::closeEvent (QCloseEvent *e)
       if (m_octave_qobj.experimental_terminal_widget ()
           && ! m_octave_qobj.is_gui_app ())
         Q_EMIT close_gui_signal ();
+      else if (m_octave_qobj.experimental_terminal_widget ())
+        m_octave_qobj.qt_link ()->request_terminal_quit ();
       else
         {
           Q_EMIT interpreter_event

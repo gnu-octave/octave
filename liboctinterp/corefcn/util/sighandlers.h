@@ -72,6 +72,10 @@ extern OCTINTERP_API void install_signal_handlers ();
 
 extern bool termination_signal_pending ();
 
+// Record the forced GUI shutdown interrupt before sending SIGINT to the
+// process group.  Its delivery to Octave must not interrupt a second time.
+extern OCTINTERP_API void record_shutdown_interrupt ();
+
 extern OCTINTERP_API void respond_to_pending_signals ();
 
 extern OCTINTERP_API interrupt_handler catch_interrupts ();

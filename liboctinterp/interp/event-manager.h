@@ -55,7 +55,7 @@ struct readline_input_event
 {
   enum class kind
   {
-    none, keys, typed_text, paste, deferred_paste, end_of_input
+    none, keys, typed_text, paste, deferred_paste, quit, end_of_input
   };
 
   kind type = kind::none;
@@ -200,6 +200,7 @@ public:
   // confirmation before another action.  Could these be reformulated
   // using the question_dialog action?
 
+  virtual void executing_finish_script (bool) { }
   virtual bool confirm_shutdown () { return true; }
 
   virtual bool prompt_new_edit_file (const std::string& /*file*/)
@@ -284,6 +285,10 @@ public:
   // to the line, so it must check this before executing the line.
 
   virtual bool readline_line_cancelled () { return false; }
+
+  virtual bool acknowledge_readline_quit () { return false; }
+
+  virtual void readline_shutdown_input () { }
 
   virtual bool wait_for_gui_ready (int) { return true; }
 
@@ -595,6 +600,12 @@ public:
       return false;
   }
 
+  void executing_finish_script (bool active)
+  {
+    if (enabled ())
+      m_instance->executing_finish_script (active);
+  }
+
   bool confirm_shutdown ()
   {
     bool retval = true;
@@ -709,6 +720,17 @@ public:
   bool readline_line_cancelled ()
   {
     return enabled () && m_instance->readline_line_cancelled ();
+  }
+
+  bool acknowledge_readline_quit ()
+  {
+    return enabled () && m_instance->acknowledge_readline_quit ();
+  }
+
+  void readline_shutdown_input ()
+  {
+    if (enabled ())
+      m_instance->readline_shutdown_input ();
   }
 
   std::string gui_startup_directory ()

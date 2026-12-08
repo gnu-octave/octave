@@ -213,7 +213,7 @@ public:
   static bool inside_gui_readline ();
   static bool gui_main_prompt_active ();
 
-  void run_gui_input_events ();
+  void run_gui_input_events (bool quit_requested = false);
   void wait_for_gui_ready ();
 
 private:

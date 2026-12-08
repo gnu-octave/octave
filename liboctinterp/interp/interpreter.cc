@@ -988,6 +988,11 @@ interpreter::shutdown ()
 
   m_initialized = false;
 
+  bool gui_terminal = (experimental_terminal_widget ()
+                       && m_app_context->options ().gui ());
+  if (gui_terminal)
+    octave_interrupt_state = 0;
+
   // Avoid unconditionally resolving close.m while shutting down.  An
   // embedding application or user may have modified the load path.
 
@@ -998,6 +1003,15 @@ interpreter::shutdown ()
   // OCTAVE_SAFE_CALL, so we don't need that here.
 
   execute_atexit_fcns ();
+
+  // Exit hooks may read from the GUI.  Disarm its shutdown interrupt
+  // before clearing interpreter state.
+  if (gui_terminal)
+    {
+      m_event_manager.readline_shutdown_input ();
+      // No new shutdown interrupt can be requested after input closes.
+      octave_interrupt_state = 0;
+    }
 
   // Clear all functions and variables while the event manager is
   // still processing events and notify the event manager.  This way,
@@ -1099,10 +1113,20 @@ interpreter::execute_atexit_fcns ()
   // Prevent atexit functions from adding new functions to the list.
   m_executing_atexit = true;
 
-  while (! m_atexit_fcns.empty ())
+  bool gui_terminal = (experimental_terminal_widget ()
+                       && m_app_context->options ().gui ());
+  for (;;)
     {
-      std::string fcn = m_atexit_fcns.front ();
+      // A forced GUI exit can interrupt a command, a figure close callback
+      // or an exit hook.  Clear its interrupt before the first hook and
+      // after each hook, including the last.
+      if (gui_terminal)
+        octave_interrupt_state = 0;
 
+      if (m_atexit_fcns.empty ())
+        break;
+
+      std::string fcn = m_atexit_fcns.front ();
       m_atexit_fcns.pop_front ();
 
       OCTAVE_SAFE_CALL (feval, (fcn, octave_value_list (), 0));
@@ -2191,7 +2215,13 @@ interpreter::quit (int exit_status, bool force, bool confirm)
 
           if (symbol_exist ("finish.m", "file"))
             {
+              // A closing GUI may interrupt a foreground command while it
+              // runs.  Let finish.m complete even if the GUI closes meanwhile.
+              unwind_action notify_finished
+                ([this] ()
+                 { m_event_manager.executing_finish_script (m_executing_finish_script); });
               unwind_protect_var upv1 (m_executing_finish_script, true);
+              m_event_manager.executing_finish_script (true);
               unwind_protect_var upv2 (m_cancel_quit);
 
               evalin ("base", "finish", 0);

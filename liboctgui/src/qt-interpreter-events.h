@@ -166,6 +166,7 @@ public:
 
   void edit_variable (const std::string& name, const octave_value& val);
 
+  void executing_finish_script (bool active);
   bool confirm_shutdown ();
 
   bool prompt_new_edit_file (const std::string& file);
@@ -211,6 +212,8 @@ public:
   void interrupt_interpreter ();
   void discard_console_output ();
   void listen_for_output (self_listener& listener);
+  void request_terminal_quit (bool gui_closing = false);
+  bool acknowledge_readline_quit ();
 
   bool readline_line_cancelled ();
 
@@ -448,6 +451,7 @@ private:
   unsigned int m_output_generation = 0;
   bool m_delivery_scheduled = false;
   bool m_output_closed = false;
+  bool m_output_drained = false;
 
   base_qobject& m_octave_qobj;
 
@@ -458,6 +462,11 @@ private:
   QMutex m_mutex;
 
   QWaitCondition m_waitcondition;
+
+  QMutex m_shutdown_mutex;
+  QWaitCondition m_shutdown_cond;
+  // Empty while the interpreter is waiting for the GUI to confirm.
+  std::optional<bool> m_shutdown_decision = true;
 
   // Independent of m_mutex/m_waitcondition (which serve
   // get_input_from_terminal): protects the readline input queue used
@@ -488,7 +497,9 @@ private:
   // can cancel this handoff without sending a signal into the next edit.
   std::optional<bool> m_readline_line_cancelled;
 
+  bool m_executing_finish_script = false;
   bool m_readline_waiting = false;
+  bool m_readline_quit = false;
 
   bool m_readline_eof;
   std::atomic<bool> m_readline_shutting_down;

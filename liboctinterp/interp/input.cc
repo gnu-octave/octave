@@ -92,7 +92,7 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 
 namespace
 {
-  enum class gui_readline_status { accepted, interrupted, eof, closed, debugger_wakeup };
+  enum class gui_readline_status { accepted, interrupted, eof, quit, closed, debugger_wakeup };
 
   // Readline callbacks have no user-data argument.  Only the interpreter
   // thread installs these handlers and drives the active edit.
@@ -214,6 +214,11 @@ namespace
           {
           case kind::none:
             break;
+
+          case kind::quit:
+            session->status = gui_readline_status::quit;
+            session->done = true;
+            return EOF;
 
           case kind::end_of_input:
             session->status = gui_readline_status::closed;
@@ -481,11 +486,14 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
       octave_quit ();
       // Finish the bytes of a single Qt key (such as Left) before an event
       // can suspend the edit and cancel Readline's partial key sequence.
-      if (session.byte_index == 0 && clock::now () >= next_events)
+      bool quit_requested = session.input.type == kind::quit;
+      if (quit_requested || (session.byte_index == 0 && clock::now () >= next_events))
         {
+          if (quit_requested)
+            session.input = {};
           {
             unwind_protect_var dispatch (session.dispatching, true);
-            interp.get_input_system ().run_gui_input_events ();
+            interp.get_input_system ().run_gui_input_events (quit_requested);
           }
           if (command_editor::interrupt (false) && interp.get_evaluator ().in_debug_repl ())
             session.status = gui_readline_status::debugger_wakeup;
@@ -533,7 +541,7 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
             (std::max<long long> (0, remaining.count ()));
         }
 
-      if (session.input.type == kind::none)
+      if (session.input.type == kind::none || session.input.type == kind::quit)
         continue;
 
       if (session.input.type == kind::end_of_input)
@@ -1318,11 +1326,15 @@ input_system::run_input_event_hooks ()
 }
 
 void
-input_system::run_gui_input_events ()
+input_system::run_gui_input_events (bool quit_requested)
 {
   try
     {
       octave_quit ();
+      // A normal close can run finish.m.  Keep the edit live if it vetoes,
+      // and let it suspend the edit if it asks a question of its own.
+      if (quit_requested && m_interpreter.get_event_manager ().acknowledge_readline_quit ())
+        m_interpreter.quit (0, false, false);
       command_editor::run_event_hooks ();
     }
   catch (const execution_exception& ee)
@@ -1370,7 +1382,13 @@ input_system::gnu_readline (const std::string& s, bool& eof, input_prompt purpos
           octave_quit ();
           if (status == gui_readline_status::interrupted)
             throw interrupt_exception ();
-          if (status == gui_readline_status::eof && purpose == input_prompt::main)
+          if (status == gui_readline_status::quit)
+            {
+              // A close received inside getc must unwind Readline first.
+              if (m_interpreter.get_event_manager ().acknowledge_readline_quit ())
+                m_interpreter.quit (0, false, false);
+            }
+          else if (status == gui_readline_status::eof && purpose == input_prompt::main)
             m_interpreter.quit (0);
           else
             {

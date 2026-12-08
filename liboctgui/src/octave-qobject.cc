@@ -280,6 +280,8 @@ base_qobject::base_qobject (qt_application& app_context, bool gui_app)
       connect (m_qapplication, &QApplication::aboutToQuit, this,
                [this] ()
                {
+                 if (m_gui_app && m_interpreter_ready)
+                   qt_link ()->request_terminal_quit (true);
                  qt_link ()->readline_shutdown_input ();
                }, Qt::DirectConnection);
     }

@@ -91,7 +91,7 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 
 namespace
 {
-  enum class gui_readline_status { accepted, interrupted, eof, closed };
+  enum class gui_readline_status { accepted, interrupted, eof, closed, debugger_wakeup };
 
   // Readline callbacks have no user-data argument.  Only the interpreter
   // thread installs these handlers and drives the active edit.
@@ -479,6 +479,20 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
             unwind_protect_var dispatch (session.dispatching, true);
             interp.get_input_system ().run_gui_input_events ();
           }
+          if (command_editor::interrupt (false) && interp.get_evaluator ().in_debug_repl ())
+            session.status = gui_readline_status::debugger_wakeup;
+
+          if (session.status == gui_readline_status::debugger_wakeup)
+            {
+              if (purpose == input_prompt::debugger)
+                throw debugger_prompt_wakeup ();
+
+              // Return an empty line to input() so Octave cleanup code runs.
+              // If its caller suspended an edit, deliver the wakeup there too.
+              if (outer)
+                outer->status = session.status;
+              break;
+            }
 
           if (session.suspended)
             begin_edit (session);

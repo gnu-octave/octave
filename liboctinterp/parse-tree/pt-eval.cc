@@ -372,6 +372,11 @@ debugger::repl (const std::string& prompt_arg)
     {
       if (gui_readline_debug_repl)
         {
+          // Popping the queue below runs the events that are left in it.
+          // Afterwards, do not let an interrupt that was meant for this
+          // prompt end a later one.
+          frame.add ([] () { command_editor::interrupt (false); });
+
           evmgr.push_event_queue ();
           frame.add (&event_manager::pop_event_queue, &evmgr);
         }
@@ -506,12 +511,16 @@ debugger::repl (const std::string& prompt_arg)
                   octave_quit ();
                 }
             }
+          catch (const debugger_prompt_wakeup&)
+            {
+              quitting_debugger ();
+              break;
+            }
           catch (const execution_exception& ee)
             {
               es.save_exception (ee);
               es.display_exception (ee);
 
-              // Ignore errors when in debugging mode;
               m_interpreter.recover_from_exception ();
             }
           catch (const quit_debug_exception& qde)
@@ -1463,6 +1472,9 @@ tree_evaluator::enter_debugger (const std::string& prompt)
                delete m_debugger_stack.top ();
                m_debugger_stack.pop ();
                reset_debug_state ();
+               // A step resumes execution between debugger prompts.
+               if (m_debugger_stack.empty () && ! m_dbstep_flag)
+                 m_interpreter.get_event_manager ().exit_debugger_event ();
              });
 
   dbgr->repl (prompt);

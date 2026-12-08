@@ -2004,7 +2004,10 @@ interpreter::resume ()
   // not in debug mode?
 
   if (m_evaluator.in_debug_repl ())
-    m_evaluator.dbcont ();
+    {
+      m_evaluator.dbcont ();
+      command_editor::interrupt (true);
+    }
 }
 
 octave_value

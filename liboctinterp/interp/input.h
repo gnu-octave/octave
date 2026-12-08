@@ -66,6 +66,8 @@ struct gui_readline_draft
   int history_pos = -1;
 };
 
+struct debugger_prompt_wakeup { };
+
 class input_system
 {
 public:

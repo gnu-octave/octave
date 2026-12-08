@@ -284,6 +284,8 @@ private:
   void construct_file_menu (QMenuBar *p);
   void construct_new_menu (QMenu *p);
   void construct_edit_menu (QMenuBar *p);
+  void post_debug_command (const meth_callback& command);
+
   QAction * construct_debug_menu_item (const char *icon, const QString& item,
                                       const char *member);
   void construct_debug_menu (QMenuBar *p);

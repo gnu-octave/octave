@@ -1319,32 +1319,39 @@ main_window::handle_exit_debugger ()
 }
 
 void
-main_window::debug_continue ()
+main_window::post_debug_command (const meth_callback& command)
 {
   Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+    ([command] (interpreter& interp)
      {
-       // INTERPRETER THREAD
+       // The outermost debug prompt can exit before Qt delivers the action.
+       if (interp.get_evaluator ().in_debug_repl ())
+         {
+           command (interp);
+           command_editor::interrupt (true);
+         }
+     });
+}
 
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+void
+main_window::debug_continue ()
+{
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
+     {
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbcont (interp);
-
-       command_editor::interrupt (true);
      });
 }
 
 void
 main_window::debug_step_into ()
 {
-  Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
      {
-       // INTERPRETER THREAD
-
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbstep (interp, ovl ("in"));
-
-       command_editor::interrupt (true);
      });
 }
 
@@ -1353,23 +1360,16 @@ main_window::debug_step_over ()
 {
   if (m_debug_quit->isEnabled ())
     {
-      // We are in debug mode, just call dbstep.
-
-      Q_EMIT interpreter_event
-        ([this] (interpreter& interp)
+      post_debug_command
+        ([quiet = m_suppress_dbg_location] (interpreter& interp)
          {
-           // INTERPRETER THREAD
-
-           F__db_next_breakpoint_quiet__ (interp,
-                                          ovl (m_suppress_dbg_location));
+           F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
            Fdbstep (interp);
-
-           command_editor::interrupt (true);
          });
     }
   else
     {
-      // Not in debug mode: "step into" the current editor file
+      // Step into the current editor file.
       Q_EMIT step_into_file_signal ();
     }
 }
@@ -1377,30 +1377,18 @@ main_window::debug_step_over ()
 void
 main_window::debug_step_out ()
 {
-  Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
      {
-       // INTERPRETER THREAD
-
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbstep (interp, ovl ("out"));
-
-       command_editor::interrupt (true);
      });
 }
 
 void
 main_window::debug_quit ()
 {
-  Q_EMIT interpreter_event
-    ([] (interpreter& interp)
-     {
-       // INTERPRETER THREAD
-
-       Fdbquit (interp);
-
-       command_editor::interrupt (true);
-     });
+  post_debug_command ([] (interpreter& interp) { Fdbquit (interp); });
 }
 
 //

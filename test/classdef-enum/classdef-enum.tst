@@ -1065,6 +1065,29 @@
 %!assert (char (DerivedEnum.A), "base char")
 %!assert (DerivedEnum.A == DerivedEnum.A, "base eq")
 
+## The printf family prints a member for %s by what char returns, its name
+## unless the class defines char, and a member of a class derived from a
+## built-in class by its value for any other conversion but %c.
+%!assert (sprintf ("%s", Color.Red), "Red")
+%!assert (sprintf ("%s|", [Color.Red, Color.Green; Color.Blue, Color.Red]),
+%!        "Red|Blue|Green|Red|")
+%!assert (sprintf ("%.3s", Color.Green), "Gre")
+%!assert (sprintf ("[%s]", Color.empty), "[]")
+%!assert (sprintf ("%s", Coin.Heads), "coin")
+%!assert (sprintf ("%s", DerivedEnum.A), "base char")
+%!assert (sprintf ("%s", Level.High), "High")
+%!assert (sprintf ("%d|%s|", [Level.Low, Level.High]), "1|High|")
+%!assert (sprintf ("%x %g", Level.High, Level.High), "a 10")
+%!assert (sprintf ("%*d|", Level.Low, 7), "7|")
+%!assert (sprintf ("%s|", Color.Red, "x", 7), ["Red|x|", char(7), "|"])
+%!error <Red and High> error ("%s and %s", Color.Red, Level.High)
+%!error <sprintf: conversion to number from Color is not possible>
+%! sprintf ("%d", Color.Red);
+%!error <sprintf: conversion to number from Color is not possible>
+%! sprintf ("%*d|", Color.Red, 7);
+%!error <sprintf: unable to convert Level element to one character>
+%! sprintf ("%c", Level.High);
+
 ## The strcmp family compares the names of members with text, never two
 ## members.
 %!assert (strcmp (Color.Red, "Red"))

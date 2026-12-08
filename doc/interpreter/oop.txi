@@ -1272,10 +1272,11 @@ as its value.  Conversion functions such as @code{double} and @code{int32}
 return the value.  Operators and functions that the class does not define, such
 as @code{+}, @code{<}, @code{mod}, @code{sum}, or @code{max}, work on the values
 using the values of the built-in class, so @code{Level.High + 1} is
-@code{int32 (11)}.  A member can be used as an index, and the bit functions,
-@code{sprintf}, and @code{num2str} use these values.  A function that tests the
-class name of its argument, rather than its type, may refuse a member, and a MEX
-file receives a member as an object.
+@code{int32 (11)}.  A member can be used as an index, and the bit functions and
+@code{num2str} use these values, as do the numeric conversions of
+@code{sprintf}, while its @code{%s} conversion prints the name that @code{char}
+returns.  A function that tests the class name of its argument, rather than its
+type, may reject a member, and a MEX file receives a member as an object.
 
 Members remain members in concatenation, indexing, @code{sort}, @code{unique},
 @code{mode}, and @code{num2cell}, and so does the median of an odd number of

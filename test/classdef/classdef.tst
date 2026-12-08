@@ -3388,3 +3388,27 @@
 %! 1:2:foo_value_class ();
 %!error <colon method not defined for class foo_value_class>
 %! colon (1, foo_value_class ());
+
+## The printf family converts each element of an object with the char method
+## of its class for %s, which must return a row of characters, and rejects an
+## object for any other conversion, even one with a double method.
+%!assert (sprintf ("%s", class_bug61676 ()), "#")
+%!assert (sprintf ("%s|", [class_bug61676(1), class_bug61676(2)]), "#|#|")
+%!assert (sprintf ("%3s|%-3s|", class_bug61676 (), class_bug61676 ()),
+%!        "  #|#  |")
+%!assert (sprintf ("[%s]", class_bug61676.empty ()), "[]")
+%!error <Hash: #> error ("Hash: %s", class_bug61676 ())
+%!error <sprintf: conversion to text from class_display_plain is not possible>
+%! sprintf ("%s", class_display_plain ());
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({["ab"; "cd"]}));
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({65}));
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({}));
+%!error <sprintf: conversion to number from class_bug61676 is not possible>
+%! sprintf ("%d", class_bug61676 ());
+%!error <fprintf: conversion to number from class_bug61676 is not possible>
+%! fprintf ("%f", class_bug61676 ());
+%!error <sprintf: unable to convert class_bug61676 element to one character>
+%! sprintf ("%c", class_bug61676 ());

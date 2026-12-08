@@ -51,6 +51,7 @@
 #include "str-vec.h"
 #include "strcase-wrappers.h"
 
+#include "cdef-utils.h"
 #include "error.h"
 #include "errwarn.h"
 #include "input.h"
@@ -61,10 +62,12 @@
 #include "oct-stdstrm.h"
 #include "oct-string.h"
 #include "oct-stream.h"
+#include "ov-class.h"
 #include "ov-classdef.h"
 #include "ov.h"
 #include "ovl.h"
 #include "pager.h"
+#include "symtab.h"
 #include "utils.h"
 
 OCTAVE_BEGIN_NAMESPACE(octave)
@@ -5523,18 +5526,49 @@ base_stream::flush ()
   return retval;
 }
 
-// A member of an enumeration class derived from a built-in class prints as
-// its value.
+// Element IDX of the object VAL, as an object of the same class, taken
+// without calling a subsref method of the class.
 
-static octave_value_list
-printf_values (const octave_value_list& args)
+static octave_value
+printf_object_element (const octave_value& val, octave_idx_type idx)
 {
-  octave_value_list retval = args;
+  if (val.numel () == 1)
+    return val;
 
-  for (octave_idx_type i = 0; i < args.length (); i++)
-    retval(i) = builtin_value_or_self (args(i));
+  if (val.is_classdef_object ())
+    {
+      cdef_object obj = val.classdef_object_value ()->get_object ();
 
-  return retval;
+      return to_ov (obj.array_value ().xelem (idx));
+    }
+
+  octave_map map (val.map_value ().fast_elem_extract (idx));
+
+  return octave_value (new octave_class (map, val.class_name (),
+                                         val.parent_class_name_list ()));
+}
+
+// The text of the element ELT of an object of class CNAME for a %s
+// conversion: what METH, the char method of the class, returns, which must be
+// a row of characters.
+
+static std::string
+printf_object_text (const octave_value& meth, const octave_value& elt,
+                    const std::string& cname, const std::string& who)
+{
+  if (meth.is_defined ())
+    {
+      interpreter& interp = __get_interpreter__ ();
+
+      octave_value_list tmp = interp.feval (meth, ovl (elt), 1);
+
+      if (tmp.length () > 0 && tmp(0).is_string ()
+          && tmp(0).ndims () == 2 && tmp(0).rows () <= 1)
+        return tmp(0).string_value ();
+    }
+
+  error ("%s: conversion to text from %s is not possible", who.c_str (),
+         cname.c_str ());
 }
 
 class printf_value_cache
@@ -5544,15 +5578,15 @@ public:
   enum state { ok, conversion_error };
 
   printf_value_cache (const octave_value_list& args, const std::string& who)
-    : m_values (printf_values (args)), m_val_idx (0), m_elt_idx (0),
+    : m_values (args), m_val_idx (0), m_elt_idx (0),
       m_n_vals (m_values.length ()), m_n_elts (0), m_have_data (false),
-      m_curr_state (ok)
+      m_curr_state (ok), m_who (who)
   {
     for (octave_idx_type i = 0; i < m_values.length (); i++)
       {
         octave_value val = m_values(i);
 
-        if (val.isstruct () || val.iscell () || val.isobject ())
+        if (val.isstruct () || val.iscell ())
           err_wrong_type_arg (who, val);
       }
   }
@@ -5589,6 +5623,14 @@ private:
   bool m_have_data;
   octave_value m_curr_val;
   state m_curr_state;
+  std::string m_who;
+
+  // For an object in M_CURR_VAL: its value if it is an array of members of an
+  // enumeration class derived from a built-in class, and otherwise the object
+  // itself; and the char method of its class, if any.
+
+  octave_value m_curr_obj_val;
+  octave_value m_curr_obj_char;
 };
 
 octave_value
@@ -5605,6 +5647,15 @@ printf_value_cache::get_next_value (char type)
         {
           m_curr_val = m_values (m_val_idx);
 
+          if (m_curr_val.isobject ())
+            {
+              symbol_table& symtab = __get_symbol_table__ ();
+
+              m_curr_obj_val = builtin_value_or_self (m_curr_val);
+              m_curr_obj_char = symtab.find_method ("char",
+                                                    m_curr_val.class_name ());
+            }
+
           m_elt_idx = 0;
           m_n_elts = m_curr_val.numel ();
           m_have_data = true;
@@ -5612,7 +5663,30 @@ printf_value_cache::get_next_value (char type)
 
       if (m_elt_idx < m_n_elts)
         {
-          if (type == 's')
+          if (m_curr_val.isobject ())
+            {
+              // Each element of an object is converted on its own: for %s by
+              // the char method of its class, and for any other conversion
+              // but %c to its value, which only a member of an enumeration
+              // class derived from a built-in class has.
+
+              if (type == 's')
+                retval = printf_object_text (m_curr_obj_char,
+                                             printf_object_element (m_curr_val,
+                                                                    m_elt_idx),
+                                             m_curr_val.class_name (), m_who);
+              else if (type == 'c')
+                error ("%s: unable to convert %s element to one character",
+                       m_who.c_str (), m_curr_val.class_name ().c_str ());
+              else if (m_curr_obj_val.isobject ())
+                error ("%s: conversion to number from %s is not possible",
+                       m_who.c_str (), m_curr_val.class_name ().c_str ());
+              else
+                retval = m_curr_obj_val.fast_elem_extract (m_elt_idx);
+
+              m_elt_idx++;
+            }
+          else if (type == 's')
             {
               if (m_curr_val.is_string ())
                 {

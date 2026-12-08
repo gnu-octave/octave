@@ -439,3 +439,12 @@
 ## The colon operator is an error for a class without a colon method.
 %!error <colon method not defined for class Snork> 1:Snork ()
 %!error <colon method not defined for class Snork> colon (Snork (), 3)
+
+## The printf family converts each element of an object with the char method
+## of its class for %s, and rejects an object for any other conversion.
+%!assert (sprintf ("%s|", CharTester ({"ab", "cd"; "ef", "gh"})),
+%!        "ab|ef|cd|gh|")
+%!error <sprintf: conversion to number from CharTester is not possible>
+%! sprintf ("%g", CharTester ({"ab"}));
+%!error <sprintf: conversion to text from Snork is not possible>
+%! sprintf ("%s", Snork ());

@@ -129,6 +129,13 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   have values from the inherited class, and those values are used with
   operators and built-in functions, and sort and compare by value.
 
+* The functions `printf`, `fprintf`, and `sprintf`, and `error` and `warning`
+  with a format, now accept objects, as in Matlab.  A `%s` conversion prints
+  each element as the `char` method of its class returns it, so a member of an
+  enumeration class prints as its name.  Other conversions use the values of
+  the members of an enumeration class derived from a built-in class, and reject
+  any other object.
+
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also
   allows this when the superclass property is private (both its `GetAccess` and

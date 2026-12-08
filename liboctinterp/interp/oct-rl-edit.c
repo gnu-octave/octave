@@ -29,6 +29,7 @@
 
 #if defined (USE_READLINE)
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -162,6 +163,45 @@ void
 octave_rl_insert_text (const char *s)
 {
   rl_insert_text (s);
+}
+
+/* Walk UTF-8 characters from Readline's point.  A supplementary
+   character occupies two of the UTF-16 units used in Qt's IME range.  */
+static int
+ime_byte_position (int64_t offset)
+{
+  const unsigned char *line = (const unsigned char *) rl_line_buffer;
+  int pos = rl_point;
+  if (offset < 0)
+    while (offset < 0 && pos > 0)
+      {
+        do
+          pos--;
+        while (pos > 0 && (line[pos] & 0xc0) == 0x80);
+        offset += (line[pos] >= 0xf0 ? 2 : 1);
+      }
+  else
+    while (offset > 0 && pos < rl_end)
+      {
+        offset -= (line[pos] >= 0xf0 ? 2 : 1);
+        do
+          pos++;
+        while (pos < rl_end && (line[pos] & 0xc0) == 0x80);
+      }
+  return pos;
+}
+
+void
+octave_rl_replace_text (const char *s, int from, int length)
+{
+  int start = ime_byte_position (from);
+  int end = ime_byte_position ((int64_t) from + length);
+  rl_begin_undo_group ();
+  if (end > start)
+    rl_delete_text (start, end);
+  rl_point = start;
+  rl_insert_text (s);
+  rl_end_undo_group ();
 }
 
 int

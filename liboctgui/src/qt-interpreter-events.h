@@ -296,7 +296,7 @@ public Q_SLOTS:
   void post_readline_text (const QString& text);
 
   // Queue literal text for insertion into the current edit.
-  void insert_readline_text (const QString& text);
+  void insert_readline_text (const QString& text, int from = 0, int length = 0);
 
 
   // Close the input channel and wake any pending read.

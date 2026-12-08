@@ -753,10 +753,11 @@ qt_interpreter_events::post_readline_text (const QString& text)
 }
 
 void
-qt_interpreter_events::insert_readline_text (const QString& text)
+qt_interpreter_events::insert_readline_text (const QString& text, int from,
+                                             int length)
 {
   enqueue_readline_input ({readline_input_event::kind::paste,
-                           text.toStdString ()});
+                           text.toStdString (), from, length});
 }
 
 void

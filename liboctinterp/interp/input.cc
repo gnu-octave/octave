@@ -538,11 +538,18 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
 
           // Keep a pasted newline with its text until the edit is applied.
           bool submit = (session.input.type == kind::paste
+                         && ! session.input.replace_from
+                         && ! session.input.replace_length
                          && session.input.text.ends_with ('\n'));
           if (submit)
             session.input.text.pop_back ();
 
-          octave_rl_insert_text (session.input.text.c_str ());
+          if (session.input.replace_from || session.input.replace_length)
+            octave_rl_replace_text (session.input.text.c_str (),
+                                    session.input.replace_from,
+                                    session.input.replace_length);
+          else
+            octave_rl_insert_text (session.input.text.c_str ());
           session.input = {};
           if (submit)
             session.input = {kind::keys, "\n"};

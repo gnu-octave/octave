@@ -34,11 +34,13 @@
 #include <string>
 #include <string_view>
 
+#include <QApplication>
 #include <QByteArray>
 #include <QDir>
 #include <QEvent>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QInputMethod>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -543,6 +545,9 @@ console::console (command_widget *p)
 
   console_lexer *lexer = new console_lexer ();
   setLexer (lexer);
+  // QsciScintilla::setReadOnly also disables input methods.  Protect the
+  // document in Scintilla while keeping this widget available to the IME.
+  setAttribute (Qt::WA_InputMethodEnabled);
   SendScintilla (SCI_SETREADONLY, true);
 }
 
@@ -556,8 +561,16 @@ console::begin_internal_edit ()
     {
       SendScintilla (SCI_SETREADONLY, false);
 
-      // Readline owns editing history. Scintilla does not need to keep
-      // discarded transcript bytes.
+      // Remove Scintilla's tentative IME insertion before changing the
+      // transcript or using Readline's byte offsets to position the caret.
+      if (m_preedit)
+        {
+          QInputMethodEvent clear;
+          QsciScintilla::inputMethodEvent (&clear);
+        }
+
+      // Readline owns editing history. Scintilla only needs undo while
+      // composing IME text, never for discarded transcript bytes.
       SendScintilla (SCI_SETUNDOCOLLECTION, false);
     }
 }
@@ -571,6 +584,8 @@ console::end_internal_edit ()
   if (m_internal_edit_depth == 1)
     {
       SendScintilla (SCI_SETUNDOCOLLECTION, true);
+      if (m_preedit)
+        QsciScintilla::inputMethodEvent (&*m_preedit);
       SendScintilla (SCI_SETREADONLY, true);
     }
 
@@ -643,7 +658,24 @@ console::execute_command (const QString& command)
 void
 console::interrupt ()
 {
+  reset_input_method ();
   Q_EMIT interrupt_signal ();
+}
+
+void
+console::reset_input_method ()
+{
+  // Do this first.  An input method may commit its text when it is reset,
+  // and that text has to be discarded as well.
+  if (m_preedit)
+    {
+      begin_internal_edit ();
+      m_preedit.reset ();
+      end_internal_edit ();
+
+      if (hasFocus ())
+        QGuiApplication::inputMethod ()->reset ();
+    }
 }
 
 void
@@ -654,6 +686,8 @@ console::readline_begin (const QString& prompt)
   m_readline_point = 0;
   m_readline_active = true;
 
+  // Text may already be being composed.  Keep it out of the document
+  // until the prompt is in place.
   begin_internal_edit ();
 
   if (length () != SendScintilla (SCI_POSITIONFROMLINE, lines () - 1))
@@ -679,6 +713,8 @@ console::readline_begin (const QString& prompt)
       m_first_readline_prompt = false;
       setFocus ();
     }
+
+  QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
 }
 
 void
@@ -692,6 +728,7 @@ console::readline_redisplay (const QString& prompt, const QString& line,
   m_readline_line = line;
   m_readline_point = point;
   replace_readline_display (prompt, line, point);
+  QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
 }
 
 void
@@ -718,6 +755,7 @@ console::readline_display_matches (const QStringList& matches)
 void
 console::readline_end (const QString& final_line)
 {
+  // Text that is still being composed is kept for the next prompt.
   begin_internal_edit ();
 
   // Re-render the prompt + accepted line one final time.  Readline
@@ -736,6 +774,7 @@ console::readline_end (const QString& final_line)
   trim_scrollback ();
 
   end_internal_edit ();
+  QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
   Q_EMIT readline_end_finished_signal ();
 }
 
@@ -1113,6 +1152,72 @@ console::focusNextPrevChild (bool next)
     return false;
 
   return QsciScintilla::focusNextPrevChild (next);
+}
+
+void
+console::inputMethodEvent (QInputMethodEvent *e)
+{
+  if (m_preedit || ! e->preeditString ().isEmpty ())
+    {
+      begin_internal_edit ();
+      m_preedit.reset ();
+      if (! e->preeditString ().isEmpty ())
+        {
+          // A mouse selection can be anywhere in the transcript.  Compose
+          // at Readline's insertion point, or at the end of the output if
+          // there is no prompt, and let Scintilla draw the IME's marked
+          // text, formatting and caret.
+          SendScintilla (SCI_SETEMPTYSELECTION,
+                         (m_readline_active
+                          ? m_command_position + m_readline_point
+                          : length ()));
+          m_preedit.emplace (e->preeditString (), e->attributes ());
+        }
+      end_internal_edit ();
+    }
+
+  if (e->replacementStart () || e->replacementLength ())
+    Q_EMIT readline_insert_text_signal (e->commitString (), e->replacementStart (),
+                                        e->replacementLength ());
+  else if (! e->commitString ().isEmpty ())
+    Q_EMIT readline_post_text_signal (e->commitString ());
+
+  e->accept ();
+}
+
+QVariant
+console::inputMethodQuery (Qt::InputMethodQuery query) const
+{
+  // The editable surroundings exclude the prompt, scrollback and preedit.
+  // Readline's point is a UTF-8 byte offset; Qt queries use UTF-16.
+  switch (query)
+    {
+    case Qt::ImEnabled:
+      // Composed text is queued like any other input if there is no
+      // prompt.  Without the input method, a dead key followed by "e"
+      // would be queued as a plain "e".
+      return true;
+    case Qt::ImSurroundingText:
+      return m_readline_line;
+    case Qt::ImCurrentSelection:
+      return QString ();
+    case Qt::ImAnchorPosition:
+    case Qt::ImAbsolutePosition:
+    case Qt::ImCursorPosition:
+    case Qt::ImTextBeforeCursor:
+    case Qt::ImTextAfterCursor:
+      {
+        QByteArray utf8 = m_readline_line.toUtf8 ();
+        QString before = QString::fromUtf8 (utf8.left (m_readline_point));
+        if (query == Qt::ImTextBeforeCursor)
+          return before;
+        if (query == Qt::ImTextAfterCursor)
+          return m_readline_line.mid (before.size ());
+        return static_cast<int> (before.size ());
+      }
+    default:
+      return QsciScintilla::inputMethodQuery (query);
+    }
 }
 
 // Re-implement key event

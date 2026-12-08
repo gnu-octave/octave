@@ -28,6 +28,7 @@
 
 #include <QByteArray>
 #include <QFileSystemWatcher>
+#include <QInputMethodEvent>
 #include <QStringList>
 #include <QWidget>
 #include <Qsci/qsciscintilla.h>
@@ -82,7 +83,8 @@ Q_SIGNALS:
   // Queue console input through qt_interpreter_events.
   void readline_post_key_signal (int key, bool at_prompt = true);
   void readline_post_text_signal (const QString& text);
-  void readline_insert_text_signal (const QString& text);
+  void readline_insert_text_signal (const QString& text, int from = 0,
+                                    int length = 0);
   void readline_end_finished_signal ();
 
   // Ctrl-C while a command is executing -- forwarded to
@@ -105,6 +107,9 @@ public Q_SLOTS:
 
   void interrupt ();
 
+  // Finish resetting composed text before the input queue is cleared.
+  void reset_input_method ();
+
   void get_input_from_terminal (const QString& prompt);
   void finish_input_from_terminal ();
 
@@ -124,6 +129,8 @@ protected:
   bool event (QEvent *e) override;
   bool focusNextPrevChild (bool next) override;
   void keyPressEvent (QKeyEvent *e) override;
+  void inputMethodEvent (QInputMethodEvent *e) override;
+  QVariant inputMethodQuery (Qt::InputMethodQuery query) const override;
 
 private:
 
@@ -152,6 +159,7 @@ private:
   QString m_readline_prompt;
   QString m_readline_line;
   int m_readline_point;
+  std::optional<QInputMethodEvent> m_preedit;
   int m_internal_edit_depth;
 };
 

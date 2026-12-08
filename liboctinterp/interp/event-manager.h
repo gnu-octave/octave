@@ -60,6 +60,9 @@ struct readline_input_event
 
   kind type = kind::none;
   std::string text;
+  // IME replacement range in UTF-16 units relative to the editing point.
+  int replace_from = 0;
+  int replace_length = 0;
 };
 
 class execution_exception;

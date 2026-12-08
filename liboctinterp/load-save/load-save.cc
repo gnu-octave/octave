@@ -1552,6 +1552,43 @@ truncate_file (const std::string& fname, off_t size)
   return ok;
 }
 
+// The file that a save to NAME writes: NAME, or if NAME is a symbolic link,
+// the file that the link points to, through any further links, whether that
+// file exists or not.  Links are followed at most 40 times, as Linux does.
+
+static std::string
+save_file_name (const std::string& name)
+{
+  constexpr int MAX_LINKS = 40;
+
+  std::string fname = name;
+
+  for (int n = 0; n < MAX_LINKS; n++)
+    {
+      sys::file_stat fs (fname, false);
+
+      std::string target;
+
+      if (! fs.is_lnk () || sys::readlink (fname, target) != 0)
+        break;
+
+      // A relative target is relative to the directory of the link.
+
+      if (! sys::env::absolute_pathname (target))
+        {
+          std::size_t pos
+            = fname.find_last_of (sys::file_ops::dir_sep_chars ());
+
+          if (pos != std::string::npos)
+            target = fname.substr (0, pos + 1) + target;
+        }
+
+      fname = target;
+    }
+
+  return fname;
+}
+
 octave_value_list
 load_save_system::save (const octave_value_list& args, int nargout)
 {
@@ -1622,6 +1659,12 @@ load_save_system::save (const octave_value_list& args, int nargout)
       // file is written anew, starting with its part before the block.
 
       std::string desiredname = sys::file_ops::tilde_expand (argv[i]);
+
+      // A save to a symbolic link writes the file that the link points to and
+      // leaves the link, as Matlab does: the temporary file below then sits
+      // beside that file, and the rename replaces the file, not the link.
+
+      desiredname = save_file_name (desiredname);
 
       octave::unwind_action clear_append_data (
         [this] ()
@@ -2427,6 +2470,36 @@ csvwrite, dlmwrite, fwrite}
 %! x = 1;
 %! fail ('save ("-append", "-zip", "-binary", fname, "x")',
 %!       "-append and -zip options .* with a text format");
+
+## A save to a symbolic link writes the file it points to, through further
+## links and relative ones, creates that file if it does not exist, and leaves
+## every link.
+%!testif ; ! ispc ()
+%! d = tempname ();
+%! mkdir (d);
+%! mkdir (fullfile (d, "sub"));
+%! unwind_protect
+%!   x = 1;
+%!   save ("-text", fullfile (d, "sub", "t.txt"), "x");
+%!   symlink (fullfile ("sub", "t.txt"), fullfile (d, "l1.txt"));
+%!   symlink ("l1.txt", fullfile (d, "l2.txt"));
+%!   symlink ("new.txt", fullfile (d, "dangling.txt"));
+%!   x = 2;
+%!   save ("-text", fullfile (d, "l2.txt"), "x");
+%!   save ("-binary", fullfile (d, "dangling.txt"), "x");
+%!   for name = {"l1.txt", "l2.txt", "dangling.txt"}
+%!     [info, err] = lstat (fullfile (d, name{1}));
+%!     assert (err, 0);
+%!     assert (S_ISLNK (info.mode));
+%!   endfor
+%!   s = load (fullfile (d, "sub", "t.txt"));
+%!   assert (s.x, 2);
+%!   s = load (fullfile (d, "new.txt"));
+%!   assert (s.x, 2);
+%! unwind_protect_cleanup
+%!   confirm_recursive_rmdir (false, "local");
+%!   rmdir (d, "s");
+%! end_unwind_protect
 */
 
 DEFMETHOD (crash_dumps_octave_core, interp, args, nargout,

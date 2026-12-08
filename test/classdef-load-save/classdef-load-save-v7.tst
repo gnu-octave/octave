@@ -760,3 +760,27 @@
 %! unwind_protect_cleanup
 %!   delete (savefile);
 %! end_unwind_protect
+
+## save -append to a link to a MAT-file with a subsystem data block, which is
+## written anew, writes the file it points to and leaves the link.
+%!testif HAVE_ZLIB; ! ispc ()
+%! obj1 = regular_class ();
+%! obj1.a = 1;
+%! obj2 = regular_class ();
+%! obj2.a = 2;
+%! target = tempname ();
+%! savefile = tempname ();
+%! save ('-v7', target, 'obj1');
+%! symlink (target, savefile);
+%! unwind_protect
+%!   save ('-v7', '-append', savefile, 'obj2');
+%!   [info, err] = lstat (savefile);
+%!   assert (err, 0);
+%!   assert (S_ISLNK (info.mode));
+%!   s = load (target);
+%!   assert (s.obj1.a, 1);
+%!   assert (s.obj2.a, 2);
+%! unwind_protect_cleanup
+%!   unlink (savefile);
+%!   delete (target);
+%! end_unwind_protect

@@ -348,6 +348,8 @@ public:
   { }
 
   virtual void interpreter_interrupted () { }
+
+  virtual std::string gui_startup_directory () { return {}; }
 };
 
 //! Provides threadsafe access to octave.
@@ -707,6 +709,11 @@ public:
   bool readline_line_cancelled ()
   {
     return enabled () && m_instance->readline_line_cancelled ();
+  }
+
+  std::string gui_startup_directory ()
+  {
+    return enabled () ? m_instance->gui_startup_directory () : std::string ();
   }
 
   bool wait_for_gui_ready (int timeout_ms)

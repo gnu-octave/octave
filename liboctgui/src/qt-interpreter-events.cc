@@ -46,6 +46,8 @@
 
 #include "dialog.h"
 #include "gui-preferences-ed.h"
+#include "gui-preferences-global.h"
+#include "gui-preferences-mw.h"
 #include "gui-settings.h"
 #include "octave-qobject.h"
 #include <QScopedValueRollback>
@@ -879,6 +881,17 @@ qt_interpreter_events::wait_for_gui_ready (int timeout_ms)
   if (! m_gui_ready)
     m_gui_ready_cond.wait (&m_gui_ready_mutex, timeout_ms);
   return m_gui_ready;
+}
+
+std::string
+qt_interpreter_events::gui_startup_directory ()
+{
+  gui_settings settings;
+  QString dir = (settings.bool_value (global_restore_ov_dir)
+                 ? settings.string_list_value (mw_dir_list).value (0)
+                 : settings.string_value (global_ov_startup_dir));
+  QDir startup_dir (dir);
+  return startup_dir.exists () ? startup_dir.path ().toStdString () : ".";
 }
 
 void

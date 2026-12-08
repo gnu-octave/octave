@@ -223,6 +223,7 @@ public:
   // Called from the GUI thread once terminal_widget() has set up the
   // readline signal/slot connections.
   void notify_gui_ready ();
+  std::string gui_startup_directory ();
 
   void register_documentation (const std::string& file);
 

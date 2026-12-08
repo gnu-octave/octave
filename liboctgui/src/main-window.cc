@@ -1885,36 +1885,15 @@ main_window::handle_gui_status_update (const QString& feature,
 void
 main_window::handle_octave_ready ()
 {
-  // actions after the startup files are executed
-
   gui_settings settings;
-
-  QDir startup_dir = QDir ();    // current octave dir after startup
-
-  if (settings.bool_value (global_restore_ov_dir))
-    {
-      // restore last dir from previous session
-      QStringList curr_dirs
-        = settings.string_list_value (mw_dir_list);
-      if (curr_dirs.length () > 0)
-        startup_dir = QDir (curr_dirs.at (0));  // last dir prev. session
-    }
-  else if (! settings.string_value (global_ov_startup_dir).isEmpty ())
-    {
-      // do not restore but there is a startup dir configured
-      startup_dir
-        = QDir (settings.string_value (global_ov_startup_dir));
-    }
 
   update_default_encoding (settings.string_value (ed_default_enc));
 
-  if (! startup_dir.exists ())
-    {
-      // the configured startup dir does not exist, take actual one
-      startup_dir = QDir ();
-    }
-
-  set_current_working_directory (startup_dir.absolutePath ());
+  // The experimental GUI starts before .octaverc.  Its interpreter applies
+  // the directory preference when all startup files have finished.
+  if (! (m_octave_qobj.experimental_terminal_widget () && m_octave_qobj.is_gui_app ()))
+    set_current_working_directory
+      (QString::fromStdString (m_octave_qobj.qt_link ()->gui_startup_directory ()));
 
   if (m_editor_window)
     {

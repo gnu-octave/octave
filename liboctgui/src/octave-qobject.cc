@@ -973,7 +973,7 @@ base_qobject::start_gui (bool gui_app)
         return;
 
       m_gui_app = gui_app;
-
+      m_app_context.gui_running (true);
       m_main_window = new main_window (*this);
 
       connect (qt_link (), &qt_interpreter_events::focus_window_signal,
@@ -1005,9 +1005,7 @@ base_qobject::start_gui (bool gui_app)
           // restored when we return to the command line?
         }
 
-      m_app_context.gui_running (true);
-
-      // The interpreter can use the console as soon as it wakes.
+      // Startup files can use the console as soon as the interpreter wakes.
       qt_link ()->notify_gui_ready ();
     }
 }

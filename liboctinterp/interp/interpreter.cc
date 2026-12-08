@@ -836,6 +836,17 @@ interpreter::execute ()
     {
       initialize ();
 
+      bool gui_terminal = (experimental_terminal_widget () && m_app_context->options ().gui ()
+                           && ! m_app_context->is_octave_program ());
+      if (gui_terminal)
+        {
+          // Startup files can read keys or enter the debugger before the REPL.
+          // Readline must not wait on stdin to blink a matching parenthesis.
+          command_editor::blink_matching_paren (false);
+          m_event_manager.start_gui (true);
+          m_input_system.wait_for_gui_ready ();
+        }
+
       execute_startup_files ();
 
       if (m_app_context)
@@ -876,6 +887,26 @@ interpreter::execute ()
                 }
             }
 
+          // Command-line code resolves relative names before the GUI applies
+          // the working directory for the interactive session.
+          if (gui_terminal)
+            {
+              try
+                {
+                  std::string dir = m_event_manager.gui_startup_directory ();
+                  if (! dir.empty ())
+                    chdir (dir);
+                }
+              catch (const interrupt_exception&)
+                {
+                  recover_from_exception ();
+                }
+              catch (const execution_exception& ee)
+                {
+                  handle_exception (ee);
+                }
+            }
+
           if (options.forced_interactive ())
             command_editor::blink_matching_paren (false);
 
@@ -888,18 +919,7 @@ interpreter::execute ()
               exit_status = server_loop ();
             }
           else
-            {
-              if (options.experimental_terminal_widget ())
-                {
-                  // Readline must not wait on stdin to blink a matching
-                  // parenthesis.
-                  command_editor::blink_matching_paren (false);
-                  m_event_manager.start_gui (true);
-                  m_input_system.wait_for_gui_ready ();
-                }
-
-              exit_status = main_loop ();
-            }
+            exit_status = main_loop ();
 
           shutdown ();
         }

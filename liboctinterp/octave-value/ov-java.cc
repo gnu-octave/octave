@@ -3622,6 +3622,150 @@ Return true if @var{x} is a Java object.
 %! frame = javaObject ("java.awt.Frame");
 %! frame.setResizable (true);
 %! assert (frame.isResizable ());
+
+## A Java object cannot be saved.  A variable holding one is skipped, and one
+## held by a struct or cell is saved as [].
+%!testif HAVE_JAVA; usejava ("jvm")
+%! x = javaObject ("java.io.File", "/tmp/x.txt");
+%! a = 1;
+%! s = struct ("P", x, "Q", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! old_quiet = warning ("query", "quiet");
+%! unwind_protect
+%!   ## Quiet warnings that are enabled still set lastwarn.
+%!   warning ("on", "quiet");
+%!   save ("-text", savefile, "a", "x");
+%!   [msg, id] = lastwarn ();
+%!   assert (id, "Octave:save:java-unsupported");
+%!   assert (msg, "save: skipping x: unable to save Java objects");
+%!   assert (fieldnames (load (savefile)), {"a"});
+%!   save ("-text", savefile, "s", "c");
+%!   msg = lastwarn ();
+%!   assert (msg, "save: unable to save Java objects, saving [] instead");
+%!   S = load (savefile);
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   warning (old_quiet.state, "quiet");
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_JAVA; usejava ("jvm")
+%! warning ("off", "all", "local");
+%! x = javaObject ("java.io.File", "/tmp/x.txt");
+%! a = 1;
+%! s = struct ("P", x, "Q", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-binary", savefile, "a", "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (fieldnames (S), {"a"; "s"; "c"});
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_JAVA, HAVE_HDF5; usejava ("jvm")
+%! warning ("off", "all", "local");
+%! x = javaObject ("java.io.File", "/tmp/x.txt");
+%! a = 1;
+%! s = struct ("P", x, "Q", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-hdf5", savefile, "a", "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (sort (fieldnames (S)), {"a"; "c"; "s"});
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_JAVA; usejava ("jvm")
+%! warning ("off", "all", "local");
+%! x = javaObject ("java.io.File", "/tmp/x.txt");
+%! a = 1;
+%! s = struct ("P", x, "Q", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-v6", savefile, "a", "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (fieldnames (S), {"a"; "s"; "c"});
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!testif HAVE_JAVA, HAVE_ZLIB; usejava ("jvm")
+%! warning ("off", "all", "local");
+%! x = javaObject ("java.io.File", "/tmp/x.txt");
+%! a = 1;
+%! s = struct ("P", x, "Q", 2);
+%! c = {x, 3};
+%! savefile = tempname ();
+%! save ("-v7", savefile, "a", "x", "s", "c");
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (fieldnames (S), {"a"; "s"; "c"});
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## Earlier versions saved a Java object without its data.  It is loaded as [].
+%!warning <load: a Java object was saved without its data, loading \[\] instead>
+%! savefile = tempname ();
+%! fid = fopen (savefile, "w");
+%! fprintf (fid, "# Created by Octave 11.3.0\n");
+%! fprintf (fid, "# name: x\n# type: octave_java\n\n\n");
+%! fprintf (fid, "# name: s\n# type: scalar struct\n# ndims: 2\n 1 1\n");
+%! fprintf (fid, "# length: 2\n# name: P\n# type: octave_java\n\n\n");
+%! fprintf (fid, "# name: Q\n# type: scalar\n2\n\n\n\n\n");
+%! fprintf (fid, "# name: c\n# type: cell\n# rows: 1\n# columns: 2\n");
+%! fprintf (fid, "# name: <cell-element>\n# type: octave_java\n\n\n\n");
+%! fprintf (fid, "# name: <cell-element>\n# type: scalar\n3\n\n\n\n\n\n");
+%! fclose (fid);
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (S.x, []);
+%!   assert (S.s.P, []);
+%!   assert (S.s.Q, 2);
+%!   assert (S.c, {[], 3});
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+%!warning <load: a Java object was saved without its data, loading \[\] instead>
+%! savefile = tempname ();
+%! fid = fopen (savefile, "w", "ieee-le");
+%! fwrite (fid, "Octave-1-L");
+%! fwrite (fid, 0, "uint8");
+%! fwrite (fid, 1, "int32");
+%! fwrite (fid, "x");
+%! fwrite (fid, 0, "int32");
+%! fwrite (fid, 0, "int8");
+%! fwrite (fid, 255, "uint8");
+%! fwrite (fid, 11, "int32");
+%! fwrite (fid, "octave_java");
+%! fclose (fid);
+%! unwind_protect
+%!   S = load (savefile);
+%!   assert (S.x, []);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
 */
 
 OCTAVE_END_NAMESPACE(octave)

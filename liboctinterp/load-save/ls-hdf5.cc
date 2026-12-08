@@ -1028,6 +1028,14 @@ done:
 
   if (retval > 0)
     {
+      // Earlier versions saved a Java object without its data.  Load it as [].
+      if (d->tc.isjava ())
+        {
+          warning_with_id ("Octave:load:java-unsupported",
+                           "load: a Java object was saved without its data, loading [] instead");
+          d->tc = Matrix ();
+        }
+
       // get documentation string, if any:
       int comment_length = H5Gget_comment (group_id, name, 0, nullptr);
 
@@ -1427,11 +1435,19 @@ add_hdf5_data (octave_hdf5_id loc_id, const octave_value& tc_in,
       if (tc_in.classdef_object_value ()->is_enum_value ())
         error ("save: saving members of the enumeration class '%s' is not supported", tc_in.class_name ().c_str ());
 
-      warning_with_id ("Octave:save:classdef:unsupported",
+      warning_with_id ("Octave:save:classdef-unsupported",
                        "Saving classdef objects is not supported.  "
                        "Attempting to save '%s' as struct.",
                        name.c_str ());
       tc = tc_in.classdef_object_value ()->map_value (false, false);
+    }
+  else if (tc_in.isjava ())
+    {
+      // A Java object cannot be saved.  A variable holding one is skipped
+      // before getting here, so this one is held by a struct, cell, or object.
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      tc = Matrix ();
     }
   else
     tc = tc_in;

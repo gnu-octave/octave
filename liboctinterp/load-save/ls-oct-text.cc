@@ -368,6 +368,14 @@ read_text_data (std::istream& is, const std::string& filename, bool& global,
   if (! tc.load_ascii (is))
     error ("load: trouble reading ascii file '%s'", filename.c_str ());
 
+  // Earlier versions saved a Java object without its data.  Load it as [].
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:load:java-unsupported",
+                       "load: a Java object was saved without its data, loading [] instead");
+      tc = Matrix ();
+    }
+
   return name;
 }
 
@@ -391,6 +399,15 @@ save_text_data (std::ostream& os, const octave_value& val_arg,
     os << "# name: " << name << "\n";
 
   octave_value val = val_arg;
+
+  // A Java object cannot be saved.  A variable holding one is skipped before
+  // getting here, so this one is held by a struct, cell, or object.
+  if (val.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      val = Matrix ();
+    }
 
   if (mark_global)
     os << "# type: global ";

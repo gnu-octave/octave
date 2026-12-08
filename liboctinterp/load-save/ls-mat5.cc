@@ -2172,6 +2172,11 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
   std::string cname = tc.class_name ();
   int ret = 24;
 
+  // A Java object is saved as [].
+  if (tc.isjava ())
+    return save_mat5_element_length (Matrix (), name, save_as_floats,
+                                     mat7_format);
+
   // Matlab saves an onCleanup object as an MCOS object of class onCleanup.
   bool is_mcos_object = (tc.is_classdef_object ()
                          || tc.type_id () == octave_oncleanup::static_type_id ());
@@ -2408,6 +2413,17 @@ save_mat5_binary_element (std::ostream& os,
   int32_t nnz_32 = 0;
   std::string cname = tc.class_name ();
   const std::size_t max_namelen = 63;
+
+  // A Java object cannot be saved.  A variable holding one is skipped before
+  // getting here, so this one is held by a struct, cell, or object.
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      return save_mat5_binary_element (os, Matrix (), name, mark_global,
+                                       mat7_format, save_as_floats,
+                                       compressing);
+    }
 
   // Matlab saves an onCleanup object as an MCOS object of class onCleanup.
   bool is_oncleanup = (tc.type_id () == octave_oncleanup::static_type_id ());

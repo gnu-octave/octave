@@ -120,14 +120,14 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `enumeration` block as `Red`, `Red ()`, or `Red (args)`.  Any arguments
   present are passed as inputs to the class constructor.  A member equals
   itself (an object) and its own name (text string) with `==`, `isequal`,
-  `ismember`, `switch`, and the `strcmp` functions, and the set functions
-  return members in the order in which the class defines them.  The new
-  functions `enumeration` and `isenum` list and test members, and
-  `mc.EnumerationMemberList` holds `meta.EnumeratedValue` objects.  An
-  enumeration class may derive from a numeric class or from `logical`, as in
-  `classdef Level < int32`: its members have values from the inherited class,
-  and those values are used with operators and built-in functions, and sort and
-  compare by value.
+  `ismember`, `switch`, and the `strcmp` functions.  The functions `sort`,
+  `unique`, `sortrows`, and the set functions order members in the order
+  in which the class defines them.  The new functions `enumeration` and
+  `isenum` list and test members, and `mc.EnumerationMemberList` holds
+  `meta.EnumeratedValue` objects.  An enumeration class may derive from a
+  numeric class or from `logical`, as in `classdef Level < int32`: its members
+  have values from the inherited class, and those values are used with
+  operators and built-in functions, and sort and compare by value.
 
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property.  Matlab also

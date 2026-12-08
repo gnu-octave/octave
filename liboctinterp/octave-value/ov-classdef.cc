@@ -31,6 +31,7 @@
 #include <functional>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <ranges>
 #include <vector>
 
@@ -1794,14 +1795,48 @@ octave_classdef::sort (octave_idx_type dim, sortmode mode) const
   return sort (sidx, dim, mode);
 }
 
-//! Sort a member, or an array of members, of an enumeration class derived
-//! from a built-in class by value along dimension @p dim, returning the
-//! members in that order and their positions in @p sidx.
+//! The values by which members of an enumeration class sort: for a class
+//! derived from a built-in class their values, and otherwise the position of
+//! each member in the definition of the class.  Undefined for an object of
+//! any other class.
+octave_value
+octave_classdef::sort_key () const
+{
+  octave_value val = builtin_value ();
+
+  if (val.is_defined ())
+    return val;
+
+  octave::cdef_class cls = m_object.get_class ();
+
+  if (! (cls.ok () && cls.is_enumeration ()))
+    return octave_value ();
+
+  std::map<std::string, double> pos;
+  double k = 1;
+  for (const auto& nm : cls.enum_member_names ())
+    pos.emplace (nm, k++);
+
+  Array<octave::cdef_object> arr
+    = (m_object.is_array () ? m_object.array_value ()
+       : Array<octave::cdef_object> (dim_vector (1, 1), m_object));
+
+  NDArray key (arr.dims ());
+  for (octave_idx_type i = 0; i < arr.numel (); i++)
+    key(i) = pos[arr.xelem (i).enum_member_name ()];
+
+  return octave_value (key);
+}
+
+//! Sort a member, or an array of members, of an enumeration class along
+//! dimension @p dim, returning the members in that order and their positions
+//! in @p sidx.  Members of a class derived from a built-in class sort by
+//! value, and other members in the order in which their class defines them.
 octave_value
 octave_classdef::sort (Array<octave_idx_type>& sidx, octave_idx_type dim,
                        sortmode mode) const
 {
-  octave_value val = builtin_value ();
+  octave_value val = sort_key ();
 
   if (val.is_undefined ())
     return octave_base_value::sort (sidx, dim, mode);
@@ -1836,13 +1871,54 @@ octave_classdef::sort (Array<octave_idx_type>& sidx, octave_idx_type dim,
   return octave::to_ov (octave::cdef_object (out, m_object.get_class ()));
 }
 
+//! Members of an enumeration class not derived from a built-in class have no
+//! order of their own: sort and sortrows use the order of the definition, but
+//! issorted, like the relational operators, is not defined for them.
+static void
+err_enum_unordered (const octave::cdef_object& obj, const char *who)
+{
+  octave::cdef_class cls = obj.get_class ();
+
+  if (cls.ok () && cls.is_enumeration ())
+    error ("%s: not defined for members of the enumeration class '%s'", who,
+           cls.get_name ().c_str ());
+}
+
 sortmode
 octave_classdef::issorted (sortmode mode) const
 {
   octave_value val = builtin_value ();
 
-  return (val.is_defined () ? val.issorted (mode)
-          : octave_base_value::issorted (mode));
+  if (val.is_defined ())
+    return val.issorted (mode);
+
+  err_enum_unordered (m_object, "issorted");
+
+  return octave_base_value::issorted (mode);
+}
+
+//! The order of the rows of an array of members of an enumeration class, as
+//! for sort.
+Array<octave_idx_type>
+octave_classdef::sort_rows_idx (sortmode mode) const
+{
+  octave_value val = sort_key ();
+
+  return (val.is_defined () ? val.sort_rows_idx (mode)
+          : octave_base_value::sort_rows_idx (mode));
+}
+
+sortmode
+octave_classdef::is_sorted_rows (sortmode mode) const
+{
+  octave_value val = builtin_value ();
+
+  if (val.is_defined ())
+    return val.is_sorted_rows (mode);
+
+  err_enum_unordered (m_object, "issorted");
+
+  return octave_base_value::is_sorted_rows (mode);
 }
 
 bool

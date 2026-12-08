@@ -91,7 +91,8 @@ function [y, i, j] = unique (x, varargin)
 
   if (nargin < 1)
     print_usage ();
-  elseif (! (isnumeric (x) || islogical (x) || ischar (x) || iscellstr (x)))
+  elseif (! (isnumeric (x) || islogical (x) || ischar (x) || iscellstr (x)
+             || isenum (x)))
     error ("unique: X must be an array or cell array of strings");
   endif
 

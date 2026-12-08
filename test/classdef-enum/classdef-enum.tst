@@ -997,13 +997,59 @@
 %!error <isequal: invalid number of arguments> isequal (Color.Red)
 %!error <isequaln: invalid number of arguments> isequaln (Color.Red)
 
-## Arithmetic and sorting are not defined for members, nor are ordering
-## operators for members of a value class.  Members of a handle class are
-## ordered as handle objects.
+## Arithmetic is not defined for members, nor are ordering operators for
+## members of a value class.  Members of a handle class are ordered as handle
+## objects.
 %!error <plus method not defined for Color class> x = Color.Red + 1;
 %!error <lt method not defined for Color class> x = Color.Red < Color.Blue;
-%!error <wrong type argument 'object'> x = sort ([Color.Red, Color.Blue]);
 %!assert (islogical (HColor.Red < HColor.Blue))
+
+## sort, unique and sortrows order members in the order in which their class
+## defines them; issorted is not defined for them.  Values from Matlab R2024a.
+%!assert (cellstr (sort ([Color.Blue, Color.Red, Color.Green])),
+%!        {"Red", "Green", "Blue"})
+%!assert (cellstr (sort ([Color.Blue, Color.Red, Color.Green], "descend")),
+%!        {"Blue", "Green", "Red"})
+%!assert (size (sort ([Color.Blue; Color.Red])), [2, 1])
+%!test
+%! m = [Color.Blue, Color.Red; Color.Green, Color.Red];
+%! assert (cellstr (sort (m)), {"Green", "Red"; "Blue", "Red"});
+%! assert (cellstr (sort (m, 2)), {"Red", "Blue"; "Red", "Green"});
+%!test
+%! [s, i] = sort ([Color.Blue, Color.Red, Color.Green, Color.Red]);
+%! assert (cellstr (s), {"Red", "Red", "Green", "Blue"});
+%! assert (i, [2, 4, 3, 1]);
+%!assert (size (sort (Color.empty)), [0, 0])
+%!assert (sort (Color.Red) == Color.Red)
+%!assert (cellstr (unique ([Color.Blue, Color.Red, Color.Blue])),
+%!        {"Red", "Blue"})
+%!assert (cellstr (unique ([Color.Blue, Color.Red, Color.Blue], "stable")),
+%!        {"Blue", "Red"})
+%!test
+%! [u, i, j] = unique ([Color.Blue, Color.Red, Color.Blue]);
+%! assert (i, [2; 1]);
+%! assert (j, [2; 1; 2]);
+%!assert (size (unique ([Color.Blue; Color.Red; Color.Blue])), [2, 1])
+%!assert (cellstr (sortrows ([Color.Blue; Color.Red])), {"Red"; "Blue"})
+%!assert (cellstr (sortrows ([Color.Blue; Color.Red], -1)), {"Blue"; "Red"})
+%!assert (cellstr (sortrows ([Color.Blue, Color.Red; Color.Blue, Color.Green],
+%!                          [1, -2])), {"Blue", "Green"; "Blue", "Red"})
+%!assert (cellstr (sortrows ([Color.Blue, Color.Red; Color.Red, Color.Green])),
+%!        {"Red", "Green"; "Blue", "Red"})
+%!test
+%! [s, i] = sortrows ([Color.Blue; Color.Red; Color.Green]);
+%! assert (i, [2; 3; 1]);
+%!error <issorted: not defined for members of the enumeration class 'Color'>
+%! issorted ([Color.Red, Color.Blue])
+%!error <issorted: not defined for members of the enumeration class 'Color'>
+%! issorted ([Color.Red; Color.Blue], "rows")
+
+## Members of a handle class sort in the order of their handles, which is the
+## order of the definition.
+%!test
+%! s = sort ([HColor.Blue, HColor.Red]);
+%! assert (cellstr (s), {"Red", "Blue"});
+%! assert (s(1) < s(2));
 
 ## char returns the name of a member, and the size and class of any other
 ## array; cellstr returns the names.  A method of the class takes precedence.
@@ -1382,6 +1428,8 @@
 %! assert (sort (m, 2) == [Level.Low, Level.High; Level.Low, Level.High]);
 %!assert (issorted ([Level.Low, Level.High]))
 %!assert (issorted ([Level.High, Level.Low]), false)
+%!assert (sortrows ([Level.High; Level.Low]) == [Level.Low; Level.High])
+%!assert (sortrows ([Level.High; Level.Low], -1) == [Level.High; Level.Low])
 %!test
 %! x = cat (3, Level.High, Level.Low);
 %! [s, i] = sort (x, 3);

@@ -200,6 +200,13 @@ public:
 
   OCTINTERP_API sortmode issorted (sortmode mode = UNSORTED) const;
 
+  OCTINTERP_API Array<octave_idx_type>
+  sort_rows_idx (sortmode mode = ASCENDING) const;
+
+  OCTINTERP_API sortmode is_sorted_rows (sortmode mode = UNSORTED) const;
+
+  OCTINTERP_API octave_value sort_key () const;
+
   OCTINTERP_API bool is_instance_of (const std::string& cls_name) const;
 
   void break_closure_cycles (const std::shared_ptr<octave::stack_frame>& frame)

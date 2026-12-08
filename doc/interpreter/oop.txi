@@ -1218,11 +1218,15 @@ built-in class, as described below, they return the members in the order in
 which the class defines them, or in the order of their arguments with the
 @qcode{"stable"} option.  Given text as well, they return names.
 
-Unless the class derives from a built-in class, members cannot be sorted, and
-arithmetic operators are not defined for them.  Members of a value class have
-no ordering operators either, while members of a handle class are ordered as
-any handle objects are.  The colon operator is not defined for members of any
-enumeration class.
+Unless the class derives from a built-in class, arithmetic operators are not
+defined for members.  Members of a value class have no ordering operators
+either, while members of a handle class are ordered as any handle objects are.
+The colon operator is not defined for members of any enumeration class.
+
+Unless the class derives from a built-in class, @code{sort}, @code{unique},
+and @code{sortrows} order members in the order in which the class defines
+them, which for a handle class is also the order in which @code{<} compares
+them, while @code{issorted} is not defined for them.
 
 An enumeration class may derive from a numeric class or from @code{logical}.
 Each member then has one real value of that class: the argument of the member,
@@ -1255,9 +1259,9 @@ endclassdef
 
 @noindent
 Such a class cannot have properties, and it cannot derive from more than one
-built-in class.  Onlay a built-in class can be the superclass of an enumeration
-class.  A name whose value equals that of a member defined before it is another
-name for that member; NaN counts as the value of a member whose value is NaN.
+built-in class.  Only an enumeration class can derive from a built-in class.  A
+name whose value equals that of a member defined before it is another name for
+that member; NaN counts as the value of a member whose value is NaN.
 A method of the class cannot call a method of the built-in class as in
 @code{plus@@int32 (a, b)}; it calls the function on the values instead, as in
 @code{plus (int32 (a), int32 (b))}.

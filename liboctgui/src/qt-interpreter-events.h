@@ -187,6 +187,8 @@ public:
   // widget.
   std::string get_input_from_terminal (const std::string& prompt);
 
+  void clear_command_window ();
+
   void discard_console_output ();
   void listen_for_output (self_listener& listener);
   void close_console_output ();
@@ -283,6 +285,8 @@ Q_SIGNALS:
   void execute_command_in_terminal_signal (const QString& command);
 
   void get_input_from_terminal_signal (const QString& prompt);
+
+  void clear_command_window_signal ();
 
   void set_workspace_signal (bool top_level, bool debug,
                              const QString& scopes,

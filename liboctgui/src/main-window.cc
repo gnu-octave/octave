@@ -801,6 +801,14 @@ main_window::handle_clear_workspace_request ()
 void
 main_window::handle_clear_command_window_request ()
 {
+  if (m_octave_qobj.experimental_terminal_widget ())
+    {
+      if (m_command_window)
+        m_command_window->clear_command_window ();
+
+      return;
+    }
+
   Q_EMIT interpreter_event
     ([] ()
      {

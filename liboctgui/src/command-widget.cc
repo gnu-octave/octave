@@ -30,7 +30,9 @@
 #if defined (HAVE_QSCINTILLA)
 
 #include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 
 #include <QByteArray>
 #include <QDir>
@@ -69,6 +71,93 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 
 static const int stdout_fileno = octave_stdout_fileno ();
 static const int stderr_fileno = octave_stderr_fileno ();
+
+static constexpr int max_escape_bytes = 4096;
+
+static constexpr std::array<std::string_view, 4> terminal_clear_sequences
+  = {"\033[H\033[2J", "\033[2J\033[H", "\033[H\033[J", "\033[2J"};
+
+static int
+terminal_clear_sequence_length (std::string_view bytes)
+{
+  for (std::string_view seq : terminal_clear_sequences)
+    if (bytes.starts_with (seq))
+      return static_cast<int> (seq.size ());
+
+  return 0;
+}
+
+// A two-escape clear such as "\033[H\033[J" may span two reads.  Keep
+// its strict prefix until the next chunk arrives so the leading "\033[H"
+// is not consumed as a complete cursor movement.
+
+static bool
+terminal_is_clear_sequence_prefix (std::string_view bytes)
+{
+  return std::ranges::any_of
+    (terminal_clear_sequences, [bytes] (std::string_view seq)
+     {
+       return bytes.size () < seq.size () && seq.starts_with (bytes);
+     });
+}
+
+// OSC, DCS, SOS, PM and APC can span arbitrarily many reads.  Consume
+// their payload up to BEL, CAN, SUB or ST (ESC followed by backslash).
+// A missing terminator must not hide all later output, so any other
+// escape also ends the payload, and so does a newline except in a DCS,
+// which can have more than one line.  Leave both for the text scanner.
+static std::optional<std::size_t>
+terminal_string_end (std::string_view bytes, char introducer)
+{
+  std::size_t i = bytes.find_first_of (introducer == 'P'
+                                       ? "\a\030\032\033"
+                                       : "\a\030\032\033\n");
+
+  // An ESC at the end may be the first byte of ST.
+  if (i == std::string_view::npos
+      || (bytes[i] == '\033' && i + 1 == bytes.size ()))
+    return std::nullopt;
+
+  if (bytes[i] == '\033')
+    return bytes[i + 1] == '\\' ? i + 2 : i;
+
+  return bytes[i] == '\n' ? i : i + 1;
+}
+
+// Scan a simple escape or CSI.  Leave an invalid continuation
+// for the text scanner, including a newline or the start of another escape.
+static std::optional<std::size_t>
+terminal_escape_length (std::string_view bytes)
+{
+  auto seq = bytes.substr (0, max_escape_bytes);
+  bool csi = seq.starts_with ("\033[");
+  std::size_t i = 1;
+
+  if (csi)
+    {
+      i = 2;
+      while (i < seq.size () && seq[i] >= '0' && seq[i] <= '?')
+        i++;
+    }
+
+  while (i < seq.size () && seq[i] >= ' ' && seq[i] <= '/')
+    i++;
+
+  if (i < seq.size ())
+    {
+      if (seq[i] >= (csi ? '@' : '0') && seq[i] <= '~')
+        return i + 1;
+
+      return i;
+    }
+
+  if (seq.size () < max_escape_bytes)
+    return std::nullopt;
+
+  // An overlong CSI or simple escape may just be ordinary output.
+  // Resume at its payload so the printable bytes are still displayed.
+  return csi ? 2 : 1;
+}
 
 // Console output arrives in blocks of limited size (see output_block_size
 // in qt-interpreter-events.cc), so a multi-byte UTF-8 character can be
@@ -201,8 +290,14 @@ command_widget::process_redirected_streams (const QByteArray& bytes, int fd)
 void
 command_widget::discard_pending_output ()
 {
-  // Redirected bytes remain in the pipe or FIFO across an interrupt.
-  // Preserve a partial UTF-8 character.
+  // Redirected bytes remain in the pipe or FIFO across a clear or interrupt.
+  // Preserve a partial UTF-8 character, but cancel unfinished escape sequences.
+  for (auto& [fd, state] : m_redirected_parser_states)
+    {
+      state.string_introducer = '\0';
+      if (state.pending_bytes.startsWith ('\033'))
+        state.pending_bytes.clear ();
+    }
   m_interpreter_parser_states.clear ();
 }
 
@@ -213,20 +308,107 @@ command_widget::append_output_bytes (const QByteArray& bytes_arg, int style,
   if (bytes_arg.isEmpty ())
     return;
 
-  QByteArray bytes = state.pending_bytes + bytes_arg;
+  const QByteArray bytes = state.pending_bytes + bytes_arg;
   state.pending_bytes.clear ();
+  std::string_view view (bytes.constData (),
+                         static_cast<std::size_t> (bytes.size ()));
 
-  // Hold back a UTF-8 character truncated by the read boundary; it is
-  // prepended to the next chunk above.
-  int hold = terminal_incomplete_utf8_tail_length (bytes);
-  if (hold > 0)
+  QString visible;
+  qsizetype start = 0;
+  qsizetype i = 0;
+
+  while (i < bytes.size ())
     {
-      state.pending_bytes = bytes.right (hold);
-      bytes.chop (hold);
+      if (state.string_introducer)
+        {
+          auto end = terminal_string_end (view.substr (i),
+                                          state.string_introducer);
+          if (! end)
+            {
+              // Keep only a possible first byte of ST across reads.
+              if (bytes.endsWith ('\033'))
+                state.pending_bytes = "\033";
+              start = bytes.size ();
+              break;
+            }
+
+          i += *end;
+          start = i;
+          state.string_introducer = '\0';
+        }
+      else if (bytes.at (i) == '\033')
+        {
+          if (i > start)
+            visible.append (QString::fromUtf8 (bytes.constData () + start, i - start));
+
+          std::string_view suffix = view.substr (i);
+          if (suffix.size () >= 2
+              && std::string_view ("]PX^_").find (suffix[1])
+                 != std::string_view::npos)
+            {
+              state.string_introducer = suffix[1];
+              i += 2;
+              start = i;
+              continue;
+            }
+
+          if (int clear_len = terminal_clear_sequence_length (suffix))
+            {
+              visible.clear ();
+              m_console->clear_command_window ();
+              i += clear_len;
+              start = i;
+              continue;
+            }
+
+          auto esc_len = terminal_escape_length (suffix);
+
+          // A complete CSI may also be the first half of a split clear.
+          if (! esc_len || terminal_is_clear_sequence_prefix (suffix))
+            {
+              state.pending_bytes = bytes.mid (i);
+              start = bytes.size ();
+              break;
+            }
+
+          i += *esc_len;
+          start = i;
+        }
+      else
+        {
+          if (bytes.at (i) == '\a')
+            {
+              if (i > start)
+                visible.append (QString::fromUtf8 (bytes.constData () + start, i - start));
+
+              i++;
+              start = i;
+            }
+          else
+            i++;
+        }
     }
 
-  if (! bytes.isEmpty ())
-    m_console->append_output_string (QString::fromUtf8 (bytes), style);
+  if (start < bytes.size ())
+    {
+      QByteArray tail = bytes.mid (start);
+
+      // Hold back a UTF-8 character truncated by the read boundary; it is
+      // prepended to the next chunk above.  Intermediate runs end at an
+      // ASCII control byte (ESC/BEL/clear) so only this final run, cut by
+      // the buffer end, can split a multi-byte character.
+      int hold = terminal_incomplete_utf8_tail_length (tail);
+      if (hold > 0)
+        {
+          state.pending_bytes = tail.right (hold);
+          tail.chop (hold);
+        }
+
+      visible.append (QString::fromUtf8 (tail));
+    }
+
+  if (! visible.isEmpty ())
+    m_console->append_output_string (visible, style);
 }
 
 void
@@ -315,6 +497,13 @@ command_widget::process_input_line (const QString& input_line)
 }
 
 void
+command_widget::clear_command_window ()
+{
+  discard_pending_output ();
+  m_console->clear_command_window ();
+}
+
+void
 command_widget::notice_settings ()
 {
   gui_settings settings;
@@ -390,6 +579,18 @@ console::console (command_widget *p)
 
   console_lexer *lexer = new console_lexer ();
   setLexer (lexer);
+}
+
+void
+console::clear_command_window ()
+{
+  setReadOnly (false);
+  setText (QString ());
+  setCursorPosition (0, 0);
+
+  m_command_position = 0;
+  m_cursor_position = 0;
+  m_text_changed = false;
 }
 
 // Prepare a new command line with the current prompt

@@ -226,6 +226,8 @@ public:
     return "";
   }
 
+  virtual void clear_command_window () { }
+
   virtual void register_documentation (const std::string& /*file*/) { }
 
   virtual void unregister_documentation (const std::string& /*file*/) { }
@@ -586,6 +588,12 @@ public:
       return m_instance->get_input_from_terminal (prompt);
     else
       return "";
+  }
+
+  void clear_command_window ()
+  {
+    if (enabled ())
+      m_instance->clear_command_window ();
   }
 
   bool register_documentation (const std::string& file)

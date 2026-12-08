@@ -35,6 +35,7 @@
 #include <QtGlobal>
 
 #include <map>
+#include <optional>
 #include <string>
 
 #include "find-widget.h"
@@ -67,6 +68,8 @@ public:
   void append_string (const QString& string, int style = console_lexer::Default);
   void append_output_string (const QString& string,
                              int style = console_lexer::Default);
+
+  void clear_command_window ();
 
 Q_SIGNALS:
 
@@ -152,6 +155,8 @@ public Q_SLOTS:
 
   void process_input_line (const QString& input_line);
 
+  void clear_command_window ();
+
   void update_prompt (const QString& prompt);
 
   void insert_interpreter_output (const QByteArray& bytes, int style);
@@ -167,6 +172,8 @@ private:
   struct output_parser_state
   {
     QByteArray pending_bytes;
+    // Second byte of an unfinished OSC, DCS, SOS, PM or APC, or NUL.
+    char string_introducer = '\0';
   };
 
   void append_output_bytes (const QByteArray& bytes, int style,

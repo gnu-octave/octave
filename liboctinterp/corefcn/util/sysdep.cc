@@ -873,7 +873,12 @@ interchangeably.
 {
   bool skip_redisplay = true;
 
-  command_editor::clear_screen (skip_redisplay);
+  interpreter& interp = __get_interpreter__ ();
+
+  if (interp.experimental_terminal_widget () && application::is_gui_running ())
+    interp.get_event_manager ().clear_command_window ();
+  else
+    command_editor::clear_screen (skip_redisplay);
 
   return ovl ();
 }

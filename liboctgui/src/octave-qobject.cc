@@ -570,6 +570,9 @@ base_qobject::terminal_widget (main_window *mw)
           connect (qt_link (), &qt_interpreter_events::interpreter_output_signal,
                    m_terminal_widget, &terminal_dock_widget::interpreter_output_signal);
 
+          connect (qt_link (), &qt_interpreter_events::clear_command_window_signal,
+                   m_terminal_widget, &terminal_dock_widget::clear_command_window_signal);
+
           connect (qt_link (), &qt_interpreter_events::update_prompt_signal,
                    m_terminal_widget, &terminal_dock_widget::update_prompt_signal);
 

@@ -72,6 +72,9 @@ terminal_dock_widget::terminal_dock_widget (QWidget *p,
       connect (this, &terminal_dock_widget::interpreter_output_signal,
                widget, &command_widget::insert_interpreter_output);
 
+      connect (this, &terminal_dock_widget::clear_command_window_signal,
+               widget, &command_widget::clear_command_window);
+
       connect (this, &terminal_dock_widget::execute_command_signal,
                con, &console::execute_command);
 
@@ -177,6 +180,19 @@ void
 terminal_dock_widget::notice_settings ()
 {
   Q_EMIT settings_changed ();
+}
+
+void
+terminal_dock_widget::clear_command_window ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  if (cmd)
+    cmd->clear_command_window ();
+#endif
 }
 
 void

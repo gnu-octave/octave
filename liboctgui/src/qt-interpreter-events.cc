@@ -550,6 +550,18 @@ qt_interpreter_events::get_input_from_terminal (const std::string& prompt)
   return retval;
 }
 
+void
+qt_interpreter_events::clear_command_window ()
+{
+  if (m_octave_qobj.experimental_terminal_widget ()
+      && m_octave_qobj.have_terminal_window ())
+    {
+      std::unique_lock lock (m_output_mutex);
+      flush_redirected_output (lock);
+      queue_action ([this] () { Q_EMIT clear_command_window_signal (); });
+    }
+}
+
 void qt_interpreter_events::finished_input_from_terminal (const QString& input)
 {
   m_result = input;

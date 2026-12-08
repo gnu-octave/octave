@@ -54,6 +54,8 @@ public:
 
   void init_control_d_shortcut_behavior ();
 
+  void clear_command_window ();
+
   // FIXME: The next two functions could be eliminated (or combined)
   // if we had a common interface for the old and new terminal
   // widgets.
@@ -81,6 +83,7 @@ Q_SIGNALS:
 
   void get_input_from_terminal_signal (const QString& prompt);
   void finished_input_from_terminal_signal (const QString& input);
+  void clear_command_window_signal ();
 
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);

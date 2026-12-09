@@ -89,12 +89,14 @@ public:
 
     // Additional packages
     std::string pkg_file = sys::env::getenv ("OCTAVE_LATEX_PACKAGES");
-    if (! pkg_file.empty ()
-        && sys::file_exists (sys::file_ops::tilde_expand (pkg_file)))
+    if (! pkg_file.empty ())
       {
-        std::ifstream pkg_stream (pkg_file);
-        m_latex_packages.assign (std::istreambuf_iterator<char> (pkg_stream),
-                                 std::istreambuf_iterator<char> ());
+        std::ifstream pkg_stream (sys::file_ops::tilde_expand (pkg_file));
+
+        if (! pkg_stream.fail ())
+          m_latex_packages.assign (std::istreambuf_iterator<char> (pkg_stream),
+                                   std::istreambuf_iterator<char> ());
+        
         if (! m_latex_packages.empty ())
           m_latex_packages += "\n";
       }

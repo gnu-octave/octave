@@ -1080,6 +1080,15 @@ function latex_standalone (opts)
 
   packages = {packages "\\usepackage[utf8]{inputenc}"};
 
+  ## User provided commands to be inserted after the main packages
+  user_packages_file = getenv ("OCTAVE_LATEX_PACKAGES");
+  if (! isempty (user_packages_file) && exist (user_packages_file, "file"))
+    user_packages = fileread (user_packages_file);
+    if (! isempty (user_packages))
+      packages = [packages user_packages];
+    endif
+  endif
+
   papersize = sprintf ("\\usepackage[papersize={%.2fbp,%.2fbp},text={%.2fbp,%.2fbp}]{geometry}",
                        fix (opts.canvas_size), fix (opts.canvas_size));
 

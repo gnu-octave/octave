@@ -1255,20 +1255,32 @@
 %! assert (mc.Enumeration, false);
 %! assert (size (mc.EnumerationMemberList), [0, 1]);
 
-## Display.
+## Display.  The blank lines follow the spacing of format, which a user may
+## have set to compact, so the tests that show them fix it to loose.
+%!function str = evalc_loose (code)
+%!  [~, spacing] = format ();
+%!  unwind_protect
+%!    format loose;
+%!    str = evalc (code);
+%!  unwind_protect_cleanup
+%!    format (spacing);
+%!  end_unwind_protect
+%!endfunction
+
 %!assert (evalc ("disp (Color.Red)"), "    Red\n")
-%!assert (evalc ("x = Color.Red"), "x =\n\n  Color enumeration\n\n    Red\n\n")
+%!assert (evalc_loose ("x = Color.Red"),
+%!        "x =\n\n  Color enumeration\n\n    Red\n\n")
 %!test
-%! str = evalc ("x = [Color.Red, Color.Blue; Color.Green, Color.Red]");
+%! str = evalc_loose ("x = [Color.Red, Color.Blue; Color.Green, Color.Red]");
 %! assert (str, ["x =\n\n  2x2 Color enumeration array\n\n", ...
 %!               "    Red      Blue\n    Green    Red\n\n"]);
-%!assert (evalc ("x = Color.empty"),
+%!assert (evalc_loose ("x = Color.empty"),
 %!        "x =\n\n  0x0 empty Color enumeration.\n\n")
 %!test
-%! str = evalc ("x = cat (3, Color.Red, Color.Blue)");
+%! str = evalc_loose ("x = cat (3, Color.Red, Color.Blue)");
 %! assert (str, ["x =\n\n  1x1x2 Color enumeration array\n\n", ...
 %!               "ans(:,:,1) =\n\n    Red\n\nans(:,:,2) =\n\n    Blue\n\n"]);
-%!assert (evalc ("x = DispEnum.A"), "x =\n\ncustom disp\n\n")
+%!assert (evalc_loose ("x = DispEnum.A"), "x =\n\ncustom disp\n\n")
 
 ## An enumeration class may derive from a numeric or logical class.  Each
 ## member is an object of the class whose value is of the built-in class.
@@ -1290,7 +1302,8 @@
 %!test
 %! mc = ?Level;
 %! assert (mc.SuperclassList.Name, "int32");
-%!assert (evalc ("x = Level.High"), "x =\n\n  Level enumeration\n\n    High\n\n")
+%!assert (evalc_loose ("x = Level.High"),
+%!        "x =\n\n  Level enumeration\n\n    High\n\n")
 %!assert (hello (IntMixin.A), "hello")
 
 ## The value of a member is its argument converted by the built-in class, or

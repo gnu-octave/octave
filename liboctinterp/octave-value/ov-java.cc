@@ -3725,7 +3725,7 @@ Return true if @var{x} is a Java object.
 %! end_unwind_protect
 
 ## Earlier versions saved a Java object without its data.  It is loaded as [].
-%!warning <load: a Java object was saved without its data, loading \[\] instead>
+%!testif HAVE_JAVA; usejava ("jvm")
 %! savefile = tempname ();
 %! fid = fopen (savefile, "w");
 %! fprintf (fid, "# Created by Octave 11.3.0\n");
@@ -3738,7 +3738,11 @@ Return true if @var{x} is a Java object.
 %! fprintf (fid, "# name: <cell-element>\n# type: scalar\n3\n\n\n\n\n\n");
 %! fclose (fid);
 %! unwind_protect
+%!   lastwarn ("");
 %!   S = load (savefile);
+%!   [msg, id] = lastwarn ();
+%!   assert (msg, "load: a Java object was saved without its data, loading [] instead");
+%!   assert (id, "Octave:load:java-unsupported");
 %!   assert (S.x, []);
 %!   assert (S.s.P, []);
 %!   assert (S.s.Q, 2);
@@ -3747,7 +3751,7 @@ Return true if @var{x} is a Java object.
 %!   delete (savefile);
 %! end_unwind_protect
 
-%!warning <load: a Java object was saved without its data, loading \[\] instead>
+%!testif HAVE_JAVA; usejava ("jvm")
 %! savefile = tempname ();
 %! fid = fopen (savefile, "w", "ieee-le");
 %! fwrite (fid, "Octave-1-L");
@@ -3761,7 +3765,11 @@ Return true if @var{x} is a Java object.
 %! fwrite (fid, "octave_java");
 %! fclose (fid);
 %! unwind_protect
+%!   lastwarn ("");
 %!   S = load (savefile);
+%!   [msg, id] = lastwarn ();
+%!   assert (msg, "load: a Java object was saved without its data, loading [] instead");
+%!   assert (id, "Octave:load:java-unsupported");
 %!   assert (S.x, []);
 %! unwind_protect_cleanup
 %!   delete (savefile);

@@ -74,7 +74,8 @@
 %!assert <*68965> (which ("oldC.om"), which ("@oldC/om"))
 %!assert <*68965> (which ("oldC/om"), which ("@oldC/om"))
 %!assert <*68965> (which ("oldC>om"), which ("@oldC/om"))
-%!assert <*68965> (which ("AtCls.ameth"), file_in_loadpath ("@AtCls/ameth.m"))
+%!assert <*68965> (which ("AtCls.ameth"),
+%!                 file_in_loadpath (fullfile ("@AtCls", "ameth.m")))
 %!assert <*68965> (which ("subfun>helper"), which ("subfun"))
 %!assert <*68965> (which ("subfun>nosuchlocalfunction"), "")
 %!assert <*68965> (which ("subfun/helper"), "")
@@ -82,12 +83,14 @@
 ## which also finds a method defined in the classdef file of an @ directory
 ## through the @ form, as Matlab does, and reports that file.  help does not,
 ## as in Matlab.
-%!assert (which ("@AtCls/inmeth"), file_in_loadpath ("@AtCls/AtCls.m"))
+%!assert (which ("@AtCls/inmeth"),
+%!        file_in_loadpath (fullfile ("@AtCls", "AtCls.m")))
 %!assert (which ("@AtCls/nosuchmethod"), "")
 %!error <not found> help ("@AtCls/inmeth")
 
 ## @CLASS/CLASS names a classdef class stored in @CLASS, and only such a class.
-%!assert (which ("@AtCls/AtCls"), file_in_loadpath ("@AtCls/AtCls.m"))
+%!assert (which ("@AtCls/AtCls"),
+%!        file_in_loadpath (fullfile ("@AtCls", "AtCls.m")))
 %!assert (! isempty (strfind (help ("@AtCls/AtCls"), "deltaword")))
 %!assert (which ("@PlainCls/PlainCls"), "")
 %!error <not found> help ("@PlainCls/PlainCls")
@@ -117,7 +120,7 @@
 ## A method in a file of its own keeps that file once its class is loaded,
 ## both before and after the method is first called (bug #68965).
 %!test <*68965>
-%! file = file_in_loadpath ("@AtCls/ameth.m");
+%! file = file_in_loadpath (fullfile ("@AtCls", "ameth.m"));
 %! obj = AtCls ();
 %! assert (which ("AtCls.ameth"), file);
 %! assert (which ("@AtCls/ameth"), file);
@@ -129,7 +132,8 @@
 ## a class stored in an @ directory.
 %!test
 %! obj = AtCls ();
-%! assert (which ("@AtCls/inmeth"), file_in_loadpath ("@AtCls/AtCls.m"));
+%! assert (which ("@AtCls/inmeth"),
+%!         file_in_loadpath (fullfile ("@AtCls", "AtCls.m")));
 %! obj = PlainCls ();
 %! assert (which ("@PlainCls/zorkify"), "");
 
@@ -142,4 +146,4 @@
 %! assert (! isempty (strfind (help ("@AtInline/AtInline"), "tangoword")));
 %! assert (imeth (AtInline ()), 4);
 %! assert (which ("@AtInline/AtInline"),
-%!         file_in_loadpath ("@AtInline/AtInline.m"));
+%!         file_in_loadpath (fullfile ("@AtInline", "AtInline.m")));

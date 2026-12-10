@@ -98,8 +98,10 @@ parse_property_value_pairs (const octave_value_list& args, int start_idx,
         {
           std::string err_msg = who + ": 'Timeout' value must be numeric";
           double timeout = args(i+1).xdouble_value (err_msg.c_str ());
-          if (timeout <= 0)
+          if (! (timeout > 0))  // This captures NaN too
             error ("%s: 'Timeout' value must be positive", who.c_str ());
+          // Inf is the longest timeout, as in weboptions.
+          timeout = std::min (timeout, 2147.483647);
           // Convert to milliseconds
           options.Timeout = static_cast<long> (timeout * 1000);
         }
@@ -179,7 +181,10 @@ Cell array of name/value pairs for GET request parameters.
 Cell array of name/value pairs for POST request parameters.
 
 @item Timeout
-Timeout value in seconds.
+Time in seconds to wait for the server to accept the connection or, during
+the transfer, to send more data, as in @sc{matlab}.  A transfer that keeps
+receiving data is not limited.  The default is 5 seconds, and @code{Inf}
+sets the longest possible timeout, 2147.483647 seconds.
 
 @item UserAgent
 User agent string for the request.
@@ -336,7 +341,10 @@ Cell array of name/value pairs for GET request parameters.
 Cell array of name/value pairs for POST request parameters.
 
 @item Timeout
-Timeout value in seconds.
+Time in seconds to wait for the server to accept the connection or, during
+the transfer, to send more data, as in @sc{matlab}.  A transfer that keeps
+receiving data is not limited.  The default is 5 seconds, and @code{Inf}
+sets the longest possible timeout, 2147.483647 seconds.
 
 @item UserAgent
 User agent string for the request.

@@ -222,6 +222,15 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   that it is not preserved.  Previously, an `onCleanup` object aborted a save
   to a MAT-file.
 
+* The option `"Timeout"` of `urlread`, `urlwrite`, and `weboptions` (and so of
+  `webread` and `websave`) now limits, as in Matlab, the wait for the server
+  to accept the connection or, during a transfer, to send more data.  A
+  transfer that keeps receiving data is no longer cut off after `"Timeout"`
+  seconds, which made `pkg install` fail with "Timeout was reached" for any
+  package that took longer than 5 seconds to download.  In `urlread` and
+  `urlwrite`, a `"Timeout"` of `Inf` now sets the longest timeout,
+  2147.483647 seconds, as in `weboptions`.
+
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`

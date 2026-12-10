@@ -58,8 +58,9 @@ classdef weboptions < handle
   ## current version of Octave as returned by @code{version}.
   ##
   ## @item
-  ## @samp{Timeout} --- Specify the timeout value for the connection in
-  ## seconds.
+  ## @samp{Timeout} --- Specify the time in seconds to wait for the server to
+  ## accept the connection or, during the transfer, to send more data, as in
+  ## @sc{matlab}.  A transfer that keeps receiving data is not limited.
   ##
   ## Default is 5 seconds.  The special value @samp{Inf} sets the timeout to
   ## the maximum value of 2147.483647 seconds.

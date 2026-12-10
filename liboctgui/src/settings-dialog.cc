@@ -1365,7 +1365,10 @@ settings_dialog::write_changed_settings ()
   QString cursor_type;
   unsigned int cursor_int = terminal_cursorType->currentIndex ();
   if ((cursor_int > 0) && (cursor_int < cs_cursor_types.size ()))
-    cursor_type = QString (cs_cursor_types[cursor_int].data ());
+    {
+      const std::string_view name = cs_cursor_types[cursor_int];
+      cursor_type = QString::fromUtf8 (name.data (), name.size ());
+    }
   else
     cursor_type = cs_cursor.def ().toString ();
 

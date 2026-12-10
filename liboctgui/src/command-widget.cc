@@ -492,7 +492,8 @@ command_widget::notice_settings ()
   int mode = settings.int_value (cs_color_mode);
   QColor fgc = settings.color_value (cs_colors[0], mode);
   QColor bgc = settings.color_value (cs_colors[1], mode);
-  QColor caret = settings.color_value (cs_colors[3], mode);
+  QColor caret = (settings.bool_value (cs_cursor_use_fgcol)
+                  ? fgc : settings.color_value (cs_colors[3], mode));
 
   lexer->setColor (fgc, console_lexer::Default);
   lexer->setColor (interpolate_color (fgc, bgc,
@@ -503,6 +504,21 @@ command_widget::notice_settings ()
                    console_lexer::Error);
   lexer->setPaper (bgc);
   m_console->setCaretForegroundColor (caret);
+
+  std::string cursor_type = settings.string_value (cs_cursor).toStdString ();
+  int caret_style = (cursor_type == cs_cursor_types[1]
+                     ? console::CARETSTYLE_BLOCK : console::CARETSTYLE_LINE);
+  m_console->SendScintilla (console::SCI_SETCARETSTYLE, caret_style);
+  // Scintilla draws an underline in overwrite mode.  Readline handles
+  // insertion and deletion in the command line.
+  m_console->setOverwriteMode (cursor_type == cs_cursor_types[2]);
+
+  // Older profiles store the blink preference under the terminal key.
+  const gui_pref& blink_pref
+    = (settings.contains (global_cursor_blinking.settings_key ())
+       ? global_cursor_blinking : cs_cursor_blinking);
+  m_console->SendScintilla (console::SCI_SETCARETPERIOD,
+                            settings.bool_value (blink_pref) ? 500 : 0);
 
   settings.shortcut (m_find_shortcut, sc_edit_edit_find_replace);
 
@@ -534,6 +550,8 @@ console::console (command_widget *p)
   setFocusPolicy (Qt::StrongFocus);
   setMargins (0);
   setWrapMode (QsciScintilla::WrapWord);
+  // The cursor preference owns Scintilla's overwrite mode.
+  SendScintilla (SCI_CLEARCMDKEY, SCK_INSERT);
 
   // The following three signal-slot connections must use the old syntax or
   // they would fail to connect on Windows with warnings like this:
@@ -590,7 +608,14 @@ console::end_internal_edit ()
     {
       SendScintilla (SCI_SETUNDOCOLLECTION, true);
       if (m_preedit)
-        QsciScintilla::inputMethodEvent (&*m_preedit);
+        {
+          // Insert the composition before the following text even when
+          // using Scintilla's overwrite caret for the underline shape.
+          bool overwrite = overwriteMode ();
+          setOverwriteMode (false);
+          QsciScintilla::inputMethodEvent (&m_preedit.value ());
+          setOverwriteMode (overwrite);
+        }
       SendScintilla (SCI_SETREADONLY, true);
     }
 

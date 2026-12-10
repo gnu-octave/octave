@@ -26,6 +26,9 @@
 #if ! defined (octave_gui_preferences_cs_h)
 #define octave_gui_preferences_cs_h 1
 
+#include <array>
+#include <string_view>
+
 #include "gui-preferences.h"
 
 // Console preferences
@@ -34,7 +37,7 @@ extern gui_pref cs_font;
 
 extern gui_pref cs_font_size;
 
-const std::vector<std::string> cs_cursor_types =
+inline constexpr std::array<std::string_view, 3> cs_cursor_types =
 {
   "ibeam",
   "block",

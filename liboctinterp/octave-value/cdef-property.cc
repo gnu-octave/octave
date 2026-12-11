@@ -27,6 +27,15 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+#include "Cell.h"
+#include "file-ops.h"
+#include "oct-map.h"
+#include "oct-string.h"
+
 #include "cdef-class.h"
 #include "cdef-manager.h"
 #include "cdef-utils.h"
@@ -37,16 +46,538 @@
 #include "ov-classdef.h"
 #include "ov-fcn-handle.h"
 #include "ov-usr-fcn.h"
+#include "parse.h"
+#include "pt-arg-list.h"
+#include "pt-args-block.h"
 #include "pt-assign.h"
 #include "pt-classdef.h"
 #include "pt-eval.h"
+#include "pt-fcn-handle.h"
 #include "pt-idx.h"
 #include "pt-misc.h"
 #include "pt-stmt.h"
 #include "pt-walk.h"
+#include "symscope.h"
+#include "token.h"
 #include "unwind-prot.h"
 
 OCTAVE_BEGIN_NAMESPACE(octave)
+
+// Property validation.  The declared class, size and validator functions of
+// a property, checked in that order whenever the property is assigned, as in
+// Matlab.
+
+static bool
+is_builtin_numeric_class (const std::string& cname)
+{
+  static const std::set<std::string> names
+    = {"double", "single", "int8", "int16", "int32", "int64",
+       "uint8", "uint16", "uint32", "uint64"};
+
+  return names.contains (cname);
+}
+
+// A dimension vector for the declared size SZ, a free dimension (':') having
+// length FREE_LEN.
+
+static dim_vector
+declared_dims (const std::vector<octave_idx_type>& sz, octave_idx_type free_len)
+{
+  dim_vector dv = dim_vector::alloc (sz.size ());
+
+  for (std::size_t i = 0; i < sz.size (); i++)
+    dv(i) = (sz[i] < 0 ? free_len : sz[i]);
+
+  return dv;
+}
+
+static octave_value
+dims_as_value (const dim_vector& dv)
+{
+  RowVector v (dv.ndims ());
+
+  for (int i = 0; i < dv.ndims (); i++)
+    v(i) = dv(i);
+
+  return v;
+}
+
+// The validator VAL of the property named by PID, as a function of the value:
+// @(NAME) VAL (NAME) for the name of a function, in a namespace or not, and
+// @(NAME) VAL for a call, in which NAME stands for the value.  The function
+// belongs to the file of the class, so that a local function of that file,
+// or a private function of its folder, may be a validator.
+
+static octave_value
+make_validator (tree_evaluator& tw, const cdef_class& cls,
+                tree_identifier *pid, tree_expression *val)
+{
+  symbol_scope af_scope = symbol_scope::anonymous ();
+
+  tree_expression *body = nullptr;
+
+  if (val->is_identifier ())
+    {
+      tree_identifier *fid = dynamic_cast<tree_identifier *> (val);
+
+      tree_argument_list *args
+        = new tree_argument_list (pid->dup (af_scope));
+
+      body = new tree_index_expression (fid->dup (af_scope), token (), args,
+                                        token (), '(');
+    }
+  else if (val->is_index_expression ())
+    {
+      tree_index_expression *idx
+        = dynamic_cast<tree_index_expression *> (val->dup (af_scope));
+
+      // The name of a function in a namespace, ns.chk, is called with the
+      // value, as a name alone is.
+      std::string tags = idx->type_tags ();
+
+      if (tags.find_first_not_of ('.') == std::string::npos)
+        idx->append (token (), new tree_argument_list (pid->dup (af_scope)),
+                     token (), '(');
+
+      body = idx;
+    }
+  else
+    error_with_id ("Octave:property-validation:validator",
+                   "property '%s' of class '%s': a validator must be the name of a function or a call to one",
+                   pid->name ().c_str (), cls.get_name ().c_str ());
+
+  tree_parameter_list *params
+    = new tree_parameter_list (tree_parameter_list::in, pid->dup (af_scope));
+
+  tree_anon_fcn_handle afh (token (), params, body, af_scope,
+                            symbol_scope::invalid ());
+
+  octave_value retval = afh.evaluate (tw);
+
+  // The function belongs to the file of the class, not to the code that
+  // happens to be running when the class is defined, so that it finds the
+  // local functions of that file and the private functions of its folder.
+
+  octave_user_function *af = retval.user_function_value (true);
+
+  if (af)
+    {
+      std::string file = cls.file_name ();
+      std::string dir = sys::file_ops::dirname (file);
+
+      af->stash_fcn_file_name (file);
+      af->stash_dir_name (dir);
+      af->scope ().cache_fcn_file_name (file);
+      af->scope ().cache_dir_name (dir);
+    }
+
+  return retval;
+}
+
+// The declared size, evaluated once when the class is defined.
+
+static std::vector<octave_idx_type>
+declared_size (tree_evaluator& tw, tree_argument_list *args,
+               const std::string& pname, const std::string& cname)
+{
+  std::vector<octave_idx_type> sz;
+
+  for (tree_expression *e : *args)
+    {
+      octave_value d = e->evaluate (tw);
+
+      if (d.is_magic_colon ())
+        sz.push_back (-1);
+      else
+        {
+          double x = (d.numel () == 1 && (d.isnumeric () || d.islogical ())
+                      ? d.double_value () : -1);
+
+          if (! (x >= 0) || x != std::trunc (x))
+            error_with_id ("Octave:property-validation:size",
+                           "property '%s' of class '%s': a size must be given by nonnegative integers or ':'",
+                           pname.c_str (), cname.c_str ());
+
+          sz.push_back (static_cast<octave_idx_type> (x));
+        }
+    }
+
+  if (sz.size () < 2)
+    error_with_id ("Octave:property-validation:size",
+                   "property '%s' of class '%s': a size must have at least two dimensions",
+                   pname.c_str (), cname.c_str ());
+
+  return sz;
+}
+
+// The message for a value whose size is not the declared size SZ.
+
+static std::string
+size_message (const std::vector<octave_idx_type>& sz)
+{
+  auto dims_text = [&sz] ()
+  {
+    std::string txt;
+
+    for (std::size_t i = 0; i < sz.size (); i++)
+      txt += (i > 0 ? "-by-" : "")
+             + (sz[i] < 0 ? std::string (":") : std::to_string (sz[i]));
+
+    return txt;
+  };
+
+  bool all_one = std::ranges::all_of (sz, [] (octave_idx_type d)
+                                      { return d == 1; });
+
+  if (all_one)
+    return "value must be a scalar";
+
+  if (sz.size () == 2 && (sz[0] == 1 || sz[1] == 1))
+    {
+      octave_idx_type len = (sz[0] == 1 ? sz[1] : sz[0]);
+
+      if (len < 0)
+        return "value must be a vector";
+
+      return "value must be a vector with " + std::to_string (len)
+             + " elements";
+    }
+
+  if (sz.size () == 2 && sz[0] >= 0 && sz[1] < 0)
+    return "value must be a matrix with " + std::to_string (sz[0]) + " rows";
+
+  if (sz.size () == 2 && sz[0] < 0 && sz[1] >= 0)
+    return "value must be a matrix with " + std::to_string (sz[1])
+           + " columns";
+
+  if (sz.size () == 2)
+    return "value must be a matrix of size " + dims_text ();
+
+  return "value must be an array of size " + dims_text ();
+}
+
+// VAL in the declared size SZ: a scalar fills the fixed dimensions (a free
+// one has length 1), [] is empty in the free dimensions, and a vector takes
+// the orientation of a declared vector, as in Matlab.
+
+static octave_value
+conform_size (const octave_value& val, const std::vector<octave_idx_type>& sz,
+              const std::string& who)
+{
+  dim_vector vd = val.dims ();
+
+  auto matches = [&sz] (const dim_vector& d)
+  {
+    octave_idx_type nsz = sz.size ();
+    octave_idx_type nd = std::max (nsz, octave_idx_type (d.ndims ()));
+
+    for (octave_idx_type i = 0; i < nd; i++)
+      {
+        octave_idx_type want = (i < nsz ? sz[i] : 1);
+        octave_idx_type have = (i < d.ndims () ? d(i) : 1);
+
+        if (want >= 0 && want != have)
+          return false;
+      }
+
+    return true;
+  };
+
+  if (matches (vd))
+    return val;
+
+  bool any_free = std::ranges::any_of (sz, [] (octave_idx_type d)
+                                       { return d < 0; });
+
+  if (val.numel () == 1)
+    return feval ("repmat", ovl (val, dims_as_value (declared_dims (sz, 1))), 1)(0);
+
+  if (any_free && vd.ndims () == 2 && vd(0) == 0 && vd(1) == 0)
+    return feval ("reshape", ovl (val, dims_as_value (declared_dims (sz, 0))), 1)(0);
+
+  // A vector into a size with one dimension other than 1, such as (1,3),
+  // (:,1) or (1,1,3), lies along that dimension.
+  std::size_t nvec = std::ranges::count_if (sz, [] (octave_idx_type d)
+                                            { return d != 1; });
+
+  if (nvec == 1 && vd.num_ones () >= vd.ndims () - 1)
+    {
+      std::size_t k = std::ranges::find_if (sz, [] (octave_idx_type d)
+                                            { return d != 1; }) - sz.begin ();
+      octave_idx_type len = val.numel ();
+
+      if (sz[k] < 0 || sz[k] == len)
+        {
+          dim_vector dv = declared_dims (sz, 1);
+          dv(k) = len;
+
+          return val.reshape (dv);
+        }
+    }
+
+  error_with_id ("Octave:property-validation:size", "%s: %s", who.c_str (),
+                 size_message (sz).c_str ());
+}
+
+// The list of the members of the enumeration class CLS, for a message.
+
+static std::string
+enum_names_message (const cdef_class& cls)
+{
+  std::vector<std::string> names;
+
+  for (const auto& nm : cls.enum_member_names ())
+    if (! cls.is_hidden_enum_member (nm))
+      names.push_back ("'" + nm + "'");
+
+  std::string txt;
+
+  for (std::size_t i = 0; i < names.size (); i++)
+    {
+      if (i > 0)
+        txt += (names.size () > 2 ? ", " : " ");
+
+      if (i > 0 && i == names.size () - 1)
+        txt += "or ";
+
+      txt += names[i];
+    }
+
+  return "value must be " + txt;
+}
+
+// VAL as members of the enumeration class CLS: a member from its name, in any
+// case, or for a class derived from a built-in class from its value, element
+// by element for a cell array of names or an array of values, as in Matlab.
+
+static octave_value
+convert_to_enumeration (const octave_value& val, cdef_class& cls,
+                        const std::string& who)
+{
+  auto by_name = [&cls, &who] (const std::string& nm)
+  {
+    for (const auto& member : cls.enum_member_names ())
+      if (string::strcmpi (member, nm))
+        return cls.enum_member (member);
+
+    error_with_id ("Octave:property-validation:class",
+                   "%s: '%s' is invalid; %s",
+                   who.c_str (), nm.c_str (),
+                   enum_names_message (cls).c_str ());
+  };
+
+  auto by_value = [&cls, &who] (const octave_value& v)
+  {
+    cdef_object member = cls.enum_member_by_value (v);
+
+    if (! member.ok ())
+      error_with_id ("Octave:property-validation:class", "%s: %s",
+                     who.c_str (), enum_names_message (cls).c_str ());
+
+    return member;
+  };
+
+  if (val.is_string () && val.rows () <= 1)
+    return to_ov (by_name (val.string_value ()));
+
+  Array<cdef_object> members;
+
+  if (val.iscellstr ())
+    {
+      Array<std::string> names = val.cellstr_value ();
+
+      members = Array<cdef_object> (names.dims ());
+
+      for (octave_idx_type i = 0; i < names.numel (); i++)
+        members(i) = by_name (names(i));
+    }
+  else if ((val.isnumeric () || val.islogical ()) && ! val.isobject ())
+    {
+      if (val.numel () == 1)
+        return to_ov (by_value (val));
+
+      members = Array<cdef_object> (val.dims ());
+
+      for (octave_idx_type i = 0; i < val.numel (); i++)
+        members(i) = by_value (val.fast_elem_extract (i));
+    }
+  else
+    error_with_id ("Octave:property-validation:class", "%s: %s",
+                   who.c_str (), enum_names_message (cls).c_str ());
+
+  return to_ov (cdef_object (members, cls));
+}
+
+// VAL converted to the declared class CNAME, as in Matlab: a value of the
+// class or a subclass as it is; an object through a converter method of its
+// class, the method named after CNAME; numbers, logical values and
+// characters between the numeric, logical and char classes, a member of an
+// enumeration class derived from a built-in class by its value; members of
+// an enumeration class from their names or values; and an object of another
+// classdef class through the constructor of that class.
+
+static octave_value
+convert_to_class (const octave_value& val, const std::string& cname,
+                  const std::string& who)
+{
+  if (val.class_name () == cname)
+    return val;
+
+  auto fail = [&who, &cname] ()
+  {
+    error_with_id ("Octave:property-validation:class",
+                   "%s: value must be of type %s or be convertible to %s",
+                   who.c_str (), cname.c_str (), cname.c_str ());
+  };
+
+  interpreter& interp = __get_interpreter__ ();
+
+  // A built-in conversion that raises an error (logical (NaN)) fails as a
+  // conversion.
+  auto convert = [&] (const std::string& fname, const octave_value& v)
+  {
+    octave_value retval;
+
+    try
+      {
+        retval = feval (fname, ovl (v), 1)(0);
+      }
+    catch (const execution_exception&)
+      {
+        interp.recover_from_exception ();
+        fail ();
+      }
+
+    return retval;
+  };
+
+  cdef_class target;
+
+  if (! is_builtin_numeric_class (cname) && cname != "logical"
+      && cname != "char" && cname != "cell" && cname != "struct"
+      && cname != "function_handle")
+    {
+      target = lookup_class (cname, false);
+
+      if (! target.ok ())
+        error_with_id ("Octave:property-validation:class",
+                       "%s: class '%s' is undefined or does not support property validation",
+                       who.c_str (), cname.c_str ());
+
+      if (val.is_classdef_object ()
+          && is_superclass (target, to_cdef (val).get_class ()))
+        return val;
+    }
+
+  // A converter method of the class of an object, named after CNAME.
+  if (val.is_classdef_object ())
+    {
+      cdef_method meth = to_cdef (val).get_class ().find_method (cname);
+
+      if (meth.ok ())
+        {
+          octave_value_list r = meth.execute (ovl (val), 1, true, cname);
+
+          if (r.length () > 0 && r(0).is_defined ()
+              && (target.ok ()
+                  ? (r(0).is_classdef_object ()
+                     && is_superclass (target, to_cdef (r(0)).get_class ()))
+                  : r(0).class_name () == cname))
+            return r(0);
+
+          fail ();
+        }
+    }
+
+  // A member of an enumeration class derived from a built-in class has a
+  // value, which a numeric, logical or char class takes.
+  octave_value v = val;
+
+  if (! target.ok () && val.is_classdef_object ())
+    v = builtin_value_or_self (val);
+
+  bool number_like = (! v.isobject ()
+                      && (v.isnumeric () || v.islogical () || v.is_string ()));
+
+  if (is_builtin_numeric_class (cname))
+    {
+      // Octave has no complex integers.
+      if (! number_like
+          || (v.iscomplex () && cname != "double" && cname != "single"))
+        fail ();
+
+      return convert (cname, v);
+    }
+
+  if (cname == "logical")
+    {
+      if (! number_like || v.iscomplex ())
+        fail ();
+
+      return convert ("logical", v.is_string () ? convert ("double", v) : v);
+    }
+
+  if (cname == "char")
+    {
+      if (v.iscellstr () && v.numel () == 1)
+        return v.cell_value ()(0);
+
+      if (! number_like || v.iscomplex ())
+        fail ();
+
+      return convert ("char", v);
+    }
+
+  bool is_empty_matrix = (val.is_double_type () && val.ndims () == 2
+                          && val.rows () == 0 && val.columns () == 0);
+
+  if (cname == "cell")
+    {
+      if (is_empty_matrix)
+        return Cell ();
+
+      fail ();
+    }
+
+  if (cname == "struct")
+    {
+      if (is_empty_matrix)
+        return octave_map (dim_vector (0, 0));
+
+      fail ();
+    }
+
+  if (cname == "function_handle")
+    fail ();
+
+  if (target.is_enumeration ())
+    return convert_to_enumeration (val, target, who);
+
+  // The constructor of the class, called with the value, if the class has
+  // one: the implicit constructor of a class without one takes no argument
+  // in Matlab, though Octave's ignores the arguments it is given.
+  if (! target.find_method (get_base_name (cname)).ok ())
+    fail ();
+
+  octave_value retval;
+
+  try
+    {
+      retval = target.construct (ovl (val));
+    }
+  catch (const execution_exception&)
+    {
+      interp.recover_from_exception ();
+      fail ();
+    }
+
+  if (! (retval.is_classdef_object ()
+         && is_superclass (target, to_cdef (retval).get_class ())))
+    fail ();
+
+  return retval;
+}
+
 
 cdef_property::cdef_property_rep::cdef_property_rep (
   const cdef_object& defining_class,
@@ -420,7 +951,9 @@ cdef_property::cdef_property_rep::get_value (bool do_check_access,
   if (do_check_access && ! check_get_access ())
     err_property_access (who, false);
 
-  return get_default_value ();
+  // A constant property is validated when it is first used, as in Matlab.
+
+  return get_validated_default ();
 }
 
 void
@@ -468,6 +1001,223 @@ cdef_property::cdef_property_rep::get_default_value () const
   return get ("DefaultValue");
 }
 
+octave_value
+cdef_property::cdef_property_rep::validate (const octave_value& val,
+                                            const std::string& what) const
+{
+  if (! m_validation)
+    return val;
+
+  std::string who = what + " '" + get_name () + "' of class '"
+                    + m_validation->declaring_class + "'";
+
+  octave_value retval = val;
+
+  if (! m_validation->class_name.empty ())
+    retval = convert_to_class (retval, m_validation->class_name, who);
+
+  if (m_validation->has_size)
+    retval = conform_size (retval, m_validation->size, who);
+
+  // A validator's own identifier is kept, as in Matlab; Octave's mustBe*
+  // functions have none.
+
+  interpreter& interp = __get_interpreter__ ();
+
+  for (const auto& fcn : m_validation->validators)
+    {
+      try
+        {
+          interp.feval (fcn, ovl (retval), 0);
+        }
+      catch (const execution_exception& ee)
+        {
+          std::string id = ee.identifier ();
+          std::string msg = ee.message ();
+
+          interp.recover_from_exception ();
+
+          if (id.empty ())
+            id = "Octave:property-validation:validator";
+
+          error_with_id (id.c_str (), "%s: %s", who.c_str (), msg.c_str ());
+        }
+    }
+
+  return retval;
+}
+
+// The default value of a property declared without one, as in Matlab: with
+// no size an empty array of the class, and with a size an array of that size
+// of zeros, NUL characters, false, empty cells, structs with no fields, the
+// first member of an enumeration, or the default object of a class, its
+// constructor called once.
+
+octave_value
+cdef_property::cdef_property_rep::implicit_default () const
+{
+  const cdef_property_validation& v = *m_validation;
+
+  std::string cname = (v.class_name.empty () ? "double" : v.class_name);
+
+  std::string who = "implicit default value of property '" + get_name ()
+                    + "' of class '" + v.declaring_class + "'";
+
+  dim_vector dv = (v.has_size ? declared_dims (v.size, 0) : dim_vector (0, 0));
+
+  if (is_builtin_numeric_class (cname))
+    return feval ("zeros", ovl (dims_as_value (dv), cname), 1)(0);
+
+  if (cname == "logical")
+    return boolNDArray (dv, false);
+
+  if (cname == "char")
+    return octave_value (charNDArray (dv, '\0'), '\'');
+
+  if (cname == "cell")
+    return Cell (dv);
+
+  if (cname == "struct")
+    return octave_map (dv);
+
+  if (cname == "function_handle")
+    error_with_id ("Octave:property-validation:default",
+                   "%s: unable to construct a default value of class function_handle",
+                   who.c_str ());
+
+  cdef_class cls = lookup_class (cname, false);
+
+  if (! cls.ok ())
+    error_with_id ("Octave:property-validation:class",
+                   "%s: class '%s' is undefined or does not support property validation",
+                   who.c_str (), cname.c_str ());
+
+  interpreter& interp = __get_interpreter__ ();
+
+  // With no size, or a size with no elements, an empty array of the class,
+  // from its empty method as in Matlab.  The constructor is never called for
+  // an array with no elements: where the empty method fails, the empty array
+  // is made directly, as the implicit empty method makes it.  With no size, a
+  // class that is not abstract has its default object instead.
+
+  bool no_elements = (v.has_size && dv.numel () == 0);
+
+  if (! v.has_size || no_elements)
+    {
+      cdef_method empty = cls.find_method ("empty");
+
+      if (empty.ok ())
+        {
+          try
+            {
+              octave_value_list args;
+
+              if (v.has_size)
+                args = ovl (dims_as_value (dv));
+
+              octave_value_list r = empty.execute (args, 1, true, "empty");
+
+              if (r.length () > 0 && r(0).is_defined ())
+                return r(0);
+            }
+          catch (const execution_exception&)
+            {
+              interp.recover_from_exception ();
+            }
+        }
+
+      if (no_elements || cls.is_abstract ())
+        return to_ov (cdef_object (Array<cdef_object> (dv), cls));
+    }
+
+  octave_value elt;
+
+  if (cls.is_enumeration ())
+    {
+      const auto& names = cls.enum_member_names ();
+
+      for (const auto& nm : names)
+        if (! cls.is_hidden_enum_member (nm))
+          {
+            elt = to_ov (cls.enum_member (nm));
+            break;
+          }
+    }
+  else
+    {
+      try
+        {
+          elt = cls.construct (octave_value_list ());
+        }
+      catch (const execution_exception& ee)
+        {
+          std::string id = ee.identifier ();
+          std::string msg = ee.message ();
+
+          interp.recover_from_exception ();
+
+          if (id.empty ())
+            id = "Octave:property-validation:default";
+
+          // The error already names this default value when the constructor
+          // needed it again; an error from another class's default value is
+          // named after this one.
+          if (msg.compare (0, who.size (), who) == 0)
+            error_with_id (id.c_str (), "%s", msg.c_str ());
+
+          error_with_id (id.c_str (), "%s: %s", who.c_str (), msg.c_str ());
+        }
+    }
+
+  if (! v.has_size || dv.all_ones ())
+    return elt;
+
+  return feval ("repmat", ovl (elt, dims_as_value (dv)), 1)(0);
+}
+
+octave_value
+cdef_property::cdef_property_rep::get_validated_default () const
+{
+  if (! m_validation)
+    return get_default_value ();
+
+  if (m_default_validated)
+    return m_validated_default;
+
+  // An implicit default of the class of the property itself would make an
+  // object of the class to make the object.
+  if (m_making_default)
+    error_with_id ("Octave:property-validation:default",
+                   "implicit default value of property '%s' of class '%s': the default value needs an object of the class itself",
+                   get_name ().c_str (),
+                   m_validation->declaring_class.c_str ());
+
+  m_making_default = true;
+
+  unwind_action reset_making ([this] () { m_making_default = false; });
+
+  octave_value has_default = get ("HasDefault");
+
+  octave_value def;
+
+  if (has_default.is_defined () && has_default.is_true ())
+    def = validate (get_default_value (), "default value of property");
+  else if (m_validation->class_name == "function_handle"
+           && ! m_validation->has_size)
+    {
+      // Octave has no empty array of function handles: the property starts
+      // empty, as without a declared class.
+      def = Matrix ();
+    }
+  else
+    def = validate (implicit_default (), "implicit default value of property");
+
+  m_validated_default = def;
+  m_default_validated = true;
+
+  return def;
+}
+
 bool
 cdef_property::cdef_property_rep::is_recursive_set (const cdef_object& /* obj */) const
 {
@@ -499,7 +1249,8 @@ void
 cdef_property::cdef_property_rep::set_value (cdef_object& obj,
     const octave_value& val,
     bool do_check_access,
-    const std::string& who)
+    const std::string& who,
+    bool do_validate)
 {
   // The properties of a member of a value enumeration class are fixed when
   // the member is created.  A handle member is a single object, whose
@@ -533,15 +1284,25 @@ cdef_property::cdef_property_rep::set_value (cdef_object& obj,
 
   octave_value set_fcn = get ("SetMethod");
 
-  if ((! set_fcn.is_function () && ! set_fcn.is_function_handle ())
-      || is_method_executing (set_fcn, obj))
-    obj.put (get ("Name").string_value (), val);
+  bool has_set_fcn = (set_fcn.is_function () || set_fcn.is_function_handle ());
+
+  // The set method of the property assigns the value it is given as it is;
+  // any other assignment is validated first, so that a set method receives
+  // the converted value, as in Matlab.
+
+  bool own_set_fcn = (has_set_fcn && is_method_executing (set_fcn, obj));
+
+  octave_value value = ((do_validate && m_validation && ! own_set_fcn)
+                        ? validate (val, "property") : val);
+
+  if (! has_set_fcn || own_set_fcn)
+    obj.put (get ("Name").string_value (), value);
   else
     {
       octave_value_list args;
 
       args(0) = to_ov (obj);
-      args(1) = val;
+      args(1) = value;
 
       interpreter& interp = __get_interpreter__ ();
 
@@ -691,6 +1452,49 @@ cdef_property::make_property (cdef_class& cls, tree_evaluator& tw,
           };
 
           cdef_property prop = cdef_property (cls, pname, opts);
+
+          // The declared class, size and validators, kept in a form that
+          // outlives the parse tree.
+
+          tree_arg_validation *av = prop_p->arg_validation ();
+
+          if (av && (av->class_name () || av->size_spec ()
+                     || av->validation_fcns ()))
+            {
+              auto v = std::make_shared<cdef_property_validation> ();
+
+              v->declaring_class = cls.get_name ();
+
+              if (av->class_name ())
+                v->class_name = av->class_name ()->name ();
+
+              if (av->size_spec () && av->size_spec ()->size_args ())
+                {
+                  v->has_size = true;
+                  v->size = declared_size (tw, av->size_spec ()->size_args (),
+                                           pname, cls.get_name ());
+                }
+
+              tree_arg_validation_fcns *fcns = av->validation_fcns ();
+
+              if (fcns && fcns->fcn_args ())
+                for (tree_expression *fcn : *fcns->fcn_args ())
+                  v->validators.push_back (make_validator (tw, cls,
+                                                           prop_p->ident (),
+                                                           fcn));
+
+              prop.get_rep ()->set_validation (v);
+            }
+          else
+            {
+              // A property that implements an abstract one keeps the
+              // validation declared for it, as in Matlab.
+              cdef_property inherited = cls.find_property (pname);
+
+              if (inherited.ok () && inherited.get ("Abstract").bool_value ()
+                  && inherited.has_validation ())
+                prop.get_rep ()->set_validation (inherited.get_validation ());
+            }
 
           // The default value is evaluated once the class is defined, when
           // the static methods and the other properties of the class exist.

@@ -198,10 +198,33 @@ restore_properties (octave::cdef_object& obj, const octave_map& prop_map,
 
         octave::cdef_property prop = it->second;
 
+        octave_value val = prop_map.contents (fnames(i)).xelem (0);
+
+        // A value that the declared class, size or validators of the
+        // property no longer accept is replaced by the default value, as in
+        // Matlab, but with a warning.
+        if (prop.has_validation ())
+          {
+            try
+              {
+                val = prop.validate (val, "property");
+              }
+            catch (const octave::execution_exception& ee)
+              {
+                std::string msg = ee.message ();
+
+                interp.recover_from_exception ();
+
+                warning_with_id ("Octave:property-validation:load",
+                                 "load: %s; using the default value",
+                                 msg.c_str ());
+                continue;
+              }
+          }
+
         try
           {
-            prop.set_value (obj, prop_map.contents (fnames(i)).xelem (0),
-                            false, "load");
+            prop.set_value (obj, val, false, "load", false);
           }
         catch (const octave::execution_exception& ee)
           {

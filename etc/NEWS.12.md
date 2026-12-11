@@ -24,8 +24,15 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Matlab, instead of as a command, which was a syntax error (bug #64739).
   The class may be named in full when it belongs to a namespace, as in
   `m containers.Map`.
-  The declared class, size and validation functions are not yet enforced, and
-  default values in an arguments block are not yet applied.
+  In a `classdef` properties block the declared class, size and validation
+  functions are now enforced, as in Matlab: an assigned value is converted to
+  the class, given the size, and checked by the validation functions, and a
+  property declared without a default value starts with one of its class and
+  size.  A loaded value that the property no longer accepts is replaced by its
+  default value, with a warning.  A property declared with a class that Octave
+  does not have, such as `string`, makes its class unusable until that class
+  is available.  In a function arguments block they are not yet enforced, and
+  default values are not yet applied.
 
 * Classdef objects are now saved and loaded as true class objects, rather than
   converting to a `struct` which did not preserve the object exactly.  The

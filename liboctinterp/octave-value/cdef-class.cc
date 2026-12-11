@@ -1243,7 +1243,10 @@ cdef_class::cdef_class_rep::initialize_object (cdef_object& obj)
       if (! pname_prop.second.get ("Dependent").bool_value ()
           && ! pname_prop.second.get ("Abstract").bool_value ())
         {
-          octave_value pvalue = pname_prop.second.get_default_value ();
+          // A property with a declared class, size or validators has its
+          // default value validated when the first object is made, as in
+          // Matlab.
+          octave_value pvalue = pname_prop.second.get_validated_default ();
 
           if (pvalue.is_defined ())
             obj.put (pname_prop.first, pvalue);

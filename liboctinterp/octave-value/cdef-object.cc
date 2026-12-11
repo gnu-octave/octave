@@ -1136,7 +1136,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
             // Do so only for one level of indexing with neither the value nor
             // the right-hand side an object, so that no code can run and see
             // the property empty, and only when storing the result cannot
-            // fail.
+            // fail, which a declared class, size or validator can make it.
             octave_value get_fcn = prop.get ("GetMethod");
             octave_value set_fcn = prop.get ("SetMethod");
             octave_value set_access = prop.get ("SetAccess");
@@ -1147,6 +1147,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
                  && ! val.isobject () && ! val.isjava ()
                  && ! rhs.isobject () && ! rhs.isjava ()
                  && ! prop.get ("Dependent").bool_value ()
+                 && ! prop.has_validation ()
                  && ! get_fcn.is_function () && ! get_fcn.is_function_handle ()
                  && ! set_fcn.is_function () && ! set_fcn.is_function_handle ()
                  && prop.check_set_access ()

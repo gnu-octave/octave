@@ -28,7 +28,10 @@
 
 #include "octave-config.h"
 
+#include <list>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "oct-refcount.h"
 
@@ -155,6 +158,21 @@ class tree_evaluator;
 class tree_expression;
 class tree_classdef_properties_block;
 
+//! The class, size and validator functions declared for a property.  The size
+//! has one element for each dimension, -1 for ':'.  Each validator is a
+//! function of the value, @(NAME) VALIDATOR (NAME), where NAME is the name of
+//! the property.
+
+struct cdef_property_validation
+{
+  // The class that declares the validation, which messages name.
+  std::string declaring_class;
+  std::string class_name;
+  bool has_size = false;
+  std::vector<octave_idx_type> size;
+  std::list<octave_value> validators;
+};
+
 //! This class holds the metadata associated with a classdef property.
 //!
 //! This class fulfills two purposes
@@ -213,6 +231,28 @@ private:
 
     OCTINTERP_API octave_value get_default_value () const;
 
+    bool has_validation () const { return m_validation != nullptr; }
+
+    void set_validation (const std::shared_ptr<cdef_property_validation>& v)
+    {
+      m_validation = v;
+    }
+
+    std::shared_ptr<cdef_property_validation> get_validation () const
+    {
+      return m_validation;
+    }
+
+    // VAL converted to the declared class and size, and accepted by the
+    // validators, or an error naming the property after WHAT, such as
+    // "property" or "default value of property".
+    OCTINTERP_API octave_value
+    validate (const octave_value& val, const std::string& what) const;
+
+    // The default value, validated when it is first needed: the declared one
+    // or the implicit one, made from the declared class and size.
+    OCTINTERP_API octave_value get_validated_default () const;
+
     octave_value get_value (bool do_check_access = true,
                             const std::string& who = "") const;
 
@@ -222,7 +262,8 @@ private:
 
     void set_value (cdef_object& obj, const octave_value& val,
                     bool do_check_access = true,
-                    const std::string& who = "");
+                    const std::string& who = "",
+                    bool do_validate = true);
 
     OCTINTERP_API bool check_get_access () const;
 
@@ -230,8 +271,10 @@ private:
 
   private:
     cdef_property_rep (const cdef_property_rep& p)
-      : cdef_meta_object_rep (p)
+      : cdef_meta_object_rep (p), m_validation (p.m_validation)
     { }
+
+    OCTINTERP_API octave_value implicit_default () const;
 
     OCTINTERP_API bool is_recursive_set (const cdef_object& obj) const;
 
@@ -250,6 +293,13 @@ private:
     tree_expression *m_default_expr = nullptr;
 
     bool m_evaluating_default = false;
+
+    std::shared_ptr<cdef_property_validation> m_validation;
+
+    // The default value once validated, so that it is validated once.
+    mutable bool m_default_validated = false;
+    mutable octave_value m_validated_default;
+    mutable bool m_making_default = false;
   };
 
 public:
@@ -299,9 +349,27 @@ public:
 
   void set_value (cdef_object& obj, const octave_value& val,
                   bool do_check_access = true,
-                  const std::string& who = "")
+                  const std::string& who = "",
+                  bool do_validate = true)
   {
-    get_rep ()->set_value (obj, val, do_check_access, who);
+    get_rep ()->set_value (obj, val, do_check_access, who, do_validate);
+  }
+
+  bool has_validation () const { return get_rep ()->has_validation (); }
+
+  std::shared_ptr<cdef_property_validation> get_validation () const
+  {
+    return get_rep ()->get_validation ();
+  }
+
+  octave_value validate (const octave_value& val, const std::string& what) const
+  {
+    return get_rep ()->validate (val, what);
+  }
+
+  octave_value get_validated_default () const
+  {
+    return get_rep ()->get_validated_default ();
   }
 
   bool check_get_access () const

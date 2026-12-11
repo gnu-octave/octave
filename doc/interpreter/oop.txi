@@ -866,7 +866,8 @@ p =
 
 All class properties must be defined within @code{properties} blocks.  The
 definition of a default value for a property is optional and can be omitted.
-The default initial value for each class property is @code{[]}.
+The default initial value of a property declared without a class or a size is
+@code{[]}.
 
 A @code{properties} block can have additional attributes to specify access
 rights or to define constants:
@@ -926,6 +927,32 @@ initialized once within the @code{properties} block.
 
 By default, in the example @var{prop4}, properties are not constant and have
 public read and write access.
+
+A property may declare a size, a class and validation functions, in that
+order, after its name:
+
+@example
+@group
+classdef some_class
+  properties
+    location (1,3) double @{mustBeReal, mustBeFinite@}
+    label @{mustBeMember(label, @{'High', 'Medium', 'Low'@})@} = 'Low'
+    owner containers.Map
+  endproperties
+endclassdef
+@end group
+@end example
+
+@noindent
+Whenever the property is assigned, the value is converted to the class, given
+the size, and passed to each validation function in turn, and an error names
+the property and its class if any of them fails.  A scalar fills a fixed size,
+a vector takes the orientation of a vector size, and @code{:} in a size stands
+for any length.  In a call to a validation function, the name of the property
+stands for the value.  A property declared with a class or a size but without
+a default value starts with one made from them: with no size an empty array of
+the class, and otherwise an array of that size of zeros, of the first member
+of an enumeration class, or of the default object of the class.
 
 @DOCSTRING(properties)
 

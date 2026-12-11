@@ -1,12 +1,49 @@
 bug_64739_TEST_FILES = \
   %reldir%/+pkg_bug64739/+events/kw_bug64739.m \
   %reldir%/+pkg_bug64739/+sub/dotted_bug64739.m \
+  %reldir%/+pkg_bug64739/check_bug64739.m \
+  %reldir%/private/pcheck_bug64739.m \
+  %reldir%/abase_bug64739.m \
+  %reldir%/abstract_bug64739.m \
+  %reldir%/asub_bug64739.m \
+  %reldir%/asubbad_bug64739.m \
+  %reldir%/base_bug64739.m \
   %reldir%/bug-64739.tst \
   %reldir%/bug64739_args.m \
   %reldir%/bug64739_args_dotted.m \
   %reldir%/bug64739_args_oneline.m \
   %reldir%/bug64739_noop.m \
+  %reldir%/class_anonval_bug64739.m \
+  %reldir%/class_baddef_bug64739.m \
+  %reldir%/class_badsize_bug64739.m \
   %reldir%/class_bug64739.m \
-  %reldir%/class_dotted_bug64739.m
+  %reldir%/class_const_bug64739.m \
+  %reldir%/class_constok_bug64739.m \
+  %reldir%/class_conv_bug64739.m \
+  %reldir%/class_ctor_bug64739.m \
+  %reldir%/class_dep_bug64739.m \
+  %reldir%/class_dotted_bug64739.m \
+  %reldir%/class_empty_bug64739.m \
+  %reldir%/class_fh11_bug64739.m \
+  %reldir%/class_fh_bug64739.m \
+  %reldir%/class_habs_bug64739.m \
+  %reldir%/class_handle_bug64739.m \
+  %reldir%/class_nodefpos_bug64739.m \
+  %reldir%/class_nsval_bug64739.m \
+  %reldir%/class_onedim_bug64739.m \
+  %reldir%/class_pval_bug64739.m \
+  %reldir%/class_self_bug64739.m \
+  %reldir%/class_set_bug64739.m \
+  %reldir%/class_sized_bug64739.m \
+  %reldir%/class_tree_bug64739.m \
+  %reldir%/class_typo_bug64739.m \
+  %reldir%/class_val_bug64739.m \
+  %reldir%/conv_bug64739.m \
+  %reldir%/dconv_bug64739.m \
+  %reldir%/enum_bug64739.m \
+  %reldir%/ienum_bug64739.m \
+  %reldir%/needarg_bug64739.m \
+  %reldir%/sub_bug64739.m \
+  %reldir%/wrap_bug64739.m
 
 TEST_FILES += $(bug_64739_TEST_FILES)

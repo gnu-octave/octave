@@ -4210,9 +4210,6 @@ base_parser::make_classdef_property (tree_identifier *id, tree_arg_validation *a
 {
   av->arg_name (id);
 
-  if (av->size_spec () || av->class_name () || av->validation_fcns ())
-    warning ("size, class, and validation function specifications are not yet supported for classdef properties; INCORRECT RESULTS ARE POSSIBLE!");
-
   return new tree_classdef_property (av);
 }
 

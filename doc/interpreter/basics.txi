@@ -157,6 +157,11 @@ initialization.
 Force interactive behavior.  This can be useful for running Octave via a
 remote shell command or inside an Emacs shell buffer.
 
+@item --legacy-terminal
+@cindex @sortas{options, Octave command --legacy-terminal} @ @ @code{--legacy-terminal}
+Use the legacy terminal widget in the GUI.  The GUI uses the new terminal
+widget by default when Octave is built with QScintilla.
+
 @item --line-editing
 @cindex @sortas{options, Octave command --line-editing} @ @ @code{--line-editing}
 Force readline use for command-line editing.

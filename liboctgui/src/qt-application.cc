@@ -50,7 +50,7 @@ qt_application::qt_application (const std::string& organization_name,
                                 const std::string& application_name,
                                 const std::string& application_version,
                                 int argc, char **argv)
-  : application (argc, argv)
+  : qt_application (argc, argv)
 {
   if (! organization_name.empty ())
     QCoreApplication::setOrganizationName
@@ -69,7 +69,7 @@ qt_application::qt_application (const std::string& organization_name,
 }
 
 qt_application::qt_application (int argc, char **argv)
-  : application (argc, argv)
+  : application (cmdline_options (argc, argv, true))
 {
 }
 

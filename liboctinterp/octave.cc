@@ -65,9 +65,15 @@ cmdline_options::cmdline_options ()
 }
 
 cmdline_options::cmdline_options (int argc, char **argv)
+  : cmdline_options (argc, argv, false)
+{ }
+
+cmdline_options::cmdline_options (int argc, char **argv, bool gui_available)
 {
   // Save raw program arguments.
   m_all_args = string_vector (argv, argc);
+
+  int terminal_widget_option = 0;
 
   while (true)
     {
@@ -170,9 +176,8 @@ cmdline_options::cmdline_options (int argc, char **argv)
           break;
 
         case EXPERIMENTAL_TERMINAL_WIDGET_OPTION:
-#if defined (HAVE_QSCINTILLA)
-          m_experimental_terminal_widget = true;
-#endif
+        case LEGACY_TERMINAL_OPTION:
+          terminal_widget_option = optc;
           break;
 
         case IMAGE_PATH_OPTION:
@@ -242,6 +247,9 @@ cmdline_options::cmdline_options (int argc, char **argv)
           break;
         }
     }
+
+  m_experimental_terminal_widget
+    = use_new_terminal_widget (terminal_widget_option, gui_available && m_gui);
 
   m_remaining_args = string_vector (argv+octave_optind_wrapper (),
                                     argc-octave_optind_wrapper ());

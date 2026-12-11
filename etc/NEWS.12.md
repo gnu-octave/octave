@@ -47,6 +47,11 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 ### Graphical User Interface
 
+* The GUI now uses a new terminal widget in the Command Window by default if
+  Octave was built with QScintilla.  The new terminal performs much better
+  across platforms (Linux, Windows, MacOS).  Start Octave with
+  `--gui --legacy-terminal` to use the previous terminal widget.
+
 * When opening a file from the Find Files dialog, all occurrences of the search
   text are highlighted in the editor.
 

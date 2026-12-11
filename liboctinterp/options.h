@@ -55,6 +55,7 @@ static const char *short_opts = "+GHWVe:fghip:qvx";
 #define SERVER_OPTION 16
 #define TEXI_MACROS_FILE_OPTION 17
 #define TRADITIONAL_OPTION 18
+#define LEGACY_TERMINAL_OPTION 19
 struct octave_getopt_options long_opts[] =
 {
   // Alias for --traditional, not displayed in help
@@ -71,6 +72,7 @@ struct octave_getopt_options long_opts[] =
   { "eval",                     octave_required_arg, nullptr, 'e' },
   // Option for developers, not displayed in help
   { "exec-path",                octave_required_arg, nullptr, EXEC_PATH_OPTION },
+  // Retained for compatibility, not displayed in help.
   { "experimental-terminal-widget", octave_no_arg,   nullptr, EXPERIMENTAL_TERMINAL_WIDGET_OPTION },
   // Alias for --gui, not displayed in help, eventually will be deprecated
   { "force-gui",                octave_no_arg,       nullptr, 'g' },
@@ -85,6 +87,7 @@ struct octave_getopt_options long_opts[] =
   // Option for developers, not displayed in help
   { "init-trace",               octave_no_arg,       nullptr, 'V' },
   { "interactive",              octave_no_arg,       nullptr, 'i' },
+  { "legacy-terminal",          octave_no_arg,       nullptr, LEGACY_TERMINAL_OPTION },
   { "line-editing",             octave_no_arg,       nullptr, LINE_EDITING_OPTION },
   { "no-gui",                   octave_no_arg,       nullptr, 'G' },
   // Option for developers, not displayed in help
@@ -115,5 +118,19 @@ struct octave_getopt_options long_opts[] =
   { "version",                  octave_no_arg,       nullptr, 'v' },
   { nullptr,                    0,                   nullptr, 0 }
 };
+
+// Both the launcher and the interpreter must select the same GUI terminal.
+static inline bool
+use_new_terminal_widget (int option, bool start_gui)
+{
+#if defined (HAVE_QSCINTILLA)
+  return (option == EXPERIMENTAL_TERMINAL_WIDGET_OPTION
+          || (start_gui && option != LEGACY_TERMINAL_OPTION));
+#else
+  octave_unused_parameter (option);
+  octave_unused_parameter (start_gui);
+  return false;
+#endif
+}
 
 #endif

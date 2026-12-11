@@ -551,6 +551,41 @@ classdef Map < handle
 
   endmethods
 
+  methods (Static, Hidden)
+
+    ## Return a Map with no keys, whose size is 0-by-1, as in Matlab.  Sizes
+    ## are read as for the empty arrays of other classes: trailing ones are
+    ## dropped, a negative size counts as 0, and [] gives no size.
+    function this = empty (varargin)
+
+      if (nargin > 0)
+        if (nargin == 1)
+          sz = varargin{1};
+        else
+          sz = [varargin{:}];
+        endif
+        if (! isempty (sz))
+          sz = max (double (sz(:).'), 0);
+          if (isscalar (sz))
+            sz = [sz, sz];
+          endif
+          while (numel (sz) > 2 && sz(end) == 1)
+            sz(end) = [];
+          endwhile
+          if (! any (sz == 0))
+            error ("containers.Map.empty: at least one dimension must be zero");
+          elseif (! isequal (sz, [0, 1]))
+            error ("containers.Map.empty: an empty Map must be of size 0-by-1");
+          endif
+        endif
+      endif
+
+      this = containers.Map ();
+
+    endfunction
+
+  endmethods
+
   methods (Access = private)
 
     ## All keys are encoded as strings.
@@ -927,6 +962,30 @@ endclassdef
 %! [a,b] = M.values (){:};
 %! assert ([a, b], [111, 222]);
 
+## empty gives a Map with no keys, of size 0-by-1, as in Matlab
+%!test
+%! m = containers.Map.empty ();
+%! assert (class (m), "containers.Map");
+%! assert (m.Count, uint64 (0));
+%! assert (m.KeyType, "char");
+%! assert (m.ValueType, "any");
+%! assert (size (m), [0, 1]);
+%! assert (isempty (m), true);
+%! m("a") = 1;
+%! assert (m.Count, uint64 (1));
+%!test
+%! n = containers.Map.empty ();
+%! m = containers.Map.empty ();
+%! m("a") = 1;
+%! assert (n.Count, uint64 (0));
+%!test
+%! assert (containers.Map.empty (0, 1).Count, uint64 (0));
+%! assert (containers.Map.empty ([0, 1]).Count, uint64 (0));
+%! assert (containers.Map.empty (0, 1, 1).Count, uint64 (0));
+%! assert (containers.Map.empty (-1, 1).Count, uint64 (0));
+%! assert (containers.Map.empty (false, true).Count, uint64 (0));
+%! assert (containers.Map.empty ([]).Count, uint64 (0));
+
 ## Test input validation
 %!error containers.Map (1,2,3)
 %!error containers.Map (1,2,3,4,5)
@@ -985,3 +1044,13 @@ endclassdef
 %! m1 = containers.Map (1, 1);
 %! m2 = containers.Map ("a", 2);
 %! m3 = [m1, m2];
+%!error <containers.Map.empty: an empty Map must be of size 0-by-1>
+%! containers.Map.empty (0, 0);
+%!error <containers.Map.empty: an empty Map must be of size 0-by-1>
+%! containers.Map.empty (2, 0);
+%!error <containers.Map.empty: an empty Map must be of size 0-by-1>
+%! containers.Map.empty (0, 3);
+%!error <containers.Map.empty: at least one dimension must be zero>
+%! containers.Map.empty (1, 1);
+%!error <containers.Map.empty: at least one dimension must be zero>
+%! containers.Map.empty ("a");

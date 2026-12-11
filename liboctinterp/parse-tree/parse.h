@@ -389,6 +389,14 @@ public:
   OCTINTERP_API tree_args_block_attribute_list *
   make_args_attribute_list (tree_identifier *attribute_name);
 
+  // Make the name of a class in a namespace, PKG.NAME.
+  OCTINTERP_API tree_identifier *
+  make_fq_class_name (token *pkg, token *dot, token *name);
+
+  // Append NAME to the name of a class in a namespace.
+  OCTINTERP_API tree_identifier *
+  append_fq_class_name (tree_identifier *id, token *dot, token *name);
+
   // Make an argument validation.
   OCTINTERP_API tree_arg_validation *
   make_arg_validation (tree_arg_size_spec *size_spec, tree_identifier *class_name, tree_arg_validation_fcns *validation_fcns, token *eq_tok = nullptr, tree_expression *default_value = nullptr);

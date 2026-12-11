@@ -22,6 +22,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * A declaration such as `b double` in a `classdef` properties block or in a
   function arguments block is now parsed as a name followed by a class, as in
   Matlab, instead of as a command, which was a syntax error (bug #64739).
+  The class may be named in full when it belongs to a namespace, as in
+  `m containers.Map`.
   The declared class, size and validation functions are not yet enforced, and
   default values in an arguments block are not yet applied.
 

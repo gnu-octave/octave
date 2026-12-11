@@ -320,7 +320,7 @@ static bool Vdiagnostics_show_caret = true;
 %type <tree_args_block_validation_list_type> args_validation_list
 %type <tree_arg_validation_type> arg_validation
 %type <tree_arg_size_spec_type> size_spec
-%type <tree_identifier_type> class_name
+%type <tree_identifier_type> class_name fq_class_name
 %type <tree_arg_validation_fcns_type> validation_fcns
 %type <octave_user_function_type> method_decl1
 
@@ -1707,6 +1707,30 @@ class_name      : // empty
                   { $$ = nullptr; }
                 | identifier
                   { $$ = $1; }
+                | fq_class_name
+                  { $$ = $1; }
+                ;
+
+// A class in a namespace, such as containers.Map.  After each '.' the next
+// name is read as a field name, so that a keyword is refused with a message
+// rather than ending the declaration.
+
+fq_class_name   : NAME indirect_ref_op STRUCT_ELT
+                  {
+                    if (! ($$ = parser.make_fq_class_name ($1, $2, $3)))
+                      {
+                        // make_fq_class_name reported the error.
+                        YYABORT;
+                      }
+                  }
+                | fq_class_name indirect_ref_op STRUCT_ELT
+                  {
+                    if (! ($$ = parser.append_fq_class_name ($1, $2, $3)))
+                      {
+                        // append_fq_class_name deleted $1.
+                        YYABORT;
+                      }
+                  }
                 ;
 
 // Use argument list so we can accept anonymous functions.
@@ -3954,6 +3978,57 @@ base_parser::make_arguments_block (token *arguments_tok, tree_args_block_attribu
     }
 
   return retval;
+}
+
+// The name of a class in a namespace, PKG.NAME, as one identifier.  It names
+// a class, not a variable, so it is entered in no scope.  As in the list of
+// superclasses, no part of the name may be a keyword; PKG, a NAME token, never
+// is one.
+
+tree_identifier *
+base_parser::make_fq_class_name (token *pkg, token *, token *name)
+{
+  m_lexer.m_looking_at_indirect_ref = false;
+
+  if (iskeyword (name->text ()))
+    {
+      bison_error ("function, method, class, and package names may not be keywords",
+                   name->beg_pos ());
+      return nullptr;
+    }
+
+  token tok (NAME, pkg->text () + '.' + name->text (), pkg->beg_pos (),
+             name->end_pos (), pkg->leading_comments ());
+
+  symbol_scope no_scope = symbol_scope::invalid ();
+
+  return new tree_identifier (no_scope, tok);
+}
+
+// Append NAME to the name of a class in a namespace, as in PKG.INNER.NAME.
+
+tree_identifier *
+base_parser::append_fq_class_name (tree_identifier *id, token *, token *name)
+{
+  m_lexer.m_looking_at_indirect_ref = false;
+
+  if (iskeyword (name->text ()))
+    {
+      delete id;
+
+      bison_error ("function, method, class, and package names may not be keywords",
+                   name->beg_pos ());
+      return nullptr;
+    }
+
+  token tok (NAME, id->name () + '.' + name->text (), id->beg_pos (),
+             name->end_pos (), id->leading_comments ());
+
+  delete id;
+
+  symbol_scope no_scope = symbol_scope::invalid ();
+
+  return new tree_identifier (no_scope, tok);
 }
 
 tree_arg_validation *

@@ -915,7 +915,7 @@ cdef_property::cdef_property_rep::get_value (const cdef_object& obj,
   if ((! get_fcn.is_function () && ! get_fcn.is_function_handle ())
       || is_method_executing (get_fcn, obj))
     {
-      retval = obj.get (get ("Name").string_value ());
+      retval = obj.get (value_name (obj));
 
       if (! retval.is_defined ())
         {
@@ -1296,7 +1296,7 @@ cdef_property::cdef_property_rep::set_value (cdef_object& obj,
                         ? validate (val, "property") : val);
 
   if (! has_set_fcn || own_set_fcn)
-    obj.put (get ("Name").string_value (), value);
+    obj.put (value_name (obj), value);
   else
     {
       octave_value_list args;
@@ -1326,6 +1326,39 @@ cdef_property::cdef_property_rep::set_value (cdef_object& obj,
             }
         }
     }
+}
+
+bool
+cdef_property::cdef_property_rep::is_private () const
+{
+  octave_value get_acc = get ("GetAccess");
+  octave_value set_acc = get ("SetAccess");
+
+  if (! get_acc.is_string () || get_acc.string_value () != "private"
+      || ! set_acc.is_string ())
+    return false;
+
+  std::string set_acc_s = set_acc.string_value ();
+
+  return (set_acc_s == "private" || set_acc_s == "immutable");
+}
+
+std::string
+cdef_property::cdef_property_rep::value_name (const cdef_object& obj) const
+{
+  std::string name = get_name ();
+
+  cdef_class cls = obj.get_class ();
+
+  if (cls.ok () && cls.has_qualified_name (name))
+    {
+      std::string cls_name = get_defining_class ().get_name ();
+
+      if (cls.is_qualified_name (cls_name, name))
+        return cls_name + '.' + name;
+    }
+
+  return name;
 }
 
 bool

@@ -265,6 +265,31 @@ private:
     OCTINTERP_API std::map<property_key, cdef_property>
     get_property_map (member_mode mode = member_mode::declared) const;
 
+    //! Record the private properties of the superclasses, which an object of
+    //! this class keeps under their names qualified by the name of their
+    //! defining class.
+    //!
+    //! Call once every property of the class is installed.
+    OCTINTERP_API void set_qualified_names ();
+
+    //! TRUE if an object of this class keeps a private property of a
+    //! superclass named @p nm.
+    bool has_qualified_name (const std::string& nm) const
+    {
+      return m_qualified_names.contains (nm);
+    }
+
+    //! TRUE if an object of this class keeps the private property @p nm of
+    //! the class named @p cls_name under its qualified name.
+    bool is_qualified_name (const std::string& cls_name,
+                            const std::string& nm) const
+    {
+      auto it = m_qualified_names.find (nm);
+
+      return (it != m_qualified_names.end ()
+              && it->second.contains (cls_name));
+    }
+
     OCTINTERP_API string_vector get_names ();
 
     OCTINTERP_API cdef_object get_superclass_list () const;
@@ -398,6 +423,7 @@ private:
           m_method_map.clear ();
           m_property_map.clear ();
           m_property_rank_map.clear ();
+          m_qualified_names.clear ();
         }
       else
         delete this;
@@ -426,10 +452,14 @@ private:
     //! take precedence and diamonds do not repeat inherited properties.
     //! @p next_rank places each superclass's properties after those already
     //! collected; @p mode controls visibility and whether to visit superclasses.
+    //! @p root is the class whose properties are collected: the private
+    //! properties of its superclasses are keyed by their names qualified by
+    //! their defining class.
     void find_properties (std::map<property_key, cdef_property>& props,
                           std::set<std::string>& names,
                           std::set<const cdef_class_rep *>& visited,
-                          unsigned int& next_rank, member_mode mode) const;
+                          unsigned int& next_rank, member_mode mode,
+                          const cdef_class_rep *root) const;
 
     cdef_class wrap ()
     {
@@ -461,6 +491,12 @@ private:
 
     std::map<std::string, cdef_property> m_property_map;
     std::map<std::string, unsigned int> m_property_rank_map;
+
+    // The private properties of the superclasses, which an object of this
+    // class keeps under qualified names such as "Base.p": the names of their
+    // defining classes for each property name.
+
+    std::map<std::string, std::set<std::string>> m_qualified_names;
 
     // The number of members in this class (methods, properties...)
 
@@ -621,6 +657,17 @@ public:
   get_property_map (member_mode mode = member_mode::declared) const
   {
     return get_rep ()->get_property_map (mode);
+  }
+
+  bool has_qualified_name (const std::string& nm) const
+  {
+    return get_rep ()->has_qualified_name (nm);
+  }
+
+  bool is_qualified_name (const std::string& cls_name,
+                          const std::string& nm) const
+  {
+    return get_rep ()->is_qualified_name (cls_name, nm);
   }
 
   string_vector get_names () { return get_rep ()->get_names (); }

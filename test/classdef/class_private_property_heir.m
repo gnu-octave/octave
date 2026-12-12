@@ -1,0 +1,2 @@
+classdef class_private_property_heir < class_private_property_super
+endclassdef

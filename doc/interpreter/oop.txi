@@ -903,7 +903,10 @@ The properties can be accessed from everywhere.
 
 @item private
 The properties can only be accessed from class methods.  Subclasses of that
-class cannot access them.
+class cannot access them.  If @code{GetAccess} is private and @code{SetAccess}
+is private or immutable, a subclass may declare a property of the same name;
+an object then keeps a value for each, and the methods of each class reach
+their own property.
 
 @item protected
 The properties can only be accessed from class methods and from subclasses

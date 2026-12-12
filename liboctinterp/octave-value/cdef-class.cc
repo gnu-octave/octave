@@ -755,6 +755,20 @@ cdef_class::cdef_class_rep::get_superclass_list () const
   return val.classdef_object_value ()->get_object ();
 }
 
+// The precedence of an inherited declaration for a property name that several
+// declarations share.  A concrete property that is not private implements an
+// abstract one, and a private property implements no other: an object keeps
+// its value beside the others, as in Matlab.
+
+static int
+name_precedence (const cdef_property& prop)
+{
+  if (prop.get ("Abstract").bool_value ())
+    return 1;
+
+  return (prop.is_private () ? 0 : 2);
+}
+
 cdef_property
 cdef_class::cdef_class_rep::find_property (const std::string& nm) const
 {
@@ -769,10 +783,10 @@ cdef_class::cdef_class_rep::find_property (const std::string& nm) const
     }
 
   // Look into superclasses.  Two superclasses may reach one declaration
-  // through a common superclass, and a concrete property implements an
-  // abstract one of the same name.  Any other definition of the same name in
-  // two superclasses was rejected when the class was defined, see
-  // check_property_conflicts.
+  // through a common superclass, a concrete property implements an abstract
+  // one of the same name, and a private property gives way to any other.  Two
+  // concrete definitions of the same name that are not private were rejected
+  // when the class was defined, see check_property_conflicts.
 
   auto super_classes = get_superclass_list ();
   cdef_property retval;
@@ -783,8 +797,7 @@ cdef_class::cdef_class_rep::find_property (const std::string& nm) const
 
       if (prop.ok ()
           && (! retval.ok ()
-              || (retval.get ("Abstract").bool_value ()
-                  && ! prop.get ("Abstract").bool_value ())))
+              || name_precedence (prop) > name_precedence (retval)))
         retval = prop;
     }
 
@@ -826,57 +839,23 @@ cdef_class::cdef_class_rep::check_property_conflicts () const
         }
     }
 
-  // A concrete property whose GetAccess and SetAccess are both private.
-  auto is_private = [] (const cdef_property& p)
-  {
-    octave_value get_acc = p.get ("GetAccess");
-    octave_value set_acc = p.get ("SetAccess");
-
-    return (! p.get ("Abstract").bool_value ()
-            && get_acc.is_string () && get_acc.string_value () == "private"
-            && set_acc.is_string () && set_acc.string_value () == "private");
-  };
-
+  // Two concrete properties that are not private conflict.  A concrete
+  // property that is not private implements any abstract ones, and an object
+  // keeps the value of each private property beside the others, as in Matlab.
   for (const auto& [name, decls] : inherited)
     {
       if (decls.size () < 2)
         continue;
 
       std::vector<std::string> visible;
-      std::size_t first_private = decls.size ();
 
-      for (std::size_t i = 0; i < decls.size (); i++)
-        {
-          if (is_private (decls[i]))
-            first_private = std::min (first_private, i);
-          else if (! decls[i].get ("Abstract").bool_value ())
-            visible.push_back (decls[i].get_defining_class ().get_name ());
-        }
+      for (const auto& prop : decls)
+        if (name_precedence (prop) == 2)
+          visible.push_back (prop.get_defining_class ().get_name ());
 
       if (visible.size () >= 2)
         error ("property %s: conflicting definitions in classes '%s' and '%s'",
                name.c_str (), visible[0].c_str (), visible[1].c_str ());
-
-      // One concrete property that is not private implements all abstract
-      // ones of the same name.
-      if (first_private == decls.size ())
-        continue;
-
-      // What remains are private properties besides at most one other concrete
-      // property and any abstract ones.  Matlab allows the case where all but
-      // one of the properties are private, and keeps a separate private
-      // property for each class, so a private property does not implement an
-      // abstract one either.  An object here keeps one value for each property
-      // name, so it could not.  Name the first private property and the first
-      // other one, in the order of the superclasses.
-      std::size_t other = (first_private == 0 ? 1 : 0);
-      std::size_t i_1 = std::min (first_private, other);
-      std::size_t i_2 = std::max (first_private, other);
-
-      error ("property '%s' in class '%s' in file '%s': Octave cannot inherit properties of the same name from superclasses '%s' and '%s' when one is private",
-             name.c_str (), get_name ().c_str (), file_name ().c_str (),
-             decls[i_1].get_defining_class ().get_name ().c_str (),
-             decls[i_2].get_defining_class ().get_name ().c_str ());
     }
 }
 
@@ -905,34 +884,31 @@ cdef_class::cdef_class_rep::install_property (const cdef_property& prop)
   // Check if a property with the same name already exists before installing a
   // new one.  Unlike methods, properties of superclasses are not flattened
   // into the current class's property map, so we have to use a specialized
-  // method to investigate for property conflicts.
+  // method to investigate for property conflicts.  A property of a superclass
+  // may be declared again if it is abstract, or if it is private, and an
+  // object then keeps both values, as in Matlab.
   auto prop_match = find_property (prop_name);
   const bool declared_here = m_property_map.contains (prop_name);
 
   if (prop_match.ok ()
-      && (declared_here || ! prop_match.get ("Abstract").bool_value ()))
+      && (declared_here || name_precedence (prop_match) == 2))
     {
       std::string class_file = file_name ();
 
-      // Matlab lets a subclass declare a property of the same name as a
-      // property private to a superclass, and keeps both.  An object here
-      // keeps one value for each property name, so it could not.
-      octave_value get_acc = prop_match.get ("GetAccess");
-      octave_value set_acc = prop_match.get ("SetAccess");
-
-      if (! declared_here
-          && get_acc.is_string () && get_acc.string_value () == "private"
-          && set_acc.is_string () && set_acc.string_value () == "private")
-        {
-          cdef_class super_cls (to_cdef (prop_match.get ("DefiningClass")));
-
-          error ("property '%s' in class '%s' in file '%s': Octave cannot declare a property private to superclass '%s' again",
-                 prop_name.c_str (), get_name ().c_str (), class_file.c_str (),
-                 super_cls.get_name ().c_str ());
-        }
-
       error ("duplicate property '%s' in class '%s' in file '%s'",
              prop_name.c_str (), get_name ().c_str (), class_file.c_str ());
+    }
+
+  // A private property does not implement an abstract one, as in Matlab.
+  if (prop_match.ok () && ! declared_here
+      && prop_match.get ("Abstract").bool_value ()
+      && prop.is_private () && ! prop.get ("Abstract").bool_value ())
+    {
+      cdef_class super_cls = prop_match.get_defining_class ();
+
+      error ("property '%s' in class '%s' in file '%s': a private property cannot implement the abstract property of superclass '%s'",
+             prop_name.c_str (), get_name ().c_str (), file_name ().c_str (),
+             super_cls.get_name ().c_str ());
     }
 
   // If the current property is marked Abstract, then the whole class is marked
@@ -953,6 +929,11 @@ cdef_class::cdef_class_rep::get_properties () const
 {
   auto property_map = get_property_map (member_mode::all);
 
+  // A private property of a superclass is not listed, as in Matlab.
+  std::erase_if (property_map, [] (const auto& key_prop) {
+    return key_prop.first.second != key_prop.second.get_name ();
+  });
+
   Array<cdef_object> arr (dim_vector (property_map.size (), 1));
   octave_idx_type idx = 0;
 
@@ -970,9 +951,20 @@ cdef_class::cdef_class_rep::get_property_map (member_mode mode) const
   std::set<const cdef_class_rep *> visited;
   unsigned int next_rank = 0;
 
-  find_properties (props, names, visited, next_rank, mode);
+  find_properties (props, names, visited, next_rank, mode, this);
 
   return props;
+}
+
+void
+cdef_class::cdef_class_rep::set_qualified_names ()
+{
+  m_qualified_names.clear ();
+
+  for (const auto& [key, prop] : get_property_map (member_mode::all))
+    if (key.second != prop.get_name ())
+      m_qualified_names[prop.get_name ()].insert
+        (prop.get_defining_class ().get_name ());
 }
 
 void
@@ -980,7 +972,8 @@ cdef_class::cdef_class_rep::find_properties
   (std::map<property_key, cdef_property>& props,
    std::set<std::string>& names,
    std::set<const cdef_class_rep *>& visited,
-   unsigned int& next_rank, member_mode mode) const
+   unsigned int& next_rank, member_mode mode,
+   const cdef_class_rep *root) const
 {
   if (! visited.insert (this).second)
     return;
@@ -1003,7 +996,18 @@ cdef_class::cdef_class_rep::find_properties
 
       const unsigned int rank = offset + m_property_rank_map.at (nm);
 
-      if (names.insert (nm).second)
+      // A private property of a superclass is kept under its name qualified
+      // by the name of its defining class, as in Matlab, so that it never
+      // meets another property of the same name.
+      if (this != root && it.second.is_private ()
+          && ! it.second.get ("Abstract").bool_value ())
+        {
+          std::string qual_name = get_name () + '.' + nm;
+
+          if (names.insert (qual_name).second)
+            props[std::make_pair (rank, qual_name)] = it.second;
+        }
+      else if (names.insert (nm).second)
         props[std::make_pair (rank, nm)] = it.second;
       else if (! it.second.get ("Abstract").bool_value ())
         {
@@ -1030,7 +1034,8 @@ cdef_class::cdef_class_rep::find_properties
     {
       cdef_class cls = lookup_class (super_classes(i));
 
-      cls.get_rep ()->find_properties (props, names, visited, next_rank, mode);
+      cls.get_rep ()->find_properties (props, names, visited, next_rank, mode,
+                                       root);
     }
 }
 
@@ -1248,10 +1253,12 @@ cdef_class::cdef_class_rep::initialize_object (cdef_object& obj)
           // Matlab.
           octave_value pvalue = pname_prop.second.get_validated_default ();
 
+          std::string vname = pname_prop.second.value_name (obj);
+
           if (pvalue.is_defined ())
-            obj.put (pname_prop.first, pvalue);
+            obj.put (vname, pvalue);
           else
-            obj.put (pname_prop.first, octave_value (Matrix ()));
+            obj.put (vname, octave_value (Matrix ()));
         }
     }
 
@@ -2985,6 +2992,7 @@ cdef_class::make_meta_class (interpreter& interp,
 
   retval.get_rep ()->check_method_conflicts ();
   retval.get_rep ()->check_property_conflicts ();
+  retval.get_rep ()->set_qualified_names ();
 
   // The value of a member of a class derived from a built-in class is its
   // only data.

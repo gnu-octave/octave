@@ -248,11 +248,28 @@ octave_classdef::loadobj (std::vector<std::tuple<octave_map, uint32_t, bool>>& m
   octave::cdef_class cls = m_object.get_class ();
   octave::cdef_method meth = cls.find_method ("loadobj");
 
-  // All properties by name, whatever their access, as save writes them.
+  // All properties by the names that save writes, whatever their access.
   std::map<std::string, octave::cdef_property> props;
   for (auto& pname_prop
        : cls.get_property_map (octave::cdef_class::member_mode::all))
-    props[pname_prop.second.get_name ()] = pname_prop.second;
+    props[pname_prop.first.second] = pname_prop.second;
+
+  // A file written by an earlier version of Octave names the private property
+  // of a superclass by its plain name.  Accept that name for it, unless
+  // another property has that name, or several private properties do.
+  std::map<std::string, int> n_qualified;
+  for (const auto& [vname, prop] : props)
+    if (vname != prop.get_name ())
+      n_qualified[prop.get_name ()]++;
+
+  for (const auto& [name, count] : n_qualified)
+    if (count == 1 && ! props.contains (name))
+      for (const auto& [vname, prop] : props)
+        if (prop.get_name () == name)
+          {
+            props[name] = prop;
+            break;
+          }
 
   octave::load_save_system& lss = octave::__get_load_save_system__ ();
 

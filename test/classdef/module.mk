@@ -9,6 +9,7 @@ classdef_TEST_FILES = \
   %reldir%/+pkg_bug54941/private/ns_private_bug54941.m \
   %reldir%/+pkg_bug64976/@class_bug64976/class_bug64976.m \
   %reldir%/+pkg_bug64976/@class_bug64976/get.m \
+  %reldir%/+pkg_private_property/base_class.m \
   %reldir%/@atfolder_class/atfolder_class.m \
   %reldir%/@atfolder_class/external_method.m \
   %reldir%/@atfolder_class/external_method_2.m \
@@ -34,6 +35,7 @@ classdef_TEST_FILES = \
   %reldir%/@osc/osc.m \
   %reldir%/bug_60763.m \
   %reldir%/cdef_array_break_cycles.m \
+  %reldir%/class_abstract_property_super.m \
   %reldir%/class_access_fcn.m \
   %reldir%/class_access_fcn_call.m \
   %reldir%/class_access_fcn_list.m \
@@ -139,6 +141,8 @@ classdef_TEST_FILES = \
   %reldir%/class_empty_sub.m \
   %reldir%/class_empty_sub_hprop.m \
   %reldir%/class_empty_vprop.m \
+  %reldir%/class_immutable_property_sub.m \
+  %reldir%/class_immutable_property_super.m \
   %reldir%/class_methods_abstract.m \
   %reldir%/class_methods_ctor_hidden.m \
   %reldir%/class_methods_ctor_private.m \
@@ -152,6 +156,13 @@ classdef_TEST_FILES = \
   %reldir%/class_pair_elem_dominant_handle.m \
   %reldir%/class_pair_elem_handle.m \
   %reldir%/class_pair_handle.m \
+  %reldir%/class_private_abstract_sub.m \
+  %reldir%/class_private_property_both.m \
+  %reldir%/class_private_property_handle_sub.m \
+  %reldir%/class_private_property_handle_super.m \
+  %reldir%/class_private_property_heir.m \
+  %reldir%/class_private_property_other.m \
+  %reldir%/class_private_property_pkg_sub.m \
   %reldir%/class_private_property_sub.m \
   %reldir%/class_private_property_super.m \
   %reldir%/classdef.tst \

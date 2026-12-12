@@ -222,6 +222,16 @@ private:
 
     bool is_constant () const { return get ("Constant").bool_value (); }
 
+    // TRUE if GetAccess is private and SetAccess is private or immutable.
+    // Another class may then declare a property of the same name, and an
+    // object of a class that has both keeps a value for each, as in Matlab.
+    OCTINTERP_API bool is_private () const;
+
+    // The name under which OBJ keeps the value of this property: the name of
+    // the property, or, for a private property of a superclass of the class
+    // of OBJ, that name qualified by the name of the defining class.
+    OCTINTERP_API std::string value_name (const cdef_object& obj) const;
+
     void set_default_expression (tree_expression *expr)
     {
       m_default_expr = expr;
@@ -385,6 +395,13 @@ public:
   std::string get_name () const { return get_rep ()->get_name (); }
 
   bool is_constant () const { return get_rep ()->is_constant (); }
+
+  bool is_private () const { return get_rep ()->is_private (); }
+
+  std::string value_name (const cdef_object& obj) const
+  {
+    return get_rep ()->value_name (obj);
+  }
 
   void evaluate_default () { get_rep ()->evaluate_default (); }
 

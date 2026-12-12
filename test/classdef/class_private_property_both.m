@@ -1,0 +1,2 @@
+classdef class_private_property_both < class_private_property_super & class_private_property_other
+endclassdef

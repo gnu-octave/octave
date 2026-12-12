@@ -2574,10 +2574,171 @@
 %!error
 %! obj = invalid_override_property_class;
 
-## A property private to a superclass cannot be declared again, since an
-## object keeps one value for each property name
-%!error <Octave cannot declare a property private to superclass 'class_private_property_super' again>
+## A subclass may declare a property of the same name as one private to a
+## superclass.  An object keeps both values, and the code of each class reaches
+## its own.
+%!test
 %! obj = class_private_property_sub ();
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 1);
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! assert (obj.a, 20);
+%! assert (get_super_a (obj), 30);
+
+## The private property of the superclass is not listed, and its qualified
+## name is not a property name
+%!test
+%! mc = ?class_private_property_sub;
+%! assert (numel (mc.PropertyList), 1);
+%! assert (mc.PropertyList.DefiningClass.Name, 'class_private_property_sub');
+%! obj = class_private_property_sub ();
+%! assert (isprop (obj, 'a'));
+%! assert (! isprop (obj, 'class_private_property_super.a'));
+
+## An indexed assignment in a method of the superclass changes its own
+## property, not the one of the subclass
+%!test
+%! obj = class_private_property_sub ();
+%! obj.a = 20;
+%! obj = set_super_a_elem (obj, 2, 7);
+%! assert (get_super_a (obj), [1, 7]);
+%! assert (obj.a, 20);
+
+## struct returns both values, the private one under its name qualified by
+## its defining class
+%!test
+%! obj = set_super_a (class_private_property_sub (), 30);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! s = struct (obj);
+%! assert (fieldnames (s), {'a'; 'class_private_property_super.a'});
+%! assert (s.a, 3);
+%! assert (s.('class_private_property_super.a'), 30);
+
+## A property whose GetAccess is private and SetAccess immutable may be
+## declared again too
+%!test
+%! obj = class_immutable_property_sub ();
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 1);
+
+## The superclass constructor sets its own immutable property
+%!test
+%! obj = class_immutable_property_sub (5);
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 5);
+
+## A handle object keeps both values too
+%!test
+%! obj = class_private_property_handle_sub ();
+%! obj.a = 20;
+%! set_super_a_elem (obj, 2, 7);
+%! assert (get_super_a (obj), [1, 7]);
+%! assert (obj.a, 20);
+
+## The private property of a superclass in a namespace is qualified by the
+## full name of its class
+%!test
+%! obj = class_private_property_pkg_sub ();
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)),
+%!         {'a'; 'pkg_private_property.base_class.a'});
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-v7', savefile, 'obj');
+%!   S = load (savefile);
+%!   assert (S.obj.a, 20);
+%!   assert (get_super_a (S.obj), 30);
+%! unwind_protect_cleanup
+%!   delete ([savefile, '*']);
+%! end_unwind_protect
+
+## isequal compares both values
+%!test
+%! obj = class_private_property_sub ();
+%! assert (isequal (obj, class_private_property_sub ()));
+%! assert (! isequal (obj, set_super_a (obj, 30)));
+%! obj2 = obj;
+%! obj2.a = 20;
+%! assert (! isequal (obj, obj2));
+
+## save and load keep both values
+%!test
+%! obj = class_private_property_sub ();
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! file_format = {'-binary', '-text', '-v6', '-v7'};
+%! for i_format = 1:numel (file_format)
+%!   savefile = tempname ();
+%!   unwind_protect
+%!     save (file_format{i_format}, savefile, 'obj');
+%!     S = load (savefile);
+%!     assert (S.obj.a, 20);
+%!     assert (get_super_a (S.obj), 30);
+%!   unwind_protect_cleanup
+%!     delete ([savefile, '*']);
+%!   end_unwind_protect
+%! endfor
+
+## A private property does not implement an abstract one
+%!error <a private property cannot implement the abstract property of superclass 'class_abstract_property_super'>
+%! obj = class_private_abstract_sub ();
+
+## The private property of a superclass is kept under its qualified name, even
+## where no other property has its name, so it is not listed
+%!test
+%! obj = set_super_a (class_private_property_heir (), 30);
+%! assert (get_super_a (obj), 30);
+%! assert (numel ((?class_private_property_heir).PropertyList), 0);
+%! assert (! isprop (obj, 'a'));
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)), {'class_private_property_super.a'});
+
+## A file that names the private property of a superclass by its plain name,
+## as earlier versions of Octave wrote it, still loads
+%!test
+%! obj = set_super_a (class_private_property_heir (), 30);
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-text', savefile, 'obj');
+%!   txt = fileread (savefile);
+%!   txt = strrep (txt, '# name: class_private_property_super.a', '# name: a');
+%!   fid = fopen (savefile, 'w');
+%!   fputs (fid, txt);
+%!   fclose (fid);
+%!   S = load (savefile);
+%!   assert (get_super_a (S.obj), 30);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## Private properties of the same name from two superclasses are both kept
+%!test
+%! obj = class_private_property_both ();
+%! obj = set_super_a (obj, 30);
+%! obj = set_other_a (obj, 40);
+%! assert (get_super_a (obj), 30);
+%! assert (get_other_a (obj), 40);
+%! assert (numel ((?class_private_property_both).PropertyList), 0);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)), {'class_private_property_super.a';
+%!                                     'class_private_property_other.a'});
+
+%!test
+%! obj = class_private_property_both ();
+%! obj = set_super_a (obj, 30);
+%! obj = set_other_a (obj, 40);
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-v7', savefile, 'obj');
+%!   S = load (savefile);
+%!   assert (get_super_a (S.obj), 30);
+%!   assert (get_other_a (S.obj), 40);
+%! unwind_protect_cleanup
+%!   delete ([savefile, '*']);
+%! end_unwind_protect
 
 ## Access lists: the classes they name may call the methods and set the
 ## property, others may not

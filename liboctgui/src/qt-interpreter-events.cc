@@ -646,6 +646,12 @@ qt_interpreter_events::readline_redisplay (const std::string& prompt,
 }
 
 void
+qt_interpreter_events::readline_cursor_moved (int point)
+{
+  post_console_action ([this, point] () { Q_EMIT readline_cursor_moved_signal (point); });
+}
+
+void
 qt_interpreter_events::readline_display_matches
   (const std::vector<std::string>& matches)
 {
@@ -665,6 +671,9 @@ qt_interpreter_events::readline_end (const std::string& final_line, bool accepte
     QMutexLocker autolock (&m_readline_mutex);
 
     m_readline_session_active = false;
+    // Mouse positions and selections belong to this prompt.
+    std::erase_if (m_readline_input_queue, [] (const readline_input_event& e)
+                   { return e.type == readline_input_event::kind::edit_range; });
     if (accepted)
       m_readline_line_cancelled = false;
   }
@@ -736,8 +745,9 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste
   if (m_readline_input_queue.empty ())
     return {};
 
-  if (defer_paste
-      && m_readline_input_queue.front ().type == readline_input_event::kind::paste)
+  auto type = m_readline_input_queue.front ().type;
+  if (defer_paste && (type == readline_input_event::kind::paste
+                      || type == readline_input_event::kind::edit_range))
     return {readline_input_event::kind::deferred_paste, {}};
 
   readline_input_event event = std::move (m_readline_input_queue.front ());
@@ -787,7 +797,8 @@ qt_interpreter_events::enqueue_readline_input (readline_input_event event)
 {
   QMutexLocker autolock (&m_readline_mutex);
   if (m_readline_eof
-      || (! m_readline_session_active && is_interrupt_key (event)))
+      || (! m_readline_session_active
+          && (is_interrupt_key (event) || event.type == readline_input_event::kind::edit_range)))
     return;
 
   // Between prompts, kbhit and pause can read Ctrl-D.  Keys queued then
@@ -826,6 +837,14 @@ qt_interpreter_events::insert_readline_text (const QString& text, int from,
 {
   enqueue_readline_input ({readline_input_event::kind::paste,
                            text.toStdString (), from, length});
+}
+
+void
+qt_interpreter_events::edit_readline_range (const QString& line, int start,
+                                           int length)
+{
+  enqueue_readline_input ({readline_input_event::kind::edit_range, line.toStdString (),
+                           start, length});
 }
 
 void

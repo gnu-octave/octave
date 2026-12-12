@@ -604,6 +604,12 @@ base_qobject::terminal_widget (main_window *mw)
           connect (m_terminal_widget, &terminal_dock_widget::readline_insert_text_signal,
                    qt_link (), &qt_interpreter_events::insert_readline_text);
 
+          connect (cmd_widget->get_console (), &console::readline_edit_range_signal,
+                   qt_link (), &qt_interpreter_events::edit_readline_range);
+
+          connect (qt_link (), &qt_interpreter_events::readline_cursor_moved_signal,
+                   cmd_widget->get_console (), &console::readline_cursor_moved);
+
           connect (m_terminal_widget, &terminal_dock_widget::readline_end_finished_signal,
                    qt_link (), &qt_interpreter_events::finish_readline_end,
                    Qt::DirectConnection);

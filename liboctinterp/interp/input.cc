@@ -234,8 +234,9 @@ namespace
             // cancel the search before inserting the queued paste.
             return octave_rl_in_history_search () ? octave_rl_ctrl ('G') : EOF;
 
+          case kind::edit_range:
           case kind::paste:
-            return EOF;  // The outer loop is already cancelling a search.
+            return EOF;  // The outer loop handles these edits.
 
           case kind::typed_text:
             if (! octave_rl_in_history_search ())
@@ -570,6 +571,23 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
                 octave_rl_callback_read_char ();
               while (! session.done && octave_rl_callback_unfinished ());
             }
+        }
+      else if (session.input.type == kind::edit_range)
+        {
+          // Mouse positions and selections refer to the displayed line.
+          // Earlier queued input may already have changed it.
+          if (! octave_rl_in_history_search ()
+              && session.input.text == octave_rl_line_buffer ())
+            {
+              int start = session.input.replace_from;
+              octave_rl_callback_sigcleanup ();
+              octave_rl_delete_text (start, start + session.input.replace_length);
+              if (session.input.replace_length)
+                gui_readline_redisplay ();
+              else
+                evmgr.readline_cursor_moved (start);
+            }
+          session.input = {};
         }
       else
         {

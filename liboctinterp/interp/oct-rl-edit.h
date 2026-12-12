@@ -100,6 +100,7 @@ extern void octave_rl_kill_full_line (void);
 
 extern OCTINTERP_API void octave_rl_insert_text (const char *);
 extern void octave_rl_replace_text (const char *, int, int);
+extern void octave_rl_delete_text (int start, int end);
 
 extern int octave_rl_newline (int, int);
 

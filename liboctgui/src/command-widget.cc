@@ -671,6 +671,39 @@ void
 console::finish_input_from_terminal ()
 { }
 
+bool
+console::in_readline_input (int pos) const
+{
+  // The active edit follows the prompt.  A history search, a completion
+  // listing, or an IME preedit can temporarily occupy the same space.
+  return (m_readline_active && ! m_preedit
+          && m_readline_prompt == m_readline_session_prompt
+          && m_command_position >= m_readline_position
+          && pos >= m_command_position);
+}
+
+bool
+console::can_cut_selection () const
+{
+  return (hasSelectedText ()
+          && SendScintilla (SCI_GETSELECTIONMODE) == SC_SEL_STREAM
+          && SendScintilla (SCI_GETSELECTIONS) == 1
+          && in_readline_input (SendScintilla (SCI_GETSELECTIONSTART)));
+}
+
+void
+console::cutClipboard ()
+{
+  if (! can_cut_selection ())
+    return;
+
+  int start = SendScintilla (SCI_GETSELECTIONSTART);
+  int end = SendScintilla (SCI_GETSELECTIONEND);
+  Q_EMIT readline_edit_range_signal (m_readline_line, start - m_command_position,
+                                     end - start);
+  copyClipboard ();
+}
+
 void
 console::copyClipboard ()
 {
@@ -722,6 +755,7 @@ console::reset_input_method ()
 void
 console::readline_begin (const QString& prompt)
 {
+  m_readline_session_prompt = prompt;
   m_readline_prompt = prompt;
   m_readline_line = QString ();
   m_readline_point = 0;
@@ -755,6 +789,19 @@ console::readline_begin (const QString& prompt)
       setFocus ();
     }
 
+  QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
+}
+
+void
+console::readline_cursor_moved (int point)
+{
+  m_readline_point = point;
+  // An earlier key may have redrawn the old caret after the click.  By the
+  // time Readline replies, the user may also be selecting text for Copy.
+  if (! (QGuiApplication::mouseButtons () & Qt::LeftButton)
+      && SendScintilla (SCI_GETSELECTIONEMPTY)
+      && in_readline_input (SendScintilla (SCI_GETCURRENTPOS)))
+    SendScintilla (SCI_SETEMPTYSELECTION, m_command_position + point);
   QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
 }
 
@@ -1116,6 +1163,17 @@ has_altgr_text (QKeyEvent *e)
          && (text.front ().isPrint () || text.front ().isHighSurrogate ());
 }
 
+static bool
+console_clipboard_modifiers (Qt::KeyboardModifiers mods)
+{
+#if defined (Q_OS_MACOS)
+  if (mods == Qt::MetaModifier)
+    return true;
+#endif
+  return ((mods & Qt::ControlModifier) && (mods & Qt::ShiftModifier)
+          && ! (mods & (Qt::AltModifier | Qt::MetaModifier)));
+}
+
 // True for the key combinations the console must receive as ordinary key
 // presses rather than letting an application-wide QAction shortcut claim
 // them.  The main window's Edit menu binds Copy, Paste, Select All and
@@ -1125,7 +1183,7 @@ has_altgr_text (QKeyEvent *e)
 //   Ctrl-C           terminal interrupt.  Claimed unconditionally: it
 //                    has to work while a command is running, which is
 //                    exactly when there is no readline session.
-//   Ctrl-Shift-C/V   the console's own copy and paste bindings.
+//   Ctrl-Shift-X/C/V the console's own cut, copy and paste bindings.
 //   Ctrl-A/R/V/Z     readline editing keys, including type-ahead while a
 //                    command runs.  The console must receive these in
 //                    sequence with the text they edit.
@@ -1139,15 +1197,14 @@ static bool
 console_owns_shortcut (QKeyEvent *e)
 {
   Qt::KeyboardModifiers mods = e->modifiers ();
+  int key = e->key ();
+
+  if (console_clipboard_modifiers (mods))
+    return key == Qt::Key_X || key == Qt::Key_C || key == Qt::Key_V;
 
   if (! (mods & Qt::ControlModifier)
       || (mods & (Qt::AltModifier | Qt::MetaModifier)))
     return false;
-
-  int key = e->key ();
-
-  if (mods & Qt::ShiftModifier)
-    return key == Qt::Key_C || key == Qt::Key_V;
 
   return (key == Qt::Key_A || key == Qt::Key_C || key == Qt::Key_R
           || key == Qt::Key_V || key == Qt::Key_Z);
@@ -1282,10 +1339,13 @@ console::keyPressEvent (QKeyEvent *e)
                           && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
   bool plain_ctrl = ctrl && ! shift
                     && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
-  bool clipboard_modifiers = ctrl_no_alt_meta && shift;
-#if defined (Q_OS_MACOS)
-  clipboard_modifiers = clipboard_modifiers || mods == Qt::MetaModifier;
-#endif
+  bool clipboard_modifiers = console_clipboard_modifiers (mods);
+
+  if (clipboard_modifiers && e->key () == Qt::Key_X)
+    {
+      cutClipboard ();
+      return;
+    }
 
   if (clipboard_modifiers && e->key () == Qt::Key_C)
     {
@@ -1406,8 +1466,34 @@ console::mousePressEvent (QMouseEvent *e)
 }
 
 void
+console::move_readline_cursor (int pos)
+{
+  if (in_readline_input (pos) && SendScintilla (SCI_GETSELECTIONEMPTY))
+    {
+      m_readline_point = pos - m_command_position;
+      SendScintilla (SCI_SETEMPTYSELECTION, pos);
+      Q_EMIT readline_edit_range_signal (m_readline_line, m_readline_point, 0);
+      QGuiApplication::inputMethod ()->update (Qt::ImQueryInput);
+    }
+}
+
+void
+console::mouseReleaseEvent (QMouseEvent *e)
+{
+  QsciScintilla::mouseReleaseEvent (e);
+
+  // Wait for the release so dragging can finish selecting text to copy or cut.
+  if (e->button () == Qt::LeftButton)
+    move_readline_cursor (SendScintilla (SCI_GETCURRENTPOS));
+}
+
+void
 console::contextMenuEvent (QContextMenuEvent *e)
 {
+  if (e->reason () == QContextMenuEvent::Mouse)
+    move_readline_cursor (SendScintilla (SCI_POSITIONFROMPOINT,
+                                         e->pos ().x (), e->pos ().y ()));
+
   QMenu menu (this);
 
 #if defined (Q_OS_MACOS)
@@ -1416,6 +1502,11 @@ console::contextMenuEvent (QContextMenuEvent *e)
 #else
   const auto modifiers = Qt::ControlModifier | Qt::ShiftModifier;
 #endif
+
+  QAction *cut_action = menu.addAction (tr ("Cut"), this,
+                                        &console::cutClipboard);
+  cut_action->setShortcut (QKeySequence (modifiers | Qt::Key_X));
+  cut_action->setEnabled (can_cut_selection ());
 
   QAction *copy_action = menu.addAction (tr ("Copy"), this,
                                          &console::copyClipboard);

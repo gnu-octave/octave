@@ -192,14 +192,20 @@ ime_byte_position (int64_t offset)
 }
 
 void
+octave_rl_delete_text (int start, int end)
+{
+  if (end > start)
+    rl_delete_text (start, end);
+  rl_point = start;
+}
+
+void
 octave_rl_replace_text (const char *s, int from, int length)
 {
   int start = ime_byte_position (from);
   int end = ime_byte_position ((int64_t) from + length);
   rl_begin_undo_group ();
-  if (end > start)
-    rl_delete_text (start, end);
-  rl_point = start;
+  octave_rl_delete_text (start, end);
   rl_insert_text (s);
   rl_end_undo_group ();
 }

@@ -196,6 +196,8 @@ public:
 
   void readline_begin (const std::string& prompt);
 
+  void readline_cursor_moved (int point);
+
   void readline_redisplay (const std::string& prompt,
                            const std::string& line, int point);
 
@@ -304,6 +306,7 @@ public Q_SLOTS:
   // Queue literal text for insertion into the current edit.
   void insert_readline_text (const QString& text, int from = 0, int length = 0);
 
+  void edit_readline_range (const QString& line, int start, int length);
 
   // Close the input channel and wake any pending read.
   void post_readline_eof ();
@@ -337,6 +340,7 @@ Q_SIGNALS:
   void clear_command_window_signal ();
 
   void readline_begin_signal (const QString& prompt);
+  void readline_cursor_moved_signal (int point);
   void readline_redisplay_signal (const QString& prompt,
                                   const QString& line, int point);
   void readline_display_matches_signal (const QStringList& matches);

@@ -85,6 +85,7 @@ Q_SIGNALS:
   // Queue console input through qt_interpreter_events.
   void readline_post_key_signal (int key);
   void readline_post_text_signal (const QString& text);
+  void readline_edit_range_signal (const QString& line, int start, int length);
   void readline_insert_text_signal (const QString& text, int from = 0,
                                     int length = 0);
   void readline_end_finished_signal ();
@@ -105,6 +106,7 @@ public Q_SLOTS:
 
   void move_cursor_to_end ();
 
+  void cutClipboard ();
   void copyClipboard ();
   void pasteClipboard ();
   void interrupt ();
@@ -117,6 +119,7 @@ public Q_SLOTS:
 
   // Display the interpreter's Readline session.
   void readline_begin (const QString& prompt);
+  void readline_cursor_moved (int point);
   void readline_redisplay (const QString& prompt, const QString& line,
                            int point);
   void readline_display_matches (const QStringList& matches);
@@ -135,10 +138,14 @@ protected:
   QVariant inputMethodQuery (Qt::InputMethodQuery query) const override;
   void contextMenuEvent (QContextMenuEvent *e) override;
   void mousePressEvent (QMouseEvent *e) override;
+  void mouseReleaseEvent (QMouseEvent *e) override;
 
 private:
 
   void trim_scrollback ();
+  bool in_readline_input (int pos) const;
+  void move_readline_cursor (int pos);
+  bool can_cut_selection () const;
   void begin_internal_edit ();
   void end_internal_edit ();
   void delete_text_range (int start_pos, int end_pos);
@@ -160,6 +167,7 @@ private:
   bool m_readline_active;
   bool m_first_readline_prompt;
   int m_readline_position;
+  QString m_readline_session_prompt;
   QString m_readline_prompt;
   QString m_readline_line;
   int m_readline_point;

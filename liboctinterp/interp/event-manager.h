@@ -55,12 +55,15 @@ struct readline_input_event
 {
   enum class kind
   {
-    none, keys, typed_text, paste, deferred_paste, quit, end_of_input
+    none, keys, typed_text, paste, deferred_paste, quit, end_of_input, edit_range
   };
 
   kind type = kind::none;
   std::string text;
-  // IME replacement range in UTF-16 units relative to the editing point.
+  // IME replacements use UTF-16 units relative to the editing point.
+  // An edit_range refers to the displayed line in text.  Move point to the
+  // UTF-8 byte offset replace_from and delete replace_length bytes (zero
+  // for a mouse click).
   int replace_from = 0;
   int replace_length = 0;
 };
@@ -261,6 +264,8 @@ public:
   virtual void readline_redisplay (const std::string& /*prompt*/,
                                    const std::string& /*line*/,
                                    int /*point*/) { }
+
+  virtual void readline_cursor_moved (int /*point*/) { }
 
   virtual void
   readline_display_matches (const std::vector<std::string>& /*matches*/) { }
@@ -685,6 +690,12 @@ public:
   {
     if (enabled ())
       m_instance->readline_redisplay (prompt, line, point);
+  }
+
+  void readline_cursor_moved (int point)
+  {
+    if (enabled ())
+      m_instance->readline_cursor_moved (point);
   }
 
   void readline_display_matches (const std::vector<std::string>& matches)

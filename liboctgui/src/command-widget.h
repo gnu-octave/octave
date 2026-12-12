@@ -83,7 +83,7 @@ Q_SIGNALS:
   void finished_input_from_terminal_signal (const QString& input);
 
   // Queue console input through qt_interpreter_events.
-  void readline_post_key_signal (int key, bool at_prompt = true);
+  void readline_post_key_signal (int key);
   void readline_post_text_signal (const QString& text);
   void readline_insert_text_signal (const QString& text, int from = 0,
                                     int length = 0);

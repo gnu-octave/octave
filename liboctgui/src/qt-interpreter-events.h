@@ -296,7 +296,7 @@ public Q_SLOTS:
   void finished_input_from_terminal (const QString& input);
 
   // Queue one keystroke and wake the interpreter if it is waiting.
-  void post_readline_key (int key, bool at_prompt);
+  void post_readline_key (int key);
 
   // Queue typed text or a terminal key sequence as one input event.
   void post_readline_text (const QString& text);
@@ -478,8 +478,7 @@ private:
   // Caller holds m_readline_mutex.
   void discard_readline_input ();
 
-  void enqueue_readline_input (readline_input_event event,
-                               bool at_prompt = true);
+  void enqueue_readline_input (readline_input_event event);
 
   // Input may be queued at any time.  Whatever one session does not read
   // is left for the next one, subject to the Ctrl-C and Ctrl-D handling

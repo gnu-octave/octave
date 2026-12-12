@@ -1281,14 +1281,12 @@ console::keyPressEvent (QKeyEvent *e)
       return;
     }
 
-  // Let readline use its authoritative line/cursor state to decide
-  // whether Ctrl-D means EOF or delete-char.  The GUI's mirrored line
-  // can lag behind rapidly typed input by one queued redisplay signal.
-  // Between prompts, kbhit and pause can read Ctrl-D.  If it reaches
-  // the next prompt instead, it acts as forward delete.
+  // Between prompts, kbhit and pause can read Ctrl-D.  At a prompt it
+  // is a forward delete, never EOF: Octave is closed with Ctrl-Q, exit
+  // or the window, not by a stray Ctrl-D on an empty line.
   if (ctrl_no_alt_meta && e->key () == Qt::Key_D)
     {
-      Q_EMIT readline_post_key_signal (0x04, m_readline_active);
+      Q_EMIT readline_post_key_signal (0x04);
       return;
     }
 

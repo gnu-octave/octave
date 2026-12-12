@@ -94,7 +94,8 @@ is_interrupt_key (const readline_input_event& event)
           && event.text == "\003");
 }
 
-// Preserve a type-ahead forward delete without sending EOF to a new prompt.
+// At a prompt, Ctrl-D is a forward delete and never EOF, so it cannot
+// close Octave (Ctrl-Q, exit and closing the window still can).
 static void
 translate_typeahead_eof (readline_input_event& event)
 {
@@ -782,17 +783,16 @@ qt_interpreter_events::readline_read_key (int timeout_ms)
 }
 
 void
-qt_interpreter_events::enqueue_readline_input (readline_input_event event,
-                                              bool at_prompt)
+qt_interpreter_events::enqueue_readline_input (readline_input_event event)
 {
   QMutexLocker autolock (&m_readline_mutex);
   if (m_readline_eof
       || (! m_readline_session_active && is_interrupt_key (event)))
     return;
 
-  // Readline may have begun its next session before the GUI shows the
-  // prompt.  A Ctrl-D typed in that interval must not close Octave.
-  if (m_readline_session_active && ! at_prompt)
+  // Between prompts, kbhit and pause can read Ctrl-D.  Keys queued then
+  // are translated when the next session begins.
+  if (m_readline_session_active)
     translate_typeahead_eof (event);
 
   m_readline_input_queue.push_back (std::move (event));
@@ -800,10 +800,10 @@ qt_interpreter_events::enqueue_readline_input (readline_input_event event,
 }
 
 void
-qt_interpreter_events::post_readline_key (int key, bool at_prompt)
+qt_interpreter_events::post_readline_key (int key)
 {
   enqueue_readline_input ({readline_input_event::kind::keys,
-                           std::string (1, static_cast<char> (key))}, at_prompt);
+                           std::string (1, static_cast<char> (key))});
 }
 
 void

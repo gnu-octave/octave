@@ -128,8 +128,10 @@ namespace
 
   static thread_local gui_readline_session_state *s_gui_readline_session = nullptr;
 
-  static constexpr int gui_readline_interrupt_key = 0x03;
   static constexpr int gui_event_interval_ms = 50;
+
+#if defined (USE_READLINE)
+  static constexpr int gui_readline_interrupt_key = 0x03;
 
   static void
   gui_readline_discard_line ()
@@ -359,6 +361,7 @@ namespace
       }
     gui_readline_redisplay ();
   }
+#endif
 }
 
 // Completion can call Octave code (e.g. an overloaded subsref).  A
@@ -379,6 +382,7 @@ input_system::gui_main_prompt_active ()
   return false;
 }
 
+#if defined (USE_READLINE)
 static std::string
 gui_readline_session (interpreter& interp, const std::string& prompt,
                       input_prompt purpose, gui_readline_status& status,
@@ -610,6 +614,7 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
   status = session.status;
   return session.line;
 }
+#endif
 
 static std::string
 quoting_filename (const std::string& text, int, char quote)
@@ -1361,12 +1366,14 @@ input_system::wait_for_gui_ready ()
 }
 
 std::string
-input_system::gnu_readline (const std::string& s, bool& eof, input_prompt purpose)
+input_system::gnu_readline (const std::string& s, bool& eof,
+                            [[maybe_unused]] input_prompt purpose)
 {
   octave_quit ();
 
   eof = false;
   std::string retval;
+#if defined (USE_READLINE)
   if (purpose == input_prompt::main || purpose == input_prompt::debugger
       || (purpose == input_prompt::user && m_interpreter.experimental_terminal_widget ()
           && application::is_gui_running ()))
@@ -1401,6 +1408,7 @@ input_system::gnu_readline (const std::string& s, bool& eof, input_prompt purpos
         }
     }
   else
+#endif
     retval = command_editor::readline (s, eof);
 
   if (! eof && retval.empty ())

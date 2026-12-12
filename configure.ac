@@ -1988,7 +1988,9 @@ OCTAVE_CHECK_LIB(fontconfig, fontconfig,
 
 ### GUI/Qt related tests.
 
-if test -z ${QT_VERSIONS+x}; then
+if test $USE_READLINE = no; then
+  QT_VERSIONS=
+elif test -z ${QT_VERSIONS+x}; then
   ## Unspecified, search for Qt6 first
   QT_VERSIONS="6 5"
 fi

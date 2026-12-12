@@ -3221,26 +3221,29 @@ AC_DEFUN_ONCE([OCTAVE_DEFINE_MKOCTFILE_DYNAMIC_LINK_OPTIONS], [
   AM_SUBST_NOTMAKE(ldpreloadsep)
 ])
 dnl
-dnl Allow the user disable support for command line editing using GNU
-dnl readline.
+dnl Allow the user disable support for command line editing using GNU readline.
 dnl
 AC_DEFUN([OCTAVE_ENABLE_READLINE], [
   USE_READLINE=yes
   AC_ARG_ENABLE([readline],
     [AS_HELP_STRING([--disable-readline],
-      [do not use readline library])],
+      [disable GNU Readline and the Qt GUI])],
     [if test "$enableval" = no; then
        USE_READLINE=no
-       warn_readline="command editing and history features require GNU Readline"
      fi])
   if test $USE_READLINE = yes; then
     gl_FUNC_READLINE
-    if test "$gl_cv_lib_readline" != no; then
+    if test "$gl_cv_lib_readline" != no && test "$ac_cv_header_readline_history_h" = yes; then
       AC_DEFINE(USE_READLINE, 1, [Define to 1 to use the readline library.])
     else
-      AC_MSG_WARN([I need GNU Readline 4.2 or later])
-      AC_MSG_ERROR([this is fatal unless you specify --disable-readline])
+      AC_MSG_ERROR([GNU Readline enabled, but could not be found])
     fi
+  fi
+  if test $USE_READLINE = no; then
+    LIBREADLINE=
+    LTLIBREADLINE=
+    warn_readline="Building without GNU Readline disables the Qt GUI, command-line editing, and command history."
+    OCTAVE_CONFIGURE_WARNING([warn_readline])
   fi
 ])
 dnl

@@ -363,6 +363,11 @@ from
 
 - Octave now requires GNU Make 4.3 or higher.
 
+- The Qt GUI and Qt graphics toolkit now require GNU Readline.  If Readline
+  is unavailable the build will abort unless --disable-readline configuration
+  option is specified.  In this case, an Octave CLI will be built but without
+  command-line editing or history.
+
 - The configure option `--enable-link-all-dependencies` is no longer required
   and has been removed.
 

@@ -209,8 +209,11 @@ The following external package is optional but strongly recommended:
 Command-line editing library (@url{https://www.gnu.org/s/readline}).
 @end table
 
-If you wish to build Octave without GNU readline installed, you must use
-the @option{--disable-readline} option when running the configure script.
+The Qt GUI, including both Command Window widgets, requires GNU Readline.
+If Readline is unavailable the build will abort unless the user has specified
+@option{--disable-readline}.  If specified, Octave will be built with the Qt
+GUI, without the Qt graphics toolkits, and the command-line interface will not
+support command-line editing or history.
 
 The following external software packages are optional.  Octave can be
 built without them but certain features might be missing:
@@ -407,9 +410,9 @@ Texinfo and @TeX{} installs for this to succeed.
 This option allows for truncation of intermediate floating point results
 in calculations.  It is only necessary for certain platforms.
 
-@item --enable-readline
-Use the readline library to provide for editing of the command line in
-terminal environments.  This option is on by default.
+@item --disable-readline
+Do not use GNU Readline for command-line editing and history.  This will
+also disable the Qt GUI and Qt graphics toolkit.
 
 @item --enable-shared
 Create shared libraries (this is the default).  If you are planning to

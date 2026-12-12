@@ -464,6 +464,37 @@ fi
 AC_SUBST(INCLUDE_DEPS)
 AC_SUBST(DEPEND_FLAGS)
 
+### Check for compiler flags for reproducible mex files.
+AC_LANG_PUSH(C)
+saved_CFLAGS="$CFLAGS"
+
+OCTAVE_SET_DEFAULT([CC_G0_OPTION], '-g0')
+AC_MSG_CHECKING([whether $CC supports $CC_G0_OPTION])
+CFLAGS="$saved_CFLAGS $CC_G0_OPTION"
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+  [AC_MSG_RESULT([yes])],
+  [AC_MSG_RESULT([no])
+   warn_no_g0_option="The C compiler does not support the '$CC_G0_OPTION' option. The generation of MEX files by mkoctfile may not be reproducible."
+   OCTAVE_CONFIGURE_WARNING([warn_no_g0_option])
+   CC_G0_OPTION=""])
+AC_DEFINE_UNQUOTED(CC_G0_OPTION, ["$CC_G0_OPTION"],
+  [Set to "$CC_G0_OPTION" if the C compiler accepts this option])
+
+OCTAVE_SET_DEFAULT([CC_NO_LTO_FLAG], '-fno-lto')
+AC_MSG_CHECKING([whether $CC supports $CC_NO_LTO_FLAG])
+CFLAGS="$saved_CFLAGS $CC_NO_LTO_FLAG"
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+  [AC_MSG_RESULT([yes])],
+  [AC_MSG_RESULT([no])
+   warn_no_no_lto_flag="The C compiler does not support the '$CC_NO_LTO_FLAG' flag. The generation of MEX files by mkoctfile may not be reproducible."
+   OCTAVE_CONFIGURE_WARNING([warn_no_no_lto_flag])
+   CC_NO_LTO_FLAG=""])
+AC_DEFINE_UNQUOTED(CC_NO_LTO_FLAG, ["$CC_NO_LTO_FLAG"],
+  [Set to "$CC_NO_LTO_FLAG" if the C compiler accepts this flag])
+
+CFLAGS="$saved_CFLAGS"
+AC_LANG_POP(C)
+
 ### Check for math library.
 dnl If found, this will add -lm to LIBS.
 

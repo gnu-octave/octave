@@ -66,6 +66,7 @@
 #  undef OCTAVE_API
 #  define OCTAVE_API
 #  include "mkostemps-wrapper.h"
+#  include "gen-tempname-wrapper.h"
 #  include "uniconv-wrappers.h"
 #  include "unistd-wrappers.h"
 #  include "wait-wrappers.h"
@@ -101,6 +102,18 @@ static int
 octave_unlink_wrapper (const char *nm)
 {
   return unlink (nm);
+}
+
+static char *
+octave_mkdtemp_wrapper (char *tmpl)
+{
+  return mkdtemp (tmpl);
+}
+
+static int
+octave_rmdir_wrapper (const char *nm)
+{
+  return rmdir (nm);
 }
 
 static bool
@@ -639,25 +652,41 @@ get_temp_directory ()
 }
 
 static std::string
-create_extra_mex_object_file (bool interleaved_complex)
+create_extra_mex_object_file (bool interleaved_complex, std::string& tmp_dir)
 {
-  std::string tmpl = get_temp_directory () + "/oct-XXXXXX.c";
+  // Create the generated source in a private temporary directory under a
+  // fixed file name.  The compiler records the source file name in the
+  // object file (the .file directive, which becomes a FILE symbol), and
+  // the linker's build ID is computed over that content, so a random
+  // file name here would make the resulting .mex file differ from run to run.
+  std::string tmpl = get_temp_directory () + "/oct-XXXXXX";
 
   char *ctmpl = new char [tmpl.length () + 1];
 
   ctmpl = strcpy (ctmpl, tmpl.c_str ());
 
-  // mkostemps will open the file and return a file descriptor.
-  // We won't worry about closing it because we will need the file until
-  // we are done and then the file will be closed when mkoctfile exits.
-  int fd = octave_mkostemps_wrapper (ctmpl, 2);
+  if (! octave_mkdtemp_wrapper (ctmpl))
+    {
+      std::cerr << "mkoctfile: unable to create temporary directory"
+                << std::endl;
+      exit (1);
+    }
 
   // Make C++ string from filled-in template.
-  std::string retval (ctmpl);
+  tmp_dir = ctmpl;
   delete [] ctmpl;
 
+  std::string retval = tmp_dir + "/extra-mex.c";
+
   // Write symbol definition(s) to file.
-  FILE *fid = fdopen (fd, "w");
+  FILE *fid = fopen (retval.c_str (), "w");
+
+  if (! fid)
+    {
+      std::cerr << "mkoctfile: unable to create temporary file "
+                << retval << std::endl;
+      exit (1);
+    }
 
   fprintf (fid, "const int __octave_mex_soversion__ = %d;\n",
            OCTAVE_MEX_SOVERSION);
@@ -691,10 +720,15 @@ tmp_objfile_name ()
 }
 
 static void
-clean_up_tmp_files (const std::list<std::string>& tmp_files)
+clean_up_tmp_files (const std::list<std::string>& tmp_files,
+                    const std::list<std::string>& tmp_dirs)
 {
   for (const auto& file : tmp_files)
     octave_unlink_wrapper (file.c_str ());
+
+  // Remove directories after the files they contain.
+  for (const auto& dir : tmp_dirs)
+    octave_rmdir_wrapper (dir.c_str ());
 }
 
 #if defined (OCTAVE_USE_WINDOWS_API) && defined (_UNICODE)
@@ -727,7 +761,8 @@ main (int argc, char **sys_argv)
       return 0;
     }
 
-  std::list<std::string> cfiles, ccfiles, f77files, tmp_files;
+  std::list<std::string> cfiles, ccfiles, f77files, tmp_files, tmp_dirs;
+  std::string extra_mex_src;
   std::string output_ext = ".oct";
   std::string objfiles, libfiles, octfile, outputfile;
   std::string incflags, defs, ldflags, pass_on_options;
@@ -991,13 +1026,21 @@ main (int argc, char **sys_argv)
           //   .mex file and the Octave version attempting to load it,
           // * and to indicate whether file was compiled expecting interleaved
           //   complex values.
+          std::string tmp_dir;
           std::string tmp_file
-            = create_extra_mex_object_file (mx_has_interleaved_complex);
+            = create_extra_mex_object_file (mx_has_interleaved_complex,
+                                            tmp_dir);
 
           cfiles.push_back (tmp_file);
 
-          // clean up temporary C file with object files
+          // Remember which source is the generated one so that debugging
+          // information, which would record its temporary path, can be
+          // disabled when compiling it.
+          extra_mex_src = tmp_file;
+
+          // clean up temporary C file and its directory
           tmp_files.push_back (tmp_file);
+          tmp_dirs.push_back (tmp_dir);
         }
 
       if (mx_has_interleaved_complex)
@@ -1244,12 +1287,20 @@ main (int argc, char **sys_argv)
           objfiles += (' ' + o);
         }
 
+      // The generated soversion file needs neither debugging
+      // information nor LTO.  With -flto, debug information is
+      // generated at link time from the LTO bytecode, so -g0 alone
+      // is not enough and the temporary directory name would be
+      // recorded in the output.
+      const std::string extra_flags
+        = (f == extra_mex_src ? CC_G0_OPTION " " CC_NO_LTO_FLAG : "");
+
       std::string cmd
         = (vars["CC"] + " -c "
            + incflags + ' ' + vars["CPPFLAGS"] + ' '
            + vars["CPICFLAG"] + ' ' + vars["ALL_CFLAGS"] + ' '
            + pass_on_options + ' ' + defs + ' '
-           + quote_path (f) + " -o " + quote_path (o));
+           + extra_flags + ' ' + quote_path (f) + " -o " + quote_path (o));
 
       int status = run_command (cmd, verbose, printonly);
 
@@ -1334,7 +1385,7 @@ main (int argc, char **sys_argv)
 
       int status = run_command (cmd, verbose, printonly);
 
-      clean_up_tmp_files (tmp_files);
+      clean_up_tmp_files (tmp_files, tmp_dirs);
 
       if (status)
         return status;
@@ -1367,7 +1418,7 @@ main (int argc, char **sys_argv)
 
       int status = run_command (cmd, verbose, printonly);
 
-      clean_up_tmp_files (tmp_files);
+      clean_up_tmp_files (tmp_files, tmp_dirs);
 
       if (status)
         return status;

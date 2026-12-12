@@ -32,6 +32,8 @@ extern "C" {
 
 OCTAVE_API int octave_gen_tempname_wrapper (char *tmpl);
 
+OCTAVE_API char * octave_mkdtemp_wrapper (char *tmpl);
+
 #if defined (__cplusplus)
 }
 #endif

@@ -1,12 +1,14 @@
 mex_TEST_FILES = \
   %reldir%/bug-54096.tst \
   %reldir%/bug-51725.tst \
+  %reldir%/bug-69022.tst \
   %reldir%/mexnumtst.tst \
   $(MEX_TEST_SRC)
 
 MEX_TEST_SRC = \
   %reldir%/bug_54096.c \
   %reldir%/bug_51725.c \
+  %reldir%/bug_69022.c \
   %reldir%/mexnumtst.c
 
 MEX_TEST_FUNCTIONS := $(MEX_TEST_SRC:%.c=%.mex)
@@ -63,10 +65,20 @@ MKMEX = \
 $(MEX_TEST_FUNCTIONS) : %.mex : %.c | %reldir%/$(octave_dirstamp)
 	$(AM_V_mkmex)$(MKMEX) $(AM_VOPT_mkmex) $< -o $@ || rm -f $@
 
+## A second build of bug_69022.c, so that bug-69022.tst can check that
+## building the same MEX file twice gives identical results.  It must
+## be built whenever bug_69022.mex is.
+BUG_69022_DUPLICATE = %reldir%/bug_69022_duplicate.mex
+
+$(BUG_69022_DUPLICATE) : %reldir%/bug_69022.c | %reldir%/$(octave_dirstamp)
+	$(AM_V_mkmex)$(MKMEX) $(AM_VOPT_mkmex) $< -o $@ || rm -f $@
+
+%reldir%/bug_69022.mex : $(BUG_69022_DUPLICATE)
+
 DIRSTAMP_FILES += %reldir%/$(octave_dirstamp)
 
 ## Until we decide how to handle installing the executable MEX files,
 ## don't install them or the associated test files.
 noinst_TEST_FILES += $(mex_TEST_FILES)
 
-CLEANFILES += $(MEX_TEST_FUNCTIONS)
+CLEANFILES += $(MEX_TEST_FUNCTIONS) $(BUG_69022_DUPLICATE)

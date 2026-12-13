@@ -954,7 +954,8 @@ main_window::process_settings_dialog_request (const QString& desired_tab)
       return;
     }
 
-  m_settings_dlg = new settings_dialog (this, desired_tab);
+  m_settings_dlg = new settings_dialog (this, desired_tab,
+                                        m_octave_qobj.experimental_terminal_widget ());
 
   connect (m_settings_dlg, &settings_dialog::apply_new_settings,
            this, &main_window::request_reload_settings);

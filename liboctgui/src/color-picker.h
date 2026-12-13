@@ -46,6 +46,11 @@ public:
 
   void set_color (QColor new_color);
 
+Q_SIGNALS:
+
+  // Emitted only when the user chooses a different color.
+  void color_selected ();
+
 private Q_SLOTS:
 
   void select_color ();

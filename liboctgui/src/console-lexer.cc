@@ -34,8 +34,6 @@
 #include "console-lexer.h"
 #include "gui-settings.h"
 #include "gui-preferences-cs.h"
-#include "gui-utils.h"
-
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
@@ -50,6 +48,8 @@ console_lexer::description (int style) const
       return tr ("Error");
     case Prompt:
       return tr ("Prompt");
+    case Input:
+      return tr ("Command input");
     default:
       return QString ();
     }
@@ -61,57 +61,47 @@ console_lexer::language () const
   return "Console Output";
 }
 
-const char *
-console_lexer::lexer () const
-{
-  return "console-output";
-}
-
 // Returns the foreground colour of the text for a style.
 QColor
-console_lexer::defaultColor(int style) const
+console_lexer::defaultColor (int style) const
 {
   gui_settings settings;
-
-  int mode = settings.int_value (cs_color_mode);
+  int mode = settings.bool_value (cs_color_mode);
   QColor fgc = settings.color_value (cs_colors[0], mode);
-  QColor bgc = settings.color_value (cs_colors[1], mode);
 
+  cs_text_color role;
   switch (style)
     {
     case Default:
-      return fgc;
-
+      role = cs_output;
+      break;
+    case Input:
+      role = cs_input;
+      break;
     case Error:
-      return interpolate_color (cs_error_color, fgc,
-                                cs_error_interp[0], cs_error_interp[1]);
-
+      role = cs_error;
+      break;
     case Prompt:
-      return interpolate_color (fgc, bgc,
-                                cs_prompt_interp[0], cs_prompt_interp[1]);
-
+      role = cs_prompt;
+      break;
     default:
       return fgc;
     }
-}
 
+  QColor color = settings.color_value (cs_text_colors[mode][role]);
+  if (color.isValid ())
+    return color;
+
+  QColor bgc = settings.color_value (cs_colors[1], mode);
+  return cs_default_text_color (role, fgc, bgc);
+}
 
 // Returns the font of the text for a style.
 QFont
-console_lexer::defaultFont(int style) const
+console_lexer::defaultFont (int) const
 {
   gui_settings settings;
-  QFont f (settings.string_value (cs_font));
-
-  switch (style)
-    {
-    case Default:
-    case Error:
-    case Prompt:
-
-    default:
-      return f;
-    }
+  return QFont (settings.string_value (cs_font));
 }
 
 OCTAVE_END_NAMESPACE(octave)

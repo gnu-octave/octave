@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -70,7 +71,6 @@
 #include "gui-preferences-cs.h"
 #include "gui-preferences-global.h"
 #include "gui-settings.h"
-#include "gui-utils.h"
 #include "input.h"
 #include "interpreter.h"
 #include "oct-env.h"
@@ -469,6 +469,24 @@ command_widget::clear_command_window ()
   m_console->clear_command_window ();
 }
 
+// Choose the higher contrast of black and white using the relative
+// luminance of the selection background in linear sRGB.
+static QColor
+selection_foreground (const QColor& bg)
+{
+  auto linear = [] (double c)
+  {
+    return (c <= 0.04045 ? c / 12.92 : std::pow ((c + 0.055) / 1.055, 2.4));
+  };
+
+  double luminance = (0.2126 * linear (bg.redF ())
+                      + 0.7152 * linear (bg.greenF ())
+                      + 0.0722 * linear (bg.blueF ()));
+  double black_contrast = (luminance + 0.05) / 0.05;
+  double white_contrast = 1.05 / (luminance + 0.05);
+  return black_contrast > white_contrast ? Qt::black : Qt::white;
+}
+
 void
 command_widget::notice_settings ()
 {
@@ -489,20 +507,19 @@ command_widget::notice_settings ()
   lexer->setFont (term_font);
 
   // Colors
-  int mode = settings.int_value (cs_color_mode);
+  int mode = settings.bool_value (cs_color_mode);
+  for (int style : {console_lexer::Default, console_lexer::Input,
+                    console_lexer::Prompt, console_lexer::Error})
+    lexer->setColor (lexer->defaultColor (style), style);
+
+  lexer->setPaper (settings.color_value (cs_colors[1], mode));
+  QColor selection = settings.color_value (cs_colors[2], mode);
+  m_console->setSelectionBackgroundColor (selection);
+  m_console->setSelectionForegroundColor (selection_foreground (selection));
+
   QColor fgc = settings.color_value (cs_colors[0], mode);
-  QColor bgc = settings.color_value (cs_colors[1], mode);
   QColor caret = (settings.bool_value (cs_cursor_use_fgcol)
                   ? fgc : settings.color_value (cs_colors[3], mode));
-
-  lexer->setColor (fgc, console_lexer::Default);
-  lexer->setColor (interpolate_color (fgc, bgc,
-                                      cs_prompt_interp[0], cs_prompt_interp[1]),
-                   console_lexer::Prompt);
-  lexer->setColor (interpolate_color (cs_error_color, fgc,
-                                      cs_error_interp[0], cs_error_interp[1]),
-                   console_lexer::Error);
-  lexer->setPaper (bgc);
   m_console->setCaretForegroundColor (caret);
 
   std::string cursor_type = settings.string_value (cs_cursor).toStdString ();
@@ -611,10 +628,20 @@ console::end_internal_edit ()
         {
           // Insert the composition before the following text even when
           // using Scintilla's overwrite caret for the underline shape.
+          int start = SendScintilla (SCI_GETCURRENTPOS);
+          int old_length = length ();
           bool overwrite = overwriteMode ();
           setOverwriteMode (false);
           QsciScintilla::inputMethodEvent (&m_preedit.value ());
           setOverwriteMode (overwrite);
+
+          // Style only the tentative bytes inserted by the input method.
+          int inserted = length () - old_length;
+          if (inserted > 0)
+            {
+              SendScintilla (SCI_STARTSTYLING, start);
+              SendScintilla (SCI_SETSTYLING, inserted, console_lexer::Input);
+            }
         }
       SendScintilla (SCI_SETREADONLY, true);
     }
@@ -956,7 +983,7 @@ console::replace_readline_display (const QString& prompt,
   getCursorPosition (&cmd_line, &cmd_index);
   m_command_position = positionFromLineIndex (cmd_line, cmd_index);
 
-  append_string (line_text);
+  append_string (line_text, console_lexer::Input);
 
   lineIndexFromPosition (m_command_position + point, &cmd_line, &cmd_index);
   setCursorPosition (cmd_line, cmd_index);

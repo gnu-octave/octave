@@ -124,8 +124,8 @@ static inline bool
 use_new_terminal_widget (int option, bool start_gui)
 {
 #if defined (HAVE_QSCINTILLA)
-  return (option == EXPERIMENTAL_TERMINAL_WIDGET_OPTION
-          || (start_gui && option != LEGACY_TERMINAL_OPTION));
+  return (start_gui && (option == EXPERIMENTAL_TERMINAL_WIDGET_OPTION
+                        || option != LEGACY_TERMINAL_OPTION));
 #else
   octave_unused_parameter (option);
   octave_unused_parameter (start_gui);

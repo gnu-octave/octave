@@ -1360,12 +1360,13 @@ console::keyPressEvent (QKeyEvent *e)
     }
 
   Qt::KeyboardModifiers mods = e->modifiers ();
+  bool alt_meta = mods & (Qt::AltModifier | Qt::MetaModifier);
   bool ctrl = mods & Qt::ControlModifier;
   bool shift = mods & Qt::ShiftModifier;
-  bool ctrl_no_alt_meta = ctrl
-                          && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
-  bool plain_ctrl = ctrl && ! shift
-                    && ! (mods & (Qt::AltModifier | Qt::MetaModifier));
+  bool ctrl_no_alt_meta = ctrl && ! alt_meta;
+  bool plain_ctrl = ctrl && ! shift && ! alt_meta;
+  bool plain_alt_meta = alt_meta && ! ctrl && ! shift;
+
   bool clipboard_modifiers = console_clipboard_modifiers (mods);
 
   if (clipboard_modifiers && e->key () == Qt::Key_X)
@@ -1426,12 +1427,20 @@ console::keyPressEvent (QKeyEvent *e)
       Q_EMIT readline_post_text_signal (QStringLiteral ("\033[B"));
       break;
 
+    // Send distinct xterm sequences so Readline can bind Ctrl+ or Alt+
+    // Right and Left independently of the plain arrow keys.
     case Qt::Key_Right:
-      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[C"));
+      Q_EMIT readline_post_text_signal
+        (plain_ctrl ? QStringLiteral ("\033[1;5C")
+                    : plain_alt_meta ? QStringLiteral ("\033[1;3C")
+                                     : QStringLiteral ("\033[C"));
       break;
 
     case Qt::Key_Left:
-      Q_EMIT readline_post_text_signal (QStringLiteral ("\033[D"));
+      Q_EMIT readline_post_text_signal
+        (plain_ctrl ? QStringLiteral ("\033[1;5D")
+                    : plain_alt_meta ? QStringLiteral ("\033[1;3D")
+                                     : QStringLiteral ("\033[D"));
       break;
 
     case Qt::Key_Home:

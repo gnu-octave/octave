@@ -84,23 +84,12 @@ public:
   T right_singular_matrix () const;
 
 private:
-  typedef typename T::value_type P;
-  typedef typename T::real_matrix_type real_matrix;
+  using P = typename T::value_type;
+  using real_matrix = typename T::real_matrix_type;
+  using real_elt = typename real_matrix::element_type;
 
-  void ggsvd (char& jobu, char& jobv, char& jobq, octave_f77_int_type m,
-              octave_f77_int_type n, octave_f77_int_type p,
-              octave_f77_int_type& k, octave_f77_int_type& l,
-              P *tmp_dataA, octave_f77_int_type m1,
-              P *tmp_dataB, octave_f77_int_type p1,
-              real_matrix& alpha, real_matrix& beta,
-              P *u, octave_f77_int_type nrow_u,
-              P *v, octave_f77_int_type nrow_v,
-              P *q, octave_f77_int_type nrow_q,
-              P *work, octave_f77_int_type lwork,
-              octave_f77_int_type *iwork,
-              octave_f77_int_type& info);
-
-  //--------
+  template <typename W>
+  void init (const T& a, const T& b);
 
   gsvd::Type m_type;
   real_matrix m_sigmaA, m_sigmaB;

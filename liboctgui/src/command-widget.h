@@ -29,6 +29,7 @@
 #include <QByteArray>
 #include <QFileSystemWatcher>
 #include <QInputMethodEvent>
+#include <QSize>
 #include <QStringList>
 #include <QWidget>
 #include <Qsci/qsciscintilla.h>
@@ -81,6 +82,7 @@ public:
 Q_SIGNALS:
 
   void finished_input_from_terminal_signal (const QString& input);
+  void set_screen_size_signal (int rows, int cols);
 
   // Queue console input through qt_interpreter_events.
   void readline_post_key_signal (int key);
@@ -100,6 +102,8 @@ Q_SIGNALS:
 
 public Q_SLOTS:
 
+  void init_terminal_size ();
+  void update_terminal_size ();
   void cursor_position_changed (int line, int col);
 
   void text_changed ();
@@ -122,7 +126,7 @@ public Q_SLOTS:
   void readline_cursor_moved (int point);
   void readline_redisplay (const QString& prompt, const QString& line,
                            int point);
-  void readline_display_matches (const QStringList& matches);
+  void readline_display_matches (const QStringList& matches, int cols);
   void readline_end (const QString& final_line, bool interrupted);
 
   void find_incremental (const QString&);
@@ -132,6 +136,7 @@ public Q_SLOTS:
 protected:
 
   bool event (QEvent *e) override;
+  void resizeEvent (QResizeEvent *e) override;
   bool focusNextPrevChild (bool next) override;
   void keyPressEvent (QKeyEvent *e) override;
   void inputMethodEvent (QInputMethodEvent *e) override;
@@ -142,6 +147,7 @@ protected:
 
 private:
 
+  double cell_width () const;
   void trim_scrollback ();
   bool in_readline_input (int pos) const;
   void move_readline_cursor (int pos);
@@ -157,6 +163,7 @@ private:
                                  const QString& line, int point);
   void remove_readline_display ();
 
+  QSize m_last_terminal_size;
   int m_command_position;
   int m_cursor_position;
   bool m_text_changed;

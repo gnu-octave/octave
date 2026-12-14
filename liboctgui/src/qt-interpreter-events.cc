@@ -66,6 +66,7 @@
 #include "str-vec.h"
 
 #include "builtin-defun-decls.h"
+#include "cmd-edit.h"
 #include "error.h"
 #include "interpreter-private.h"
 #include "interpreter.h"
@@ -661,8 +662,9 @@ qt_interpreter_events::readline_display_matches
   for (const std::string& match : matches)
     qmatches.append (QString::fromStdString (match));
 
-  post_console_action ([this, matches = std::move (qmatches)] ()
-                       { Q_EMIT readline_display_matches_signal (matches); });
+  int cols = command_editor::terminal_cols ();
+  post_console_action ([this, matches = std::move (qmatches), cols] ()
+                       { Q_EMIT readline_display_matches_signal (matches, cols); });
 }
 
 void

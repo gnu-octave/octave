@@ -505,7 +505,11 @@ command_widget::notice_settings ()
     (settings.int_value (cs_font_size));
 
   QsciLexer *lexer = m_console->lexer ();
-  lexer->setFont (term_font);
+  if (term_font != lexer->font (console_lexer::Default))
+    {
+      lexer->setFont (term_font);
+      m_console->update_terminal_size ();
+    }
 
   // Colors
   int mode = settings.bool_value (cs_color_mode);
@@ -572,7 +576,7 @@ console::console (command_widget *p)
   // The cursor preference owns Scintilla's overwrite mode.
   SendScintilla (SCI_CLEARCMDKEY, SCK_INSERT);
 
-  // The following three signal-slot connections must use the old syntax or
+  // The following signal-slot connections must use the old syntax or
   // they would fail to connect on Windows with warnings like this:
   // qt.core.qobject.connect: QObject::connect: signal not found in octave::console
 
@@ -585,6 +589,8 @@ console::console (command_widget *p)
   connect (this, SIGNAL (modificationAttempted ()),
            this, SLOT (move_cursor_to_end ()));
 
+  connect (this, SIGNAL (SCN_ZOOM ()), this, SLOT (update_terminal_size ()));
+
   console_lexer *lexer = new console_lexer ();
   setLexer (lexer);
   // QsciScintilla::setReadOnly also disables input methods.  Protect the
@@ -595,6 +601,56 @@ console::console (command_widget *p)
 
 console::~console ()
 { }
+
+double
+console::cell_width () const
+{
+  // SCI_TEXTWIDTH returns whole pixels.  Average a long run of spaces to
+  // keep rounding error small across a full row at fractional cell widths.
+  static const QByteArray spaces (1024, ' ');
+  return std::max (1.0, SendScintilla (SCI_TEXTWIDTH, console_lexer::Default,
+                                       spaces.constData ())
+                        / static_cast<double> (spaces.size ()));
+}
+
+void
+console::init_terminal_size ()
+{
+  // Skip intermediate dock sizes while the main window restores its layout.
+  // Report the Command Window size once the layout is in place.
+  m_last_terminal_size = QSize (0, 0);
+  update_terminal_size ();
+}
+
+void
+console::update_terminal_size ()
+{
+  if (! m_last_terminal_size.isValid () || viewport ()->size ().isEmpty ())
+    return;
+
+  // The viewport excludes the scroll bars.  Scintilla also leaves a text
+  // margin on either side even with all numbered margins disabled.
+  int width = (viewport ()->width () - SendScintilla (SCI_GETMARGINLEFT)
+               - SendScintilla (SCI_GETMARGINRIGHT));
+  // Scintilla wraps when the text reaches the right edge.  Leave a pixel
+  // so even a full row stays on one display line.
+  int cols = std::max (1, static_cast<int> ((width - 1) / cell_width ()));
+  // Measuring text above also refreshes the line height after a font change.
+  int rows = std::max (1L, SendScintilla (SCI_LINESONSCREEN));
+  QSize size (cols, rows);
+  if (size == m_last_terminal_size)
+    return;
+
+  m_last_terminal_size = size;
+  Q_EMIT set_screen_size_signal (rows, cols);
+}
+
+void
+console::resizeEvent (QResizeEvent *e)
+{
+  QsciScintilla::resizeEvent (e);
+  update_terminal_size ();
+}
 
 void
 console::begin_internal_edit ()
@@ -851,22 +907,42 @@ console::readline_redisplay (const QString& prompt, const QString& line,
 }
 
 void
-console::readline_display_matches (const QStringList& matches)
+console::readline_display_matches (const QStringList& matches, int cols)
 {
-  begin_internal_edit ();
+  if (matches.isEmpty ())
+    return;
 
-  // Print matches above the prompt; subsequent readline_redisplay
-  // will repaint the prompt and edit line below them.
-  append_string ("\n");
-  for (const QString& m : matches)
+  // Measure the rendered names, including wide and combining characters.
+  double space = cell_width ();
+  QList<int> widths;
+  widths.reserve (matches.size ());
+  int longest = 0;
+  for (const QString& match : matches)
     {
-      append_string (m);
-      append_string ("\n");
+      int pixels = SendScintilla (SCI_TEXTWIDTH, console_lexer::Default,
+                                  match.toUtf8 ().constData ());
+      widths.append (qRound (pixels / space));
+      longest = std::max (longest, widths.last ());
     }
 
-  int line, index;
-  getCursorPosition (&line, &index);
-  m_readline_position = positionFromLineIndex (line, index);
+  int stride = longest + 2;
+  int columns = std::max (1, cols / stride);
+  int rows = (matches.size () - 1) / columns + 1;
+  QString listing ("\n");
+  for (int row = 0; row < rows; row++)
+    {
+      for (qsizetype i = row; i < matches.size (); i += rows)
+        {
+          listing += matches[i];
+          if (i + rows < matches.size ())
+            listing += QString (stride - widths[i], ' ');
+        }
+      listing += '\n';
+    }
+
+  begin_internal_edit ();
+  append_string (listing);
+  m_readline_position = length ();
   trim_scrollback ();
   end_internal_edit ();
 }

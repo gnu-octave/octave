@@ -86,7 +86,7 @@ Q_SIGNALS:
   void readline_begin_signal (const QString& prompt);
   void readline_redisplay_signal (const QString& prompt,
                                   const QString& line, int point);
-  void readline_display_matches_signal (const QStringList& matches);
+  void readline_display_matches_signal (const QStringList& matches, int cols);
   void readline_end_signal (const QString& final_line, bool interrupted);
   void readline_post_key_signal (int key);
   void readline_post_text_signal (const QString& text);

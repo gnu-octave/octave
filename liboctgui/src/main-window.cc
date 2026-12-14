@@ -285,6 +285,13 @@ main_window::adopt_terminal_widget ()
       connect (m_command_window, &terminal_dock_widget::finished_input_from_terminal_signal,
                this, &main_window::finished_input_from_terminal_signal);
 
+#if defined (HAVE_QSCINTILLA)
+      console *con = m_command_window->get_command_widget ()->get_console ();
+      connect (this, &main_window::init_terminal_size_signal,
+               con, &console::init_terminal_size);
+      connect (con, &console::set_screen_size_signal,
+               this, &main_window::set_screen_size);
+#endif
     }
 }
 

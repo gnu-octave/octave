@@ -1371,8 +1371,12 @@ void
 input_system::wait_for_gui_ready ()
 {
   event_manager& evmgr = m_interpreter.get_event_manager ();
-  while (! evmgr.wait_for_gui_ready (gui_event_interval_ms))
+  bool ready;
+  do
     {
+      ready = evmgr.wait_for_gui_ready (gui_event_interval_ms);
+      // Give startup files the Command Window size known when the GUI
+      // signaled readiness.  The window manager may resize it later.
       try
         {
           run_gui_input_events ();
@@ -1382,6 +1386,7 @@ input_system::wait_for_gui_ready ()
           m_interpreter.recover_from_exception ();
         }
     }
+  while (! ready);
 }
 
 std::string

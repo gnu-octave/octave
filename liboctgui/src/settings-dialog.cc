@@ -1604,13 +1604,13 @@ settings_dialog::read_terminal_colors ()
   auto add_color = [grid] (int row, int column, const QString& name, const gui_pref& pref)
     {
       QString text = tr (name.toUtf8 ().constData ());
-      QLabel *label = new QLabel (text);
-      label->setContentsMargins (2 * label->fontMetrics ().averageCharWidth (), 0, 0, 0);
+      QLabel *clabel = new QLabel (text);
+      clabel->setContentsMargins (2 * clabel->fontMetrics ().averageCharWidth (), 0, 0, 0);
       color_picker *color = new color_picker ();
       color->setObjectName (pref.settings_key ());
       color->setAccessibleName (text);
       color->setMinimumSize (30, 10);
-      grid->addWidget (label, row, column, Qt::AlignRight);
+      grid->addWidget (clabel, row, column, Qt::AlignRight);
       grid->addWidget (color, row, column + 1);
       return color;
     };

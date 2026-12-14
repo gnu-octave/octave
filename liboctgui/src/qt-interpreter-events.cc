@@ -896,7 +896,15 @@ qt_interpreter_events::interrupt_interpreter ()
       m_readline_cond.wakeAll ();
     }
   else
-    m_octave_qobj.interpreter_qobj ()->interrupt ();
+    {
+      // While a command runs, the CLI's terminal driver echoes Ctrl-C.
+      // Queue the echo before any cleanup output and the REPL's newline.
+      if (! m_readline_session_active)
+        post_console_action ([this] ()
+                             { Q_EMIT interpreter_output_signal ("^C"); });
+
+      m_octave_qobj.interpreter_qobj ()->interrupt ();
+    }
 }
 
 void

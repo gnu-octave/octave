@@ -203,7 +203,8 @@ public:
 
   void readline_display_matches (const std::vector<std::string>& matches);
 
-  void readline_end (const std::string& final_line, bool accepted);
+  void readline_end (const std::string& final_line, bool accepted,
+                     bool interrupted);
 
   bool readline_input_available (bool more_input);
 
@@ -344,7 +345,7 @@ Q_SIGNALS:
   void readline_redisplay_signal (const QString& prompt,
                                   const QString& line, int point);
   void readline_display_matches_signal (const QStringList& matches);
-  void readline_end_signal (const QString& final_line);
+  void readline_end_signal (const QString& final_line, bool interrupted);
 
   void set_workspace_signal (bool top_level, bool debug,
                              const QString& scopes,
@@ -491,6 +492,9 @@ private:
 
   // Unread bytes of the key most recently taken by kbhit.
   std::deque<char> m_raw_key_bytes;
+
+  // Engaged only while kbhit is waiting for a key under m_readline_mutex.
+  std::optional<bool> m_raw_key_cancelled;
 
   // True from readline_begin to readline_end.  The GUI's own idea of
   // whether there is a prompt lags behind this one.

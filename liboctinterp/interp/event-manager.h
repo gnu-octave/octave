@@ -270,7 +270,8 @@ public:
   virtual void
   readline_display_matches (const std::vector<std::string>& /*matches*/) { }
 
-  virtual void readline_end (const std::string& /*final_line*/, bool /*accepted*/) { }
+  virtual void readline_end (const std::string& /*final_line*/, bool /*accepted*/,
+                             bool /*interrupted*/) { }
 
   virtual bool readline_input_available (bool /*more_input*/) { return false; }
 
@@ -704,10 +705,11 @@ public:
       m_instance->readline_display_matches (matches);
   }
 
-  void readline_end (const std::string& final_line, bool accepted = false)
+  void readline_end (const std::string& final_line, bool accepted = false,
+                     bool interrupted = false)
   {
     if (enabled ())
-      m_instance->readline_end (final_line, accepted);
+      m_instance->readline_end (final_line, accepted, interrupted);
   }
 
   bool readline_input_available (bool more_input)

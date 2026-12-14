@@ -123,7 +123,7 @@ public Q_SLOTS:
   void readline_redisplay (const QString& prompt, const QString& line,
                            int point);
   void readline_display_matches (const QStringList& matches);
-  void readline_end (const QString& final_line);
+  void readline_end (const QString& final_line, bool interrupted);
 
   void find_incremental (const QString&);
 
@@ -171,6 +171,11 @@ private:
   QString m_readline_prompt;
   QString m_readline_line;
   int m_readline_point;
+
+  // An interrupted prompt leaves its line open, as in a terminal.  The
+  // REPL's interrupt handler, other output, or the next prompt ends it.
+  bool m_interrupted_line_open;
+
   std::optional<QInputMethodEvent> m_preedit;
   int m_internal_edit_depth;
 };

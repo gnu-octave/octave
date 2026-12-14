@@ -75,6 +75,7 @@
 #include "ov.h"
 #include "pager.h"
 #include "pt-eval.h"
+#include "quit.h"
 #include "sighandlers.h"
 #include "syminfo.h"
 #include "unwind-prot.h"
@@ -665,7 +666,8 @@ qt_interpreter_events::readline_display_matches
 }
 
 void
-qt_interpreter_events::readline_end (const std::string& final_line, bool accepted)
+qt_interpreter_events::readline_end (const std::string& final_line, bool accepted,
+                                     bool interrupted)
 {
   {
     QMutexLocker autolock (&m_readline_mutex);
@@ -690,8 +692,9 @@ qt_interpreter_events::readline_end (const std::string& final_line, bool accepte
     m_readline_end_finished = false;
   }
 
-  post_console_action ([this, line = QString::fromStdString (final_line)] ()
-                       { Q_EMIT readline_end_signal (line); });
+  post_console_action ([this, line = QString::fromStdString (final_line),
+                        interrupted] ()
+                       { Q_EMIT readline_end_signal (line, interrupted); });
 
   {
     QMutexLocker autolock (&m_readline_end_mutex);
@@ -783,7 +786,17 @@ qt_interpreter_events::readline_read_key (int timeout_ms)
           break;
         }
 
-      if (! m_readline_cond.wait (&m_readline_mutex, deadline))
+      if (deadline.hasExpired ())
+        return -1;
+
+      // Check for Ctrl-C before taking a key typed for the next prompt,
+      // even if the wait timed out while reacquiring the mutex.
+      QScopedValueRollback<std::optional<bool>>
+        waiting (m_raw_key_cancelled, false);
+      bool woken = m_readline_cond.wait (&m_readline_mutex, deadline);
+      if (*m_raw_key_cancelled)
+        throw interrupt_exception ();
+      if (! woken)
         return -1;
     }
 
@@ -872,6 +885,11 @@ qt_interpreter_events::interrupt_interpreter ()
   // prompt after this one had already unwound.
   if (m_readline_line_cancelled.has_value ())
     m_readline_line_cancelled = true;
+  else if (m_raw_key_cancelled.has_value ())
+    {
+      m_raw_key_cancelled = true;
+      m_readline_cond.wakeAll ();
+    }
   else if (m_readline_waiting)
     {
       m_readline_input_queue.push_back ({readline_input_event::kind::keys, "\003"});

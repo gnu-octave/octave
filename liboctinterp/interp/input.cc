@@ -133,15 +133,15 @@ namespace
 #if defined (USE_READLINE)
   static constexpr int gui_readline_interrupt_key = 0x03;
 
+  // Keep the interrupted line in the transcript without executing it.
   static void
-  gui_readline_discard_line ()
+  gui_readline_interrupt (gui_readline_session_state& session)
   {
-    if (! s_gui_readline_session)
-      return;
+    const char *line = octave_rl_line_buffer ();
 
-    s_gui_readline_session->done = true;
-    s_gui_readline_session->status = gui_readline_status::interrupted;
-    s_gui_readline_session->line.clear ();
+    session.done = true;
+    session.status = gui_readline_status::interrupted;
+    session.line = line ? line : "";
   }
 
   static void
@@ -204,7 +204,7 @@ namespace
       {
         if (octave_interrupt_state > 0 || termination_signal_pending ())
           {
-            gui_readline_discard_line ();
+            gui_readline_interrupt (*session);
             return EOF;
           }
 
@@ -249,7 +249,7 @@ namespace
               int key = session->take_key ();
               if (key == gui_readline_interrupt_key)
                 {
-                  gui_readline_discard_line ();
+                  gui_readline_interrupt (*session);
                   return EOF;
                 }
               return key;
@@ -465,19 +465,20 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
   begin_edit (session);
 
   unwind_action finish_readline
-    ([&restore_readline, &evmgr, &session, &prompt] ()
+    ([&restore_readline, &evmgr, &session] ()
      {
+       // A signal can unwind the driver between Readline calls.
+       if (! session.done && ! session.suspended && octave_interrupt_state < 0)
+         gui_readline_interrupt (session);
+
        restore_readline.run ();
 
        if (session.suspended)
          return;
 
-       // Ctrl-C can leave the prompt of a history search on display.
-       if (session.status == gui_readline_status::interrupted)
-         evmgr.readline_redisplay (prompt, "", 0);
-
        bool accepted = session.done && session.status == gui_readline_status::accepted;
-       evmgr.readline_end (session.line, accepted);
+       bool interrupted = session.status == gui_readline_status::interrupted;
+       evmgr.readline_end (session.line, accepted, interrupted);
        if (accepted && evmgr.readline_line_cancelled ())
          session.status = gui_readline_status::interrupted;
      });
@@ -563,7 +564,7 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
         {
           int key = session.take_key ();
           if (key == gui_readline_interrupt_key)
-            gui_readline_discard_line ();
+            gui_readline_interrupt (session);
           else
             {
               octave_rl_stuff_char (key);

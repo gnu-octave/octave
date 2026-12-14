@@ -34,6 +34,7 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <QAction>
 #include <QApplication>
@@ -562,6 +563,7 @@ console::console (command_widget *p)
     m_readline_prompt (),
     m_readline_line (),
     m_readline_point (0),
+    m_interrupted_line_open (false),
     m_internal_edit_depth (0)
 {
   setFocusPolicy (Qt::StrongFocus);
@@ -673,6 +675,7 @@ console::clear_command_window ()
   m_command_position = 0;
   m_cursor_position = 0;
   m_text_changed = false;
+  m_interrupted_line_open = false;
 
   if (m_readline_active)
     {
@@ -787,6 +790,7 @@ console::readline_begin (const QString& prompt)
   m_readline_line = QString ();
   m_readline_point = 0;
   m_readline_active = true;
+  m_interrupted_line_open = false;
 
   // Text may already be being composed.  Keep it out of the document
   // until the prompt is in place.
@@ -868,24 +872,27 @@ console::readline_display_matches (const QStringList& matches)
 }
 
 void
-console::readline_end (const QString& final_line)
+console::readline_end (const QString& final_line, bool interrupted)
 {
   // Text that is still being composed is kept for the next prompt.
   begin_internal_edit ();
 
-  // Re-render the prompt + accepted line one final time.  Readline
-  // clears rl_line_buffer before invoking the accept_line callback,
-  // so the redisplay that fires between Enter and accept_line shows
-  // an empty edit area -- if we don't repaint here, the line the
-  // user just submitted vanishes from the widget.
+  // Readline clears the buffer before calling accept_line.  Redraw the
+  // final line here, restoring the original prompt if Ctrl-C interrupted
+  // a history search.
   if (m_readline_active)
-    replace_readline_display (m_readline_prompt, final_line,
-                              final_line.toUtf8 ().size ());
+    {
+      const QString& prompt = (interrupted ? m_readline_session_prompt
+                                           : m_readline_prompt);
+      replace_readline_display (prompt, final_line, final_line.toUtf8 ().size ());
+    }
 
   m_readline_active = false;
   m_readline_line = QString ();
   m_readline_point = 0;
-  append_string ("\n");
+  m_interrupted_line_open = interrupted;
+  if (! interrupted)
+    append_string ("\n");
   trim_scrollback ();
 
   end_internal_edit ();
@@ -1065,6 +1072,11 @@ console::append_output_string (const QString& string, int style)
   begin_internal_edit ();
   if (m_readline_active)
     remove_readline_display ();
+
+  // Cleanup code can print before the REPL ends an interrupted line.
+  if (std::exchange (m_interrupted_line_open, false)
+      && ! string.startsWith ('\n'))
+    append_string ("\n");
 
   append_string (string, style);
   if (m_readline_active)

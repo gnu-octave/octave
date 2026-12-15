@@ -147,7 +147,6 @@ protected:
 
 private:
 
-  double cell_width () const;
   void trim_scrollback ();
   bool in_readline_input (int pos) const;
   void move_readline_cursor (int pos);
@@ -164,6 +163,7 @@ private:
   void remove_readline_display ();
 
   QSize m_last_terminal_size;
+  double m_cell_width;
   int m_command_position;
   int m_cursor_position;
   bool m_text_changed;

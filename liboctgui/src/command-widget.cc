@@ -554,6 +554,7 @@ command_widget::notice_settings ()
 
 console::console (command_widget *p)
   : QsciScintilla (p),
+    m_cell_width (1.0),
     m_command_position (-1),
     m_cursor_position (0),
     m_text_changed (false),
@@ -572,7 +573,7 @@ console::console (command_widget *p)
 {
   setFocusPolicy (Qt::StrongFocus);
   setMargins (0);
-  setWrapMode (QsciScintilla::WrapWord);
+  setWrapMode (QsciScintilla::WrapCharacter);
   // The cursor preference owns Scintilla's overwrite mode.
   SendScintilla (SCI_CLEARCMDKEY, SCK_INSERT);
 
@@ -602,17 +603,6 @@ console::console (command_widget *p)
 console::~console ()
 { }
 
-double
-console::cell_width () const
-{
-  // SCI_TEXTWIDTH returns whole pixels.  Average a long run of spaces to
-  // keep rounding error small across a full row at fractional cell widths.
-  static const QByteArray spaces (1024, ' ');
-  return std::max (1.0, SendScintilla (SCI_TEXTWIDTH, console_lexer::Default,
-                                       spaces.constData ())
-                        / static_cast<double> (spaces.size ()));
-}
-
 void
 console::init_terminal_size ()
 {
@@ -625,7 +615,17 @@ console::init_terminal_size ()
 void
 console::update_terminal_size ()
 {
-  if (! m_last_terminal_size.isValid () || viewport ()->size ().isEmpty ())
+  if (! m_last_terminal_size.isValid ())
+    return;
+
+  // SCI_TEXTWIDTH returns whole pixels.  Average a long run of spaces to
+  // retain fractional cell widths for both sizing and completion lists.
+  static const QByteArray spaces (1024, ' ');
+  double pixels = SendScintilla (SCI_TEXTWIDTH, console_lexer::Default,
+                                 spaces.constData ());
+  m_cell_width = std::max (1.0, pixels / spaces.size ());
+
+  if (viewport ()->size ().isEmpty ())
     return;
 
   // The viewport excludes the scroll bars.  Scintilla also leaves a text
@@ -634,7 +634,7 @@ console::update_terminal_size ()
                - SendScintilla (SCI_GETMARGINRIGHT));
   // Scintilla wraps when the text reaches the right edge.  Leave a pixel
   // so even a full row stays on one display line.
-  int cols = std::max (1, static_cast<int> ((width - 1) / cell_width ()));
+  int cols = std::max (1, static_cast<int> ((width - 1) / m_cell_width));
   // Measuring text above also refreshes the line height after a font change.
   int rows = std::max (1L, SendScintilla (SCI_LINESONSCREEN));
   QSize size (cols, rows);
@@ -913,7 +913,6 @@ console::readline_display_matches (const QStringList& matches, int cols)
     return;
 
   // Measure the rendered names, including wide and combining characters.
-  double space = cell_width ();
   QList<int> widths;
   widths.reserve (matches.size ());
   int longest = 0;
@@ -921,7 +920,7 @@ console::readline_display_matches (const QStringList& matches, int cols)
     {
       int pixels = SendScintilla (SCI_TEXTWIDTH, console_lexer::Default,
                                   match.toUtf8 ().constData ());
-      widths.append (qRound (pixels / space));
+      widths.append (qRound (pixels / m_cell_width));
       longest = std::max (longest, widths.last ());
     }
 

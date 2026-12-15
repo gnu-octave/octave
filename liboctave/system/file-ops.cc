@@ -869,6 +869,35 @@ canonicalize_file_name (const std::string& name)
   return canonicalize_file_name (name, msg);
 }
 
+#if defined (OCTAVE_USE_WINDOWS_API)
+
+// Return true if the file named NAME is the file open in H_FILE, comparing
+// the volume serial number and the file index of both.
+
+static bool
+same_file (HANDLE h_file, const std::wstring& name)
+{
+  BY_HANDLE_FILE_INFORMATION info;
+  if (! GetFileInformationByHandle (h_file, &info))
+    return false;
+
+  HANDLE h_name = CreateFileW (name.c_str (), GENERIC_READ,
+                               FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (h_name == INVALID_HANDLE_VALUE)
+    return false;
+
+  unwind_action close_name_handle (CloseHandle, h_name);
+
+  BY_HANDLE_FILE_INFORMATION name_info;
+  return (GetFileInformationByHandle (h_name, &name_info)
+          && name_info.dwVolumeSerialNumber == info.dwVolumeSerialNumber
+          && name_info.nFileIndexHigh == info.nFileIndexHigh
+          && name_info.nFileIndexLow == info.nFileIndexLow);
+}
+
+#endif
+
 std::string
 canonicalize_file_name (const std::string& name, std::string& msg)
 {
@@ -911,7 +940,34 @@ canonicalize_file_name (const std::string& name, std::string& msg)
   // query canonical name
   DWORD len = GetFinalPathNameByHandleW (h_file, buffer, buf_size,
                                          FILE_NAME_NORMALIZED);
-  if (len >= buf_size)
+
+  // Windows may refuse the drive letter of a volume to a process in an
+  // AppContainer while it still gives the path on that volume.  Put the
+  // drive letter of NAME in front of that path, and accept the result only
+  // if it names the same file: through a drive created with "subst", or a
+  // link to another volume, the drive letter of NAME is the wrong one.
+  if (len == 0 && name.size () >= 2 && name[1] == ':')
+    {
+      len = GetFinalPathNameByHandleW (h_file, buffer, buf_size,
+                                       FILE_NAME_NORMALIZED
+                                       | VOLUME_NAME_NONE);
+      if (len > 0 && len < buf_size)
+        {
+          std::wstring candidate = wname.substr (0, 2)
+                                   + std::wstring (buffer, len);
+
+          if (same_file (h_file, candidate))
+            {
+              retval = u8_from_wstring (candidate);
+              retval[0] = std::toupper (name[0]);
+              return retval;
+            }
+        }
+
+      len = 0;
+    }
+
+  if (len == 0 || len >= buf_size)
     {
       msg = "Error querying normalized name for \"" + name + "\"";
       return retval;
@@ -947,6 +1003,10 @@ canonicalize_file_name (const std::string& name, std::string& msg)
       unwind_action close_map_handle (CloseHandle, h_map);
       len = GetFinalPathNameByHandleW (h_map, buffer, buf_size,
                                        FILE_NAME_NORMALIZED);
+
+      if (len == 0 || len >= buf_size)
+        // cannot determine common root
+        return retval;
 
       std::string orig_root
         = u8_from_wstring (std::wstring (buffer, len));

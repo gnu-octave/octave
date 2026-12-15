@@ -72,6 +72,7 @@
 #include "interpreter.h"
 #include "load-path.h"
 #include "oct-map.h"
+#include "oct-rl-edit.h"
 #include "octave.h"
 #include "ov.h"
 #include "pager.h"
@@ -662,9 +663,19 @@ qt_interpreter_events::readline_display_matches
   for (const std::string& match : matches)
     qmatches.append (QString::fromStdString (match));
 
+  // Read the current layout on the interpreter thread before queuing the list.
   int cols = command_editor::terminal_cols ();
-  post_console_action ([this, matches = std::move (qmatches), cols] ()
-                       { Q_EMIT readline_display_matches_signal (matches, cols); });
+  int width = octave_rl_completion_display_width ();
+  if (width >= 0 && width <= cols)
+    cols = width;
+  // Like Readline, never let the columns of matches fill the whole width.
+  // A width of zero then gives one match per line.
+  cols = std::max (0, cols - 1);
+
+  bool horizontal = octave_rl_print_completions_horizontally ();
+  post_console_action
+    ([this, matches = std::move (qmatches), cols, horizontal] ()
+     { Q_EMIT readline_display_matches_signal (matches, cols, horizontal); });
 }
 
 void

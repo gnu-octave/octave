@@ -226,6 +226,10 @@ octave_rl_set_completion_display_matches_hook (rl_completion_display_fcn_ptr);
 extern OCTINTERP_API rl_completion_display_fcn_ptr
 octave_rl_get_completion_display_matches_hook (void);
 
+extern OCTINTERP_API int octave_rl_completion_display_width (void);
+
+extern OCTINTERP_API int octave_rl_print_completions_horizontally (void);
+
 extern OCTINTERP_API void
 octave_rl_callback_handler_install (const char *, rl_line_handler_fcn_ptr);
 

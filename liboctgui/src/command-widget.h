@@ -126,7 +126,8 @@ public Q_SLOTS:
   void readline_cursor_moved (int point);
   void readline_redisplay (const QString& prompt, const QString& line,
                            int point);
-  void readline_display_matches (const QStringList& matches, int cols);
+  void readline_display_matches (const QStringList& matches, int cols,
+                                 bool horizontal);
   void readline_end (const QString& final_line, bool interrupted);
 
   void find_incremental (const QString&);

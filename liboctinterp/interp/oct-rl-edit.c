@@ -32,6 +32,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <readline/readline.h>
 
@@ -588,6 +589,20 @@ rl_completion_display_fcn_ptr
 octave_rl_get_completion_display_matches_hook (void)
 {
   return rl_completion_display_matches_hook;
+}
+
+int
+octave_rl_completion_display_width (void)
+{
+  const char *value = rl_variable_value ("completion-display-width");
+  return value ? atoi (value) : -1;
+}
+
+int
+octave_rl_print_completions_horizontally (void)
+{
+  const char *value = rl_variable_value ("print-completions-horizontally");
+  return value && strcmp (value, "on") == 0;
 }
 
 void

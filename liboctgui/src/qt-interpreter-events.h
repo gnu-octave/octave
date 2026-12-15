@@ -344,7 +344,8 @@ Q_SIGNALS:
   void readline_cursor_moved_signal (int point);
   void readline_redisplay_signal (const QString& prompt,
                                   const QString& line, int point);
-  void readline_display_matches_signal (const QStringList& matches, int cols);
+  void readline_display_matches_signal (const QStringList& matches, int cols,
+                                        bool horizontal);
   void readline_end_signal (const QString& final_line, bool interrupted);
 
   void set_workspace_signal (bool top_level, bool debug,

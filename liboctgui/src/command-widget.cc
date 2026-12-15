@@ -907,7 +907,8 @@ console::readline_redisplay (const QString& prompt, const QString& line,
 }
 
 void
-console::readline_display_matches (const QStringList& matches, int cols)
+console::readline_display_matches (const QStringList& matches, int cols,
+                                   bool horizontal)
 {
   if (matches.isEmpty ())
     return;
@@ -926,14 +927,18 @@ console::readline_display_matches (const QStringList& matches, int cols)
 
   int stride = longest + 2;
   int columns = std::max (1, cols / stride);
-  int rows = (matches.size () - 1) / columns + 1;
+  qsizetype count = matches.size ();
+  qsizetype rows = (count - 1) / columns + 1;
+  qsizetype step = horizontal ? 1 : rows;
   QString listing ("\n");
-  for (int row = 0; row < rows; row++)
+  for (qsizetype row = 0; row < rows; row++)
     {
-      for (qsizetype i = row; i < matches.size (); i += rows)
+      qsizetype first = horizontal ? row * columns : row;
+      qsizetype end = horizontal ? std::min (first + columns, count) : count;
+      for (qsizetype i = first; i < end; i += step)
         {
           listing += matches[i];
-          if (i + rows < matches.size ())
+          if (i + step < end)
             listing += QString (stride - widths[i], ' ');
         }
       listing += '\n';

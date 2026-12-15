@@ -494,6 +494,7 @@ command_widget::notice_settings ()
   gui_settings settings;
 
   m_console->set_scrollback_lines (settings.int_value (cs_hist_buffer));
+  m_console->set_wrap_lines (settings.bool_value (cs_wrap_lines));
 
   // Set terminal font:
   QFont term_font = QFont ();
@@ -727,6 +728,8 @@ console::clear_command_window ()
   begin_internal_edit ();
   setText (QString ());
   setCursorPosition (0, 0);
+  // The tracked scroll width only grows.  Start it again with the text.
+  SendScintilla (SCI_SETSCROLLWIDTH, 1);
 
   m_command_position = 0;
   m_cursor_position = 0;
@@ -865,6 +868,10 @@ console::readline_begin (const QString& prompt)
   replace_readline_display (prompt, QString (), 0);
 
   end_internal_edit ();
+
+  // Show each prompt at the left edge, even after scrolling across wide
+  // output with wrapping off.
+  SendScintilla (SCI_SETXOFFSET, 0);
 
   // Take the focus for the first prompt only, so that the command window
   // is ready for typing when Octave starts.  Later prompts must not grab
@@ -1114,6 +1121,22 @@ console::set_scrollback_lines (int lines)
   begin_internal_edit ();
   trim_scrollback ();
   end_internal_edit ();
+}
+
+void
+console::set_wrap_lines (bool wrap)
+{
+  if (wrap == (wrapMode () != QsciScintilla::WrapNone))
+    return;
+
+  // Without wrapping, the horizontal scroll bar follows the longest line
+  // shown since the window was last cleared.  The reported terminal width
+  // stays the visible width, so output that splits itself still fits.
+  setWrapMode (wrap ? QsciScintilla::WrapCharacter : QsciScintilla::WrapNone);
+  SendScintilla (SCI_SETSCROLLWIDTHTRACKING, ! wrap);
+  SendScintilla (SCI_SETSCROLLWIDTH, 1);
+  if (wrap)
+    SendScintilla (SCI_SETXOFFSET, 0);
 }
 
 void
@@ -1658,6 +1681,19 @@ console::contextMenuEvent (QContextMenuEvent *e)
 
   menu.addAction (tr ("Select All"), this,
                   [this] () { selectAll (); });
+
+  menu.addSeparator ();
+
+  QAction *wrap_action = menu.addAction (tr ("Wrap Long Lines"));
+  wrap_action->setCheckable (true);
+  wrap_action->setChecked (wrapMode () != QsciScintilla::WrapNone);
+  connect (wrap_action, &QAction::toggled, this,
+           [this] (bool wrap)
+           {
+             gui_settings settings;
+             settings.setValue (cs_wrap_lines.settings_key (), wrap);
+             set_wrap_lines (wrap);
+           });
 
   menu.exec (e->globalPos ());
 }

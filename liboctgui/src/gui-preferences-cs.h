@@ -71,6 +71,8 @@ extern gui_pref cs_focus_cmd;
 
 extern gui_pref cs_dbg_location;
 
+extern gui_pref cs_wrap_lines;
+
 // Text colors specific to the QScintilla command window.  An unset
 // preference follows the current foreground and background.
 enum cs_text_color

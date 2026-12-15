@@ -73,6 +73,8 @@ public:
 
   void set_scrollback_lines (int lines);
 
+  void set_wrap_lines (bool wrap);
+
   void append_string (const QString& string, int style = console_lexer::Default);
   void append_output_string (const QString& string,
                              int style = console_lexer::Default);

@@ -105,3 +105,6 @@ cs_focus_cmd ("terminal/focus_after_command", QVariant (false));
 
 gui_pref
 cs_dbg_location ("terminal/print_debug_location", QVariant (false));
+
+gui_pref
+cs_wrap_lines ("terminal/wrap_lines", QVariant (true));

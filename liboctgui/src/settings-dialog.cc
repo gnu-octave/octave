@@ -384,6 +384,9 @@ settings_dialog::read_settings (bool first)
   terminal_cursorUseForegroundColor->setChecked (settings.bool_value (cs_cursor_use_fgcol));
   terminal_focus_command->setChecked (settings.bool_value (cs_focus_cmd));
   terminal_print_dbg_location->setChecked (settings.bool_value (cs_dbg_location));
+  terminal_wrap_lines->setChecked (settings.bool_value (cs_wrap_lines));
+  // Only the QScintilla command window can stop wrapping.
+  terminal_wrap_lines->setVisible (m_experimental_terminal_widget);
 
   QString cursor_type = settings.string_value (cs_cursor);
 
@@ -1350,6 +1353,7 @@ settings_dialog::write_changed_settings ()
   settings.setValue (cs_cursor_use_fgcol.settings_key (), terminal_cursorUseForegroundColor->isChecked ());
   settings.setValue (cs_focus_cmd.settings_key (), terminal_focus_command->isChecked ());
   settings.setValue (cs_dbg_location.settings_key (), terminal_print_dbg_location->isChecked ());
+  settings.setValue (cs_wrap_lines.settings_key (), terminal_wrap_lines->isChecked ());
   settings.setValue (cs_hist_buffer.settings_key (), terminal_history_buffer->value ());
   write_terminal_colors ();
 

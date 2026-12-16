@@ -154,6 +154,34 @@
 %! assert (o.Ce, {});
 %! o.Sr = [];
 %! assert (isstruct (o.Sr) && isempty (o.Sr), true);
+
+## An empty numeric, logical or char array converts to an empty cell or
+## struct array of the same size.
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Ce = zeros (0, 3);
+%! assert (o.Ce, cell (0, 3));
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Ce = single (zeros (0, 0, 2));
+%! assert (o.Ce, cell (0, 0, 2));
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Ce = '';
+%! assert (o.Ce, {});
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Sr = int8 (zeros (1, 0));
+%! assert ({class(o.Sr), size(o.Sr)}, {"struct", [1, 0]});
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Sr = sparse (false (0, 1));
+%! assert ({class(o.Sr), size(o.Sr)}, {"struct", [0, 1]});
+%!test <*64739>
+%! o = class_val_bug64739 ();
+%! o.Sr = char (zeros (0, 1));
+%! assert ({class(o.Sr), size(o.Sr)}, {"struct", [0, 1]});
+
 %!test <*64739>
 %! o = class_val_bug64739 ();
 %! o.En = 'medium';
@@ -177,6 +205,12 @@
 %!error <property 'Sr' of class 'class_val_bug64739': value must be of type struct or be convertible to struct>
 %! o = class_val_bug64739 ();
 %! o.Sr = 5;
+%!error <property 'Ce' of class 'class_val_bug64739': value must be of type cell or be convertible to cell>
+%! o = class_val_bug64739 ();
+%! o.Ce = struct ([]);
+%!error <property 'Sr' of class 'class_val_bug64739': value must be of type struct or be convertible to struct>
+%! o = class_val_bug64739 ();
+%! o.Sr = {};
 %!error <property 'En' of class 'class_val_bug64739': 'Nope' is invalid; value must be 'High', 'Medium', or 'Low'>
 %! o = class_val_bug64739 ();
 %! o.En = 'Nope';
@@ -328,10 +362,14 @@
 %!error <implicit default value of property 'a' of class 'class_habs_bug64739': cannot instantiate object for abstract class 'abstract_bug64739'>
 %! class_habs_bug64739 ();
 
-## A size declared with values other than nonnegative integers, or with one
-## dimension.
+## A size declared with values other than nonnegative integers, with values
+## too large for Octave's index type, or with one dimension.
 %!error <property 'p' of class 'class_badsize_bug64739': a size must be given by nonnegative integers or ':'>
 %! class_badsize_bug64739 ();
+%!error <property 'p' of class 'class_bigsize_bug64739': a size is too large for Octave's index type>
+%! class_bigsize_bug64739 ();
+%!error <property 'p' of class 'class_infsize_bug64739': a size is too large for Octave's index type>
+%! class_infsize_bug64739 ();
 %!error <property 'p' of class 'class_onedim_bug64739': a size must have at least two dimensions>
 %! class_onedim_bug64739 ();
 

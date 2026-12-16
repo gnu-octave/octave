@@ -165,14 +165,14 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   already declares, except to implement an abstract property, or when the
   superclass property is private (its `GetAccess` private and its `SetAccess`
   private or immutable).  An object then keeps a value for each, and the
-  methods of each class reach their own property, as in Matlab.  A private
-  property cannot implement an abstract one.  In an object of a subclass,
-  `struct` and `save` name each private property of a superclass after its
-  defining class, such as `Base.prop`, as Matlab's MAT-files do, and so does
-  `jsonencode`, which encodes every property; neither `isprop` nor the
-  `PropertyList` of the class reports it.  A file that names it by its plain
-  name, as earlier versions of Octave wrote it, still loads.  `struct` returns
-  every value, where Matlab returns one of those of the same name.
+  methods of each class reach their own, as in Matlab.  A private property
+  cannot implement an abstract one.  In an object of a subclass, `struct` and
+  `save` name each private property of a superclass after its defining class,
+  such as `Base.prop`, as Matlab's MAT-files do, and so does `jsonencode`,
+  which encodes every property; neither `isprop` nor the `PropertyList` of the
+  class reports it.  A file that names it by its plain name, as earlier
+  versions of Octave wrote it, still loads.  `struct` returns every value,
+  where Matlab returns one of those of the same name.
 
 * A `classdef` class whose superclasses define different properties of the same
   name is now rejected when the class is defined, not when the property is first
@@ -180,8 +180,8 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   longer a conflict (bug #68227), and a concrete property that is not private
   implements an abstract one of the same name from another superclass.  The
   conflict is also allowed when all, or all but one, of the properties are
-  private: an object keeps each private property separate from others, as in
-  Matlab, and a private property does not implement an abstract one.
+  private: an object keeps each private one beside the others, as in Matlab,
+  and a private property does not implement an abstract one.
 
 * The values of the `Access`, `GetAccess`, and `SetAccess` attributes of
   `classdef` members are now read as text and a name in them is no longer

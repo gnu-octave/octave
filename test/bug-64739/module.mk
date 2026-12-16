@@ -16,6 +16,7 @@ bug_64739_TEST_FILES = \
   %reldir%/class_anonval_bug64739.m \
   %reldir%/class_baddef_bug64739.m \
   %reldir%/class_badsize_bug64739.m \
+  %reldir%/class_bigsize_bug64739.m \
   %reldir%/class_bug64739.m \
   %reldir%/class_const_bug64739.m \
   %reldir%/class_constok_bug64739.m \
@@ -28,6 +29,7 @@ bug_64739_TEST_FILES = \
   %reldir%/class_fh_bug64739.m \
   %reldir%/class_habs_bug64739.m \
   %reldir%/class_handle_bug64739.m \
+  %reldir%/class_infsize_bug64739.m \
   %reldir%/class_nodefpos_bug64739.m \
   %reldir%/class_nsval_bug64739.m \
   %reldir%/class_onedim_bug64739.m \

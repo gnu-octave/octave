@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
 #include "Cell.h"
@@ -196,6 +197,11 @@ declared_size (tree_evaluator& tw, tree_argument_list *args,
           if (! (x >= 0) || x != std::trunc (x))
             error_with_id ("Octave:property-validation:size",
                            "property '%s' of class '%s': a size must be given by nonnegative integers or ':'",
+                           pname.c_str (), cname.c_str ());
+
+          if (x >= static_cast<double> (std::numeric_limits<octave_idx_type>::max ()))
+            error_with_id ("Octave:property-validation:size",
+                           "property '%s' of class '%s': a size is too large for Octave's index type",
                            pname.c_str (), cname.c_str ());
 
           sz.push_back (static_cast<octave_idx_type> (x));
@@ -528,21 +534,22 @@ convert_to_class (const octave_value& val, const std::string& cname,
       return convert ("char", v);
     }
 
-  bool is_empty_matrix = (val.is_double_type () && val.ndims () == 2
-                          && val.rows () == 0 && val.columns () == 0);
+  // An empty numeric, logical or char array converts to an empty cell or
+  // struct array of the same size.
+  bool is_empty_array = (! val.isobject () && number_like && val.isempty ());
 
   if (cname == "cell")
     {
-      if (is_empty_matrix)
-        return Cell ();
+      if (is_empty_array)
+        return Cell (val.dims ());
 
       fail ();
     }
 
   if (cname == "struct")
     {
-      if (is_empty_matrix)
-        return octave_map (dim_vector (0, 0));
+      if (is_empty_array)
+        return octave_map (val.dims ());
 
       fail ();
     }

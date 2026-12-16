@@ -721,7 +721,7 @@
                     <number>0</number>
                    </property>
                    <property name="maximum">
-                    <number>5000</number>
+                    <number>20000</number>
                    </property>
                    <property name="singleStep">
                     <number>20</number>

@@ -1129,12 +1129,18 @@ console::trim_scrollback ()
   int screen = std::max (1L, SendScintilla (SCI_LINESONSCREEN));
   int excess = std::max (0, last - screen) - std::max (0, m_scrollback_lines);
   int cut = excess > 0 ? SendScintilla (SCI_POSITIONFROMLINE, excess) : 0;
-  constexpr int max_bytes = 1024 * 1024;
-  if (end - cut > max_bytes)
+
+  // Scintilla rewraps an unfinished line on every append.  Keep the
+  // limit for that line smaller than the limit for the full transcript.
+  constexpr int MAX_LINE_BYTES = 1024 * 1024;
+  constexpr int MAX_BYTES = 10 * 1024 * 1024;
+  int line_start = SendScintilla (SCI_POSITIONFROMLINE, last);
+  int limit = (end - line_start > MAX_LINE_BYTES ? MAX_LINE_BYTES : MAX_BYTES);
+  if (end - cut > limit)
     {
       // Step to a UTF-8 boundary even if the first retained line itself
       // is longer than the budget.
-      cut = SendScintilla (SCI_POSITIONAFTER, end - max_bytes);
+      cut = SendScintilla (SCI_POSITIONAFTER, end - limit);
     }
 
   if (cut > 0)

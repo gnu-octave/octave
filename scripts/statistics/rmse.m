@@ -244,7 +244,7 @@ function E = rmse (F, A, varargin)
           W(nanAF) = 0;
           n = sum (W);
         else
-          n = numel (AF);
+          n = numel (AF) - nnz (nanAF);
         endif
       endif
 
@@ -641,6 +641,15 @@ endfunction
 %! A(2) = 2*(realmax/3);
 %! F = ones (10, 1);
 %! assert (rmse (A, F), 4.7373373668443035e307, 2*eps (4.7373373668443035e307));
+
+## Test "all" with "omitnan": a missing pair is not counted
+%!assert <*69047> ...
+%! (rmse ([0.24976, NaN], [1.24976, NaN], "all", "omitnan"), 1, eps)
+%!test <*69047>
+%! F = [1, NaN; 3, 4];
+%! A = [2, 5; NaN, 6];
+%! assert (rmse (F, A, "all", "omitnan"), sqrt (2.5), eps);
+%! assert (rmse (F, A, "all", "omitnan"), rmse (F, A, [1, 2], "omitnan"));
 
 ## Test input validation
 %!error <Invalid call> rmse ()

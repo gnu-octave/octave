@@ -384,6 +384,52 @@
 %! cls_50011 = class_bug50011_2 ();
 %! cls_50011.m_c ();
 
+## A multiple assignment to the elements of a struct or cell array held in a
+## property of an object assigns one value to each element
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! x = {1, 2};
+%! [obj.a.b] = x{:};
+%! assert ([obj.a.b], [1, 2]);
+%!test <*65135>
+%! obj = handle_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a.b] = deal (5, 6);
+%! assert ([obj.a.b], [5, 6]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a.b] = deal (5);
+%! assert ([obj.a.b], [5, 5]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! x = {1, 2, 3};
+%! [obj.a.b] = x{:};
+%! assert ([obj.a.b], [1, 2]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a(:).b] = deal (7, 8);
+%! assert ([obj.a.b], [7, 8]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a = {1, 2};
+%! [obj.a{:}] = deal (3, 4);
+%! assert (obj.a, {3, 4});
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).s.b = 1;
+%! obj.a(2).s.b = 1;
+%! [obj.a.s] = deal (struct ("b", 3), struct ("b", 4));
+%! assert ([obj.a(1).s.b, obj.a(2).s.b], [3, 4]);
+
 ## sizeof tests (bug #55810)
 
 ## sizeof a value classdef with no values inside properties

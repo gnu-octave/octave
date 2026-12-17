@@ -286,6 +286,17 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `urlwrite`, a `"Timeout"` of `Inf` now sets the longest timeout,
   2147.483647 seconds, as in `weboptions`.
 
+* The function `which` now accepts the `"-all"` option, which reports every
+  definition of a name that is reachable rather than only the one that would be
+  used (bug #32088).  The class methods it lists include those in class folders
+  inside namespaces and those defined in loaded `classdef` files.  With the
+  option the result is always a cell array of strings, and an optional second
+  output returns the annotation shown beside each entry.  `which FILE>NAME`
+  reports the local function `NAME` of `FILE`, or else what `NAME` resolves to.
+  Matlab accepts several names together with the option and silently reports
+  only the first; Octave reports the first as well, but warns that the others
+  were ignored (`Octave:which:ignoring-extra-names`).
+
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`

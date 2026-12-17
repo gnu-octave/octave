@@ -3046,6 +3046,41 @@
 %! assert (get (obj, "A"), 1);
 %! assert (obj.get ("A"), 1);
 
+## which reports an external method of a class in a namespace, with no
+## signature declared, as a method of that class, even before it is first
+## called (no test calls report_e)
+%!test <*32088>
+%! f = fullfile ("+pkg_bug54941", "@class_bug54941", "report_e.m");
+%! w = which ("pkg_bug54941.class_bug54941.report_e");
+%! assert (w(end-numel (f)+1:end), f);
+%! [r, a] = which ("pkg_bug54941.class_bug54941.report_e", "-all");
+%! assert (r, {w});
+%! assert (a, {"pkg_bug54941.class_bug54941 method"});
+
+## which -all lists the methods of the same name of classes of the same name
+## in different namespaces
+%!test <*32088>
+%! [~, a] = which ("report_pi", "-all");
+%! assert (all (ismember ({"class_bug54941 method";
+%!                         "pkg_bug54941.class_bug54941 method";
+%!                         "pkg_bug54941.sub.class_bug54941 method"}, a)));
+
+## which -all lists a method defined in the classdef file of each loaded
+## class, and a member written as a dotted name or with '/' is that method
+## alone
+%!test <*32088>
+%! obj = foo_value_class ();
+%! obj2 = foo_handle_class ();
+%! f = which ("foo_value_class");
+%! f2 = which ("foo_handle_class");
+%! [r, a] = which ("amount", "-all");
+%! assert (sort (r), sort ({f; f2}));
+%! assert (sort (a), {"foo_handle_class method"; "foo_value_class method"});
+%! [r, a] = which ("foo_value_class.amount", "-all");
+%! assert (r, {f});
+%! assert (a, {"foo_value_class method"});
+%! assert (which ("foo_value_class/amount", "-all"), {f});
+
 ## cellfun with classdef objects
 %!test <53811>
 %! assert (cellfun ('numel', {class_bug53811, class_bug53811}), [6, 6]);

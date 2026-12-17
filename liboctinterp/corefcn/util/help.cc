@@ -32,6 +32,7 @@
 
 #include <fstream>
 #include <istream>
+#include <list>
 #include <map>
 #include <string>
 
@@ -290,6 +291,109 @@ help_system::normalize_member_name (const std::string& name) const
   return name;
 }
 
+// Split NAME, of the form (+NAMESPACE/)*@CLASS/MEMBER, into the dotted
+// namespace, the class, and the member.  Return false for any other name.
+
+static bool
+split_class_dir_name (const std::string& name, std::string& pack_name,
+                      std::string& cls_name, std::string& meth_name)
+{
+  pack_name = "";
+  cls_name = "";
+  meth_name = "";
+
+  std::size_t slash = name.rfind ('/');
+
+  if (slash == std::string::npos || slash + 1 >= name.length ())
+    return false;
+
+  std::size_t beg = 0;
+
+  while (beg < slash)
+    {
+      std::size_t end = name.find ('/', beg);
+
+      std::string dir = name.substr (beg, end - beg);
+
+      if (dir.length () < 2)
+        return false;
+
+      if (end == slash)
+        {
+          if (dir[0] != '@')
+            return false;
+
+          cls_name = dir.substr (1);
+        }
+      else
+        {
+          if (dir[0] != '+')
+            return false;
+
+          if (! pack_name.empty ())
+            pack_name += '.';
+
+          pack_name += dir.substr (1);
+        }
+
+      beg = end + 1;
+    }
+
+  meth_name = name.substr (slash + 1);
+
+  return true;
+}
+
+// Return the class, written with its namespace, of which NAME denotes a
+// method, or an empty string.  NAME is a name that normalize_member_name has
+// already rewritten, so a method is either a path in a class directory,
+// (+NAMESPACE/)*@CLASS/METHOD, or a dotted name (NAMESPACE.)*CLASS.METHOD of a
+// classdef class.  A dotted name reports the class that defines the method,
+// which for an inherited method is a superclass.  A constructor is not
+// reported as a method.
+
+std::string
+help_system::member_class_name (const std::string& name) const
+{
+  std::string retval;
+
+  if (name.empty () || name.find ('>') != std::string::npos)
+    return retval;
+
+  if (name[0] == '@' || name[0] == '+')
+    {
+      std::string pack_name;
+      std::string cls_name;
+      std::string meth_name;
+
+      if (split_class_dir_name (name, pack_name, cls_name, meth_name)
+          && meth_name != cls_name)
+        retval = pack_name.empty () ? cls_name : pack_name + '.' + cls_name;
+
+      return retval;
+    }
+
+  std::size_t pos = name.rfind ('.');
+
+  if (pos == std::string::npos || pos == 0 || pos + 1 >= name.length ()
+      || name.find ('/') != std::string::npos)
+    return retval;
+
+  cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+  cdef_class cls = cdm.find_class (name.substr (0, pos), false, true);
+
+  if (cls.ok ())
+    {
+      cdef_method meth = cls.find_method (name.substr (pos + 1));
+
+      if (meth.ok () && ! meth.is_constructor ())
+        retval = meth.get_defining_class ().get_name ();
+    }
+
+  return retval;
+}
+
 std::string
 help_system::raw_help (const std::string& name, bool& symbol_found) const
 {
@@ -412,29 +516,49 @@ help_system::which (const std::string& name_arg,
       // that directory, or a method defined in the classdef file there.  A
       // class stored anywhere else has no name of this form, whether or not
       // it is loaded.  The constructor of a classdef class has been
-      // rewritten above to the name of the class.
+      // rewritten above to the name of the class.  The directory @CLASS may
+      // be inside namespaces, written +NAMESPACE/@CLASS/METHOD.
 
-      std::size_t slash = name.find ('/');
+      std::string pack_name;
+      std::string cls_name;
+      std::string meth_name;
 
-      if (name[0] == '@' && slash != std::string::npos && slash > 1
-          && slash + 1 < name.length ()
-          && name.find ('/', slash + 1) == std::string::npos)
+      if ((name[0] == '@' || name[0] == '+')
+          && split_class_dir_name (name, pack_name, cls_name, meth_name))
         {
-          std::string cls_name = name.substr (1, slash - 1);
-          std::string meth_name = name.substr (slash + 1);
-
           load_path& lp = m_interpreter.get_load_path ();
 
           std::string dir_name;
 
-          if (lp.find_method (cls_name, meth_name, dir_name).empty ())
+          file = lp.find_method (cls_name, meth_name, dir_name, pack_name);
+
+          if (! file.empty ())
             {
-              if (lp.find_method (cls_name, cls_name, dir_name).empty ())
+              // The symbol table resolves @CLASS/METHOD below, but knows no
+              // name of a method of a class in a namespace.
+
+              if (pack_name.empty ())
+                file = "";
+              else
+                {
+                  file = sys::env::make_absolute (file);
+                  type = "function";
+
+                  return file;
+                }
+            }
+          else
+            {
+              if (lp.find_method (cls_name, cls_name, dir_name,
+                                  pack_name).empty ())
                 return file;
+
+              std::string full_name = pack_name.empty ()
+                                      ? cls_name : pack_name + '.' + cls_name;
 
               cdef_manager& cdm = m_interpreter.get_cdef_manager ();
 
-              cdef_class cls = cdm.find_class (cls_name, false, true);
+              cdef_class cls = cdm.find_class (full_name, false, true);
 
               if (cls.ok () && cls.find_method (meth_name, true).ok ())
                 {
@@ -447,8 +571,9 @@ help_system::which (const std::string& name_arg,
         }
 
       // A class member written with '>' has been rewritten above, so what
-      // remains is FILE>LOCALFUNCTION.  Look the local function up in its
-      // file, and nowhere else.
+      // remains is FILE>NAME, which is NAME as FILE sees it: the local
+      // function NAME of FILE if there is one, and otherwise whatever NAME
+      // resolves to, as in Matlab.
 
       std::size_t sep = name.find ('>');
 
@@ -465,7 +590,10 @@ help_system::which (const std::string& name_arg,
                   octave_value ov_sub
                     = ufcn->find_subfunction (name.substr (sep+1));
 
-                  get_which_info_from_fcn (name, ov_sub, file, type);
+                  if (ov_sub.is_defined ())
+                    get_which_info_from_fcn (name, ov_sub, file, type);
+                  else
+                    file = which (name.substr (sep+1), type);
                 }
             }
 
@@ -538,7 +666,15 @@ help_system::which (const std::string& name_arg,
     {
       // FIXME: Should we only find public methods here?
 
-      octave_value ov_meth = cls.get_method (nm);
+      // A method in its own file is loaded on first use, and until then the
+      // class holds a placeholder with no file.  Load it as a call would.
+
+      cdef_method meth = cls.find_method (nm);
+
+      octave_value ov_meth;
+
+      if (meth.ok ())
+        ov_meth = meth.get_function (true);
 
       if (get_which_info_from_fcn (nm, ov_meth, file, type))
         return file;
@@ -592,6 +728,208 @@ help_system::which (const std::string& name) const
   std::string type;
 
   return which (name, type);
+}
+
+void
+help_system::which (const std::string& name,
+                    string_vector& files,
+                    string_vector& types) const
+{
+  std::vector<std::string> file_list;
+  std::vector<std::string> type_list;
+
+  // Linear searching through list is O(n), but there are unlikely to be
+  // a large number of entries.
+  auto already_listed = [&file_list] (const std::string& file)
+  {
+    for (const auto& elt : file_list)
+      if (elt == file)
+        return true;
+
+    return false;
+  };
+
+  if (! name.empty ())
+    {
+      // Resolve the name the ordinary way first so that the first element is
+      // always what a plain "which" would return.
+
+      std::string type;
+      std::string file = which (name, type);
+
+      // The function whose other definitions follow the first element: NAME
+      // itself when it is a simple name, the NAME of FILE>NAME, and none for
+      // a class member, a file, a class, or a namespace.
+
+      std::string fcn_name;
+
+      // Entries are tagged "method:CLASS" for a method of CLASS, written with
+      // its namespace, and "local:FILE" for a local function of FILE, so that
+      // the caller can annotate them.  The tags are distinct from the "class
+      // method" that get_which_info_from_fcn reports.
+
+      std::string nm = normalize_member_name (name);
+
+      if (nm.find_first_of ("./>") == std::string::npos
+          && nm[0] != '@' && nm[0] != '+')
+        fcn_name = nm;
+      else if (! file.empty ())
+        {
+          std::string cls_name = member_class_name (nm);
+
+          if (! cls_name.empty ())
+            type = "method:" + cls_name;
+          else
+            {
+              // normalize_member_name leaves '>' only in FILE>NAME.  When FILE
+              // has no local function NAME, the name is resolved as NAME, and
+              // so is listed as NAME.
+
+              std::size_t sep = nm.find ('>');
+
+              if (sep != std::string::npos)
+                {
+                  fcn_name = nm.substr (sep + 1);
+
+                  symbol_table& symtab = m_interpreter.get_symbol_table ();
+
+                  octave_value ov_fcn
+                    = symtab.find_function (nm.substr (0, sep));
+
+                  octave_user_function *ufcn
+                    = ov_fcn.user_function_value (true);
+
+                  if (ufcn && ufcn->find_subfunction (fcn_name).is_defined ())
+                    type = "local:" + nm.substr (0, sep);
+                }
+            }
+        }
+
+      if (! file.empty () || ! type.empty ())
+        {
+          file_list.push_back (file);
+          type_list.push_back (type);
+        }
+
+      if (! fcn_name.empty ())
+        {
+          // A local function hides even the definition of its name that is
+          // in effect elsewhere, which may be a built-in function with no
+          // file on the load path.
+
+          if (fcn_name != nm)
+            {
+              file = which (fcn_name, type);
+
+              if (! file.empty () && ! already_listed (file))
+                {
+                  file_list.push_back (file);
+                  type_list.push_back (type);
+                }
+            }
+
+          load_path& lp = m_interpreter.get_load_path ();
+
+          // Files of the same name further along the load path, in path
+          // order.  The type is left empty: telling a script from a function
+          // means parsing the file, and a shadowed copy is never executed.
+
+          string_vector nm_exts (3);
+
+          nm_exts(0) = fcn_name + ".m";
+          nm_exts(1) = fcn_name + ".oct";
+          nm_exts(2) = fcn_name + ".mex";
+
+          string_vector all_files = lp.find_all_first_of (nm_exts);
+
+          for (octave_idx_type i = 0; i < all_files.numel (); i++)
+            {
+              std::string f = sys::env::make_absolute (all_files[i]);
+
+              if (! already_listed (f))
+                {
+                  file_list.push_back (f);
+                  type_list.push_back ("");
+                }
+            }
+
+          // Methods in their own files in class directories, including those
+          // in namespaces, whether or not their classes are loaded.  The load
+          // path records a class directory in a namespace under the namespace,
+          // by the class name alone.
+
+          for (const auto& cls : lp.overloads (fcn_name))
+            {
+              std::size_t dot = cls.rfind ('.');
+
+              std::string pack_name;
+              std::string cls_name = cls;
+
+              if (dot != std::string::npos)
+                {
+                  pack_name = cls.substr (0, dot);
+                  cls_name = cls.substr (dot + 1);
+                }
+
+              std::string dir_name;
+              std::string f = lp.find_method (cls_name, fcn_name, dir_name,
+                                              pack_name);
+
+              if (f.empty ())
+                continue;
+
+              f = sys::env::make_absolute (f);
+
+              if (! already_listed (f))
+                {
+                  file_list.push_back (f);
+                  type_list.push_back ("method:" + cls);
+                }
+            }
+
+          // Methods defined in classdef files.  These exist only in a loaded
+          // class, and loading every class on the load path to find them would
+          // be far too costly.  A method is listed under the class that
+          // defines it, and a method in its own file was listed above.
+          // Looking a class up again drops it if its file has gone.
+
+          cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+          for (const auto& cls_name : cdm.loaded_class_names ())
+            {
+              cdef_class cls = cdm.find_class (cls_name, false, false);
+
+              if (! cls.ok ())
+                continue;
+
+              cdef_method meth = cls.find_method (fcn_name, true);
+
+              if (! meth.ok () || meth.is_constructor ())
+                continue;
+
+              octave_function *fcn = meth.get_function ().function_value (true);
+
+              if (! fcn)
+                continue;
+
+              std::string f = fcn->fcn_file_name ();
+
+              if (f.empty ())
+                continue;
+
+              f = sys::env::make_absolute (f);
+
+              if (! already_listed (f))
+                {
+                  file_list.push_back (f);
+                  type_list.push_back ("method:" + cls_name);
+                }
+            }
+        }
+    }
+
+  files = string_vector (file_list);
+  types = string_vector (type_list);
 }
 
 string_vector
@@ -1350,6 +1688,25 @@ Undocumented internal function.
   string_vector argv = args.make_argv ();
 
   int nargin = argv.numel ();
+
+  // With a trailing "-all", report every match for a single NAME.  The
+  // caller (which.m) has already reduced the request to one name.
+
+  if (nargin == 2 && argv[1] == "-all")
+    {
+      string_vector files;
+      string_vector types;
+
+      help_sys.which (argv[0], files, types);
+
+      octave_scalar_map sm;
+
+      sm.assign ("name", argv[0]);
+      sm.assign ("file", Cell (files));
+      sm.assign ("type", Cell (types));
+
+      return ovl (sm);
+    }
 
   octave_map m (dim_vector (1, nargin));
 

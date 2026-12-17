@@ -3,6 +3,7 @@ classdef_TEST_FILES = \
   %reldir%/+pkg_bug54941/+sub/@class_bug54941/report_pi.m \
   %reldir%/+pkg_bug54941/@class_bug54941/class_bug54941.m \
   %reldir%/+pkg_bug54941/@class_bug54941/private/class_private_bug54941.m \
+  %reldir%/+pkg_bug54941/@class_bug54941/report_e.m \
   %reldir%/+pkg_bug54941/@class_bug54941/report_class_private.m \
   %reldir%/+pkg_bug54941/@class_bug54941/report_ns_private.m \
   %reldir%/+pkg_bug54941/@class_bug54941/report_pi.m \

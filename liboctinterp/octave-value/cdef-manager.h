@@ -28,6 +28,7 @@
 
 #include "octave-config.h"
 
+#include <list>
 #include <map>
 #include <string>
 
@@ -101,6 +102,17 @@ public:
     auto it = m_classes_being_defined.find (name);
 
     return it == m_classes_being_defined.end () ? octave_value () : it->second;
+  }
+
+  //! Return the full names of the classes loaded so far.
+  std::list<std::string> loaded_class_names () const
+  {
+    std::list<std::string> retval;
+
+    for (const auto& [name, cls] : m_all_classes)
+      retval.push_back (name);
+
+    return retval;
   }
 
   void register_package (const cdef_package& pkg)

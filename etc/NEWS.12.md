@@ -42,6 +42,41 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * Function `dlmread` has been re-coded for performance and is 3x faster than
   before.
 
+* The bitwise functions `bitand`, `bitor`, `bitxor`, `bitshift`, `bitcmp`,
+  `bitget`, and `bitset` now accept an optional integer class name that
+  specifies how to interpret the input bits (bug #68061).  For example,
+  `bitshift (-10, -1, "int8")` returns the double value `-5`.  Without an
+  assumed type or an integer data operand, Octave treats double data as
+  `uint64`.  Values must be nonnegative integers less than `2^64`.
+
+* These functions no longer accept `single` arguments.  Convert them to
+  `double` before calling a bitwise function.
+
+* The bitwise functions now broadcast arrays of compatible sizes.  For example,
+  `bitget ([1; 2; 4], 1:3)` returns a 3-by-3 identity matrix.  Empty shift
+  counts are also accepted, so `bitshift (1, [])` returns `[]`.
+
+* `bitget` now returns zeros and ones of the same class as its first input.
+  Code that uses the result for logical indexing should convert it explicitly,
+  as in `x(logical (bitget (flags, 1)))`.
+
+* For double inputs, `bitget` and `bitset` now accept bit positions 1 through
+  64 by default.  For example, `bitget (2^60, 61)` returns `1`, and
+  `bitset (0, 64)` returns `2^63`.
+
+* For double inputs, `bitshift` and `bitcmp` now use 64 bits by default, up
+  from 53.  For example, `bitshift (1, 60)` now returns `2^60`, and
+  `bitshift (2^60, -60)` returns `1`.  To retain the previous width, use
+  `bitshift (A, K, 53)` or `bitcmp (A, 53)`.
+
+* Above `flintmax`, rounding can change the low bits of a double result.
+  For example, `bitcmp (34)` rounds to `2^64`, which is outside the input
+  range.  Use `bitcmp (uint64 (34))` to retain the exact integer result.
+
+* With an explicit width of N bits, `bitshift` and `bitcmp` keep only the
+  lowest N bits of the result, even for signed integers.  For example,
+  `bitshift (int8 (-1), 0, 4)` now returns `int8 (15)`.
+
 * The function `max_recursion_depth` is now an alias for `max_stack_depth`.
   The limit on recursion has increased from 256 to the `max_stack_depth` of
   1024.  The documentation has been re-written to be clearer.

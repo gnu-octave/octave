@@ -708,35 +708,48 @@ values of individual bits are @code{bitset} and @code{bitget}.
 
 @DOCSTRING(bitget)
 
-The arguments to all of Octave's bitwise operations can be scalar or
-arrays, except for @code{bitcmp}, whose @var{k} argument must a
-scalar.  In the case where more than one argument is an array, then all
-arguments must have the same shape, and the bitwise operator is applied
-to each of the elements of the argument individually.  If at least one
-argument is a scalar and one an array, then the scalar argument is
-duplicated.  Therefore
+Bitwise operations apply element by element to arrays with compatible sizes.
+Octave expands singleton dimensions as needed (@pxref{Broadcasting}).  For
+example, a column of values and a row of bit positions give a matrix with one
+row per value.
 
 @example
-bitget (100, 8:-1:1)
+@group
+bitget ([1; 2; 4], 1:3)
+@xresult{}
+   1   0   0
+   0   1   0
+   0   0   1
+@end group
 @end example
 
-@noindent
-is the same as
+The optional bit widths for @code{bitcmp} and @code{bitshift} must be scalars.
+The shift count for @code{bitshift} may be an array.
 
-@example
-bitget (100 * ones (1, 8), 8:-1:1)
-@end example
+The bitwise functions accept double precision and integer inputs.
+@code{bitand}, @code{bitor}, and @code{bitxor} also accept logical operands, as
+does @code{bitset} for the bit value.  Convert any single-precision arguments to
+@code{double} before calling these functions.
 
-It should be noted that all values passed to the bit manipulation
-functions of Octave are treated as integers.  Therefore, even though the
-example for @code{bitset} above passes the floating point value
-@code{10}, it is treated as the bits @code{[1, 0, 1, 0]} rather than the
-bits of the native floating point format representation of @code{10}.
+For double inputs, these functions operate on the bits of the integer value.
+For example, @code{bitget (10, 4:-1:1)} returns @code{[1, 0, 1, 0]}.  To examine
+the floating-point representation itself, first use @code{typecast} to convert
+the input to an unsigned integer of the same size.
 
-As the maximum value that can be represented by a number is important
-for bit manipulation, particularly when forming masks, Octave supplies
-two utility functions: @code{flintmax} for floating point integers, and
-@code{intmax} for integer objects (@code{uint8}, @code{int64}, etc.).
+By default, Octave interprets double data as unsigned 64-bit integers.  The
+values must be nonnegative integers less than @code{2^64}.  For example,
+@code{bitget (2^60, 61)} returns @code{1}, and @code{bitset (0, 64)} returns
+@code{2^63}.  When an integer operand or an optional @var{assumedtype} supplies
+an integer class, the values must fit that class instead.  An explicit
+@var{assumedtype} must match any integer data operand.  It determines how the
+operation interprets the bits and leaves the result class unchanged.  For
+example, @code{bitcmp (64, "uint8")} returns the double-precision value 191.
+
+Above @code{flintmax}, double precision can represent only some integers
+exactly.  Rounding can erase a change to a low bit.  For example,
+@code{bitset (flintmax, 1)} returns @code{flintmax}.  To keep every bit, use an
+integer class such as @code{uint64}.  Use @code{intmax} to find the largest
+value of that class.
 
 Octave also includes the basic bitwise 'and', 'or', and 'exclusive or'
 operators.
@@ -747,24 +760,28 @@ operators.
 
 @DOCSTRING(bitxor)
 
-The bitwise 'not' operator is a unary operator that performs a logical
-negation of each of the bits of the value.  For this to make sense, the
-mask against which the value is negated must be defined.  Octave's
-bitwise 'not' operator is @code{bitcmp}.
+The bitwise 'not' operator is a unary operator that performs a logical negation
+of each of the bits of the value.  For this to make sense, the mask against
+which the value is negated must be defined.  Octave's bitwise 'not' operator is
+@code{bitcmp}.
 
 @DOCSTRING(bitcmp)
+
+For a double input, @code{bitcmp (34)} rounds to @code{2^64}.  This value lies
+outside the @code{uint64} range, so using it as input to another bitwise
+operation raises an error.  To retain every bit of the complement, use
+@code{bitcmp (uint64 (34))}, which returns @code{18446744073709551581}.
 
 Octave also includes the ability to left-shift and right-shift values bitwise.
 
 @DOCSTRING(bitshift)
 
-Bits that are shifted out of either end of the value are lost.  Octave
-also uses arithmetic shifts, where the sign bit of the value is kept
-during a right shift.  For example:
+Bits shifted out of either end of a value are lost.  Right shifts of signed
+integers copy the sign bit into the vacated positions.
 
 @example
 @group
-bitshift (-10, -1)
+bitshift (-10, -1, "int8")
 @xresult{} -5
 bitshift (int8 (-1), -1)
 @xresult{} -1

@@ -7,9 +7,6 @@ FCN_FILE_DIRS += \
   %reldir%/accumarray.m \
   %reldir%/accumdim.m \
   %reldir%/bincoeff.m \
-  %reldir%/bitcmp.m \
-  %reldir%/bitget.m \
-  %reldir%/bitset.m \
   %reldir%/blkdiag.m \
   %reldir%/cart2pol.m \
   %reldir%/cart2sph.m \

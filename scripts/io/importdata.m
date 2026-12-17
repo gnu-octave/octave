@@ -52,7 +52,11 @@
 ## @item ASCII table
 ##
 ## Import ASCII table using the specified number of header rows and the
-## specified delimiter.
+## specified delimiter.  In numeric tables a field such as @code{4-5} supplies
+## two numbers.  Extra values wrap to a new row, padded with @code{NaN} before
+## reading the next line.  A detached sign as in @code{4+ 4i} ends the numeric
+## scan and leaves a partial row.  For tables with row labels or mixed text and
+## numbers, each field occupies one column so its text can be recovered.
 ##
 ## @item Image file
 ##
@@ -275,13 +279,16 @@ function [output, delimiter, header_rows] = importdata_ascii (fname, delimiter, 
     num_header_rows = header_rows;
   endif
 
-  ## Now, let the efficient built-in routine do the bulk of the work.
+  ## Numeric tables can wrap into extra output rows.
+  ## Only mixed tables have a one-to-one mapping back to the source fields.
+  sep = delimiter;
   if (delimiter == " ")
-    output.data = dlmread (fname, "", num_header_rows, header_cols,
-                           "emptyvalue", NA);
-  else
-    output.data = dlmread (fname, delimiter, num_header_rows, header_cols,
-                           "emptyvalue", NA);
+    sep = "";
+  endif
+  [output.data, mixed] = __importdata_ascii__ (fname, sep, num_header_rows,
+                                             header_cols);
+  if (! mixed && header_rows == 1 && isfield (output, "colheaders"))
+    output.textdata = output.colheaders;
   endif
 
   ## Go back and correct any individual values that did not convert.
@@ -289,40 +296,38 @@ function [output, delimiter, header_rows] = importdata_ascii (fname, delimiter, 
   ##        Any file with 'rowheaders' will cause the for loop to execute over
   ##        *every* line in the file.
 
-  na_idx = isna (output.data);
-  if (header_cols > 0)
-    na_idx = [(true (rows (na_idx), header_cols)), na_idx];
-  endif
-  if (any (na_idx(:)))
+  if (mixed)
+    na_idx = isna (output.data);
+    if (header_cols > 0)
+      na_idx = [true(rows (na_idx), header_cols), na_idx];
+    endif
 
-    file_content = ostrsplit (fileread (fname), "\r\n", true);
-
+    ## Count header lines before skipping blank data lines.  The numeric reader
+    ## retains blank lines for explicit whitespace delimiters.
+    file_content = regexp (fileread (fname), '\r?\n', 'split');
+    line_idx = (num_header_rows+1):numel (file_content);
+    if (isempty (sep) || ! isspace (sep))
+      blank = cellfun ("isempty", strtrim (file_content(line_idx)));
+      line_idx(blank) = [];
+    endif
     na_rows = find (any (na_idx, 2));
-    ## Prune text lines in header that were already collected
-    idx = (na_rows(1:min (header_rows, end)) + num_header_rows) <= header_rows;
-    na_rows(idx) = [];
+    ## Skip header text already collected during detection.
+    na_rows(line_idx(na_rows) <= header_rows) = [];
     for ridx = na_rows(:)'
-      row = file_content{ridx+num_header_rows};
+      row = file_content{line_idx(ridx)};
       if (delimiter == " ")
         fields = regexp (strtrim (row), ' +', 'split');
       else
         fields = ostrsplit (row, delimiter);
       endif
 
-      missing_idx = na_idx(ridx,:);
-      if (! size_equal (missing_idx, fields))
-        ## Fields completely missing at end of line.  Replace with NA.
-        col = columns (fields);
-        ## FIXME: This code should be redundant because dlmread was called
-        ##        with "emptyval", NA.  Delete if there are no problems
-        ##        detected after some time.  Commented out: 5/23/2020.
-        ## output.data(ridx, (col+1):end) = NA;
-        missing_idx = missing_idx(1:col);
-      endif
-      text = fields(missing_idx);
+      ## Ignore padding on short rows and the extra empty field that
+      ## ostrsplit returns for a trailing whitespace delimiter.
+      n = min (numel (fields), columns (na_idx));
+      text = fields(na_idx(ridx,1:n));
 
-      text = text(! strcmpi (text, "NA"));  #  Remove valid "NA" entries
-      text = text(! strcmpi (text, ""));    #  Remove empty entries
+      text = text(! strcmpi (text, "NA"));  # Remove valid "NA" entries
+      text = text(! strcmpi (text, ""));    # Remove empty entries
       if (! isempty (text))
         output.textdata(end+1, 1:columns (text)) = text;
       endif
@@ -338,10 +343,9 @@ function [output, delimiter, header_rows] = importdata_ascii (fname, delimiter, 
   if (all (cellfun ("isempty", output.textdata)))
     output = output.data;
   else
-    ## Text fields should be cell array of strings, rather than just cell.
-    try
-      output.textdata = cellstr (output.textdata);
-    end_try_catch
+    ## Growing a ragged cell array pads it with numeric [].  Convert just
+    ## those empty cells to strings without flattening the text columns.
+    output.textdata(cellfun ("isempty", output.textdata)) = {""};
     try
       output.rowheaders = cellstr (output.rowheaders);
     end_try_catch
@@ -666,6 +670,99 @@ endfunction
 %! assert (a.textdata, {"header1"; "header2"; "3.1"});
 %! assert (h, 3);
 %! unlink (fn);
+
+## MATLAB R2026b numeric imports wrap at the column count, pad with NaN,
+## and retain subsequent input lines.  A detached sign ends the scan.
+%!test <*68174>
+%! fn = tempname ();
+%! unwind_protect
+%!   cases = {
+%!     "4-5",        [4, -5, 6; 7, NaN, NaN; 8, 9, 10]
+%!     "2026-12",    [2026, -12, 6; 7, NaN, NaN; 8, 9, 10]
+%!     "16.12.2026", [16.12, 0.2026, 6; 7, NaN, NaN; 8, 9, 10]
+%!     "4-5i",       [4-5i, 6, 7; 8, 9, 10]
+%!     "4 +4i",      [4, 4i, 6; 7, NaN, NaN; 8, 9, 10]
+%!     "4+ 4i",      [4, NaN, NaN]
+%!   };
+%!   for k = 1:rows (cases)
+%!     fid = fopen (fn, "wb");
+%!     fputs (fid, ["a,b,c\n1,2,3\n", cases{k,1}, ",6,7\n8,9,10"]);
+%!     fclose (fid);
+%!     A.data = [1, 2, 3; cases{k,2}];
+%!     A.textdata = A.colheaders = {"a", "b", "c"};
+%!     [a, d, h] = importdata (fn);
+%!     assert (a, A);
+%!     assert (! any (isna (a.data(:))));
+%!     assert (d, ",");
+%!     assert (h, 1);
+%!     assert (importdata (fn, ",", 1), A);
+%!   endfor
+%! unwind_protect_cleanup
+%!   unlink (fn);
+%! end_unwind_protect
+
+## If genuine text occurs after a split number, recover both from their
+## source fields instead of indexing the file with expanded row numbers.
+%!test <*68174>
+%! fn = tempname ();
+%! unwind_protect
+%!   fid = fopen (fn, "wb");
+%!   fputs (fid, "a,b,c\n1,2,3\n4-5,6,7\n8,unknown,10\n11,12,13");
+%!   fclose (fid);
+%!   a = importdata (fn);
+%!   assert (a.data, [1 2 3; NA 6 7; 8 NA 10; 11 12 13]);
+%!   assert (a.textdata, {"a,b,c"; "4-5"; "unknown"});
+%! unwind_protect_cleanup
+%!   unlink (fn);
+%! end_unwind_protect
+
+## A row label and a mixed column must both stay in their original cells.
+%!test <*68174>
+%! fn = tempname ();
+%! unwind_protect
+%!   fid = fopen (fn, "wb");
+%!   fputs (fid, ["x;y\r\n2026-12;4-5i;1e-3\r\n", ...
+%!                "2027-01;16.12.2026;7\r\n2027-02;8;9\r\n"]);
+%!   fclose (fid);
+%!   a = importdata (fn, ";");
+%!   assert (a.data, [4-5i, 1e-3; NA, 7; 8, 9]);
+%!   assert (a.rowheaders, {"2026-12"; "2027-01"; "2027-02"});
+%!   assert (a.colheaders, {"x", "y"});
+%!   assert (a.textdata, {"x;y", ""; "2026-12", "";
+%!                        "2027-01", "16.12.2026"; "2027-02", ""});
+%! unwind_protect_cleanup
+%!   unlink (fn);
+%! end_unwind_protect
+
+## Preserve blank header lines and ignore blank data lines during recovery.
+%!test
+%! fn = tempname ();
+%! unwind_protect
+%!   fid = fopen (fn, "wb");
+%!   fputs (fid, ["header\r\n\r\na,b,c\r\n1,2,3\r\n   \r\n\r\n", ...
+%!                "4,2026-12-16,7\r\n8,9,10"]);
+%!   fclose (fid);
+%!   [a, d, h] = importdata (fn, ",");
+%!   assert (h, 3);
+%!   assert (a.data, [1, 2, 3; 4, NA, 7; 8, 9, 10]);
+%!   assert (a.textdata, {"header"; ""; "a,b,c"; "2026-12-16"});
+%! unwind_protect_cleanup
+%!   unlink (fn);
+%! end_unwind_protect
+
+## A trailing tab should not extend the column mask during text recovery.
+%!test
+%! fn = tempname ();
+%! unwind_protect
+%!   fid = fopen (fn, "wb");
+%!   fputs (fid, "a\tb\tc\n1\t2\t3\n4-5kg\t6\t7\t\n8\t9\t10");
+%!   fclose (fid);
+%!   a = importdata (fn, "\t");
+%!   assert (a.data, [1, 2, 3; NA, 6, 7; 8, 9, 10]);
+%!   assert (a.textdata, {"a\tb\tc"; "4-5kg"});
+%! unwind_protect_cleanup
+%!   unlink (fn);
+%! end_unwind_protect
 
 ## Test input validation
 %!error <Invalid call> importdata ()

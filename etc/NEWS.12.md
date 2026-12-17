@@ -39,6 +39,9 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Octave formats `-text` and `-binary`, as well as the Matlab formats `-v6` and
   `-v7`, are supported.
 
+* Function `dlmread` has been re-coded for performance and is 3x faster than
+  before.
+
 * The function `max_recursion_depth` is now an alias for `max_stack_depth`.
   The limit on recursion has increased from 256 to the `max_stack_depth` of
   1024.  The documentation has been re-written to be clearer.

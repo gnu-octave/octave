@@ -551,6 +551,25 @@ load_save_system::parse_save_options (const string_vector& argv,
   bool do_tabs = false;
   bool no_compression = false;
 
+  // The format given last wins, and only a single precision format saves in
+  // single precision.  Warn when a format option overrides another given in
+  // ARGV.  A default format overridden by the command line is dropped without
+  // a warning.
+  std::string format_option;
+
+  auto set_format = [&] (format_type type, const std::string& option,
+                         bool as_floats)
+  {
+    if (! format_option.empty ())
+      warning (R"(save: "%s" overrides "%s")", option.c_str (),
+               format_option.c_str ());
+
+    format_option = option;
+
+    fmt.set_type (type);
+    save_as_floats = as_floats;
+  };
+
   for (int i = 0; i < argc; i++)
     {
       if (argv[i] == "-append")
@@ -559,7 +578,7 @@ load_save_system::parse_save_options (const string_vector& argv,
         }
       else if (argv[i] == "-ascii" || argv[i] == "-a")
         {
-          fmt.set_type (MAT_ASCII);
+          set_format (MAT_ASCII, argv[i], false);
         }
       else if (argv[i] == "-double")
         {
@@ -571,16 +590,16 @@ load_save_system::parse_save_options (const string_vector& argv,
         }
       else if (argv[i] == "-text" || argv[i] == "-t")
         {
-          fmt.set_type (TEXT);
+          set_format (TEXT, argv[i], false);
         }
       else if (argv[i] == "-binary" || argv[i] == "-b")
         {
-          fmt.set_type (BINARY);
+          set_format (BINARY, argv[i], false);
         }
       else if (argv[i] == "-hdf5" || argv[i] == "-h")
         {
 #if defined (HAVE_HDF5)
-          fmt.set_type (HDF5);
+          set_format (HDF5, argv[i], false);
 #else
           err_disabled_feature ("save", "HDF5");
 #endif
@@ -593,7 +612,7 @@ load_save_system::parse_save_options (const string_vector& argv,
                || argv[i] == "-mat7-binary")
         {
 #if defined (HAVE_ZLIB)
-          fmt.set_type (MAT7_BINARY);
+          set_format (MAT7_BINARY, argv[i], false);
 #else
           err_disabled_feature ("save", "Matlab v7 format (zlib)");
 #endif
@@ -606,23 +625,21 @@ load_save_system::parse_save_options (const string_vector& argv,
                || argv[i] == "-v6" || argv[i] == "-V6" || argv[i] == "-6"
                || argv[i] == "-mat-binary")
         {
-          fmt.set_type (MAT5_BINARY);
+          set_format (MAT5_BINARY, argv[i], false);
         }
       else if (argv[i] == "-v4" || argv[i] == "-V4" || argv[i] == "-4"
                || argv[i] == "-mat4-binary")
         {
-          fmt.set_type (MAT_BINARY);
+          set_format (MAT_BINARY, argv[i], false);
         }
       else if (argv[i] == "-float-binary" || argv[i] == "-f")
         {
-          fmt.set_type (BINARY);
-          save_as_floats = true;
+          set_format (BINARY, argv[i], true);
         }
       else if (argv[i] == "-float-hdf5")
         {
 #if defined (HAVE_HDF5)
-          fmt.set_type (HDF5);
-          save_as_floats = true;
+          set_format (HDF5, argv[i], true);
 #else
           err_disabled_feature ("save", "HDF5");
 #endif
@@ -1623,9 +1640,6 @@ load_save_system::save (const octave_value_list& args, int nargout)
   if (i == argc)
     print_usage ();
 
-  if (save_as_floats && format.type () == TEXT)
-    error ("save: cannot specify both -text and -float-binary");
-
   octave_value_list retval;
 
   if (argv[i] == "-")
@@ -2472,6 +2486,150 @@ csvwrite, dlmwrite, fwrite}
 %! end_unwind_protect
 %! assert (x, double (single ([1, 1+eps()])));
 %! assert (y, single ([1, 1+eps()]));
+
+## A format option after "-float-binary" or "-float-hdf5" saves in double
+## precision and warns
+%!warning <"-v6" overrides "-float-binary">
+%! a = 3;
+%! b = {0.5, 1+eps()};
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-v6", fname, "a", "b");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, 3);
+%! assert (s.b, {0.5, 1+eps()});
+
+%!testif HAVE_ZLIB
+%! a = [1, 2, 3];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   fail ('save ("-f", "-v7", fname, "a")', "warning",
+%!         '"-v7" overrides "-f"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 2, 3]);
+
+%!warning <"-v4" overrides "-float-binary">
+%! a = [3, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-v4", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [3, 1+eps()]);
+
+%!warning <"-ascii" overrides "-float-binary">
+%! a = [1, 2; 3, 4];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-ascii", fname, "a");
+%!   b = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (b, [1, 2; 3, 4]);
+
+%!warning <"-text" overrides "-float-binary">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-text", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!warning <"-binary" overrides "-float-binary">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-binary", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!testif HAVE_HDF5
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   fail ('save ("-float-binary", "-hdf5", fname, "a")', "warning",
+%!         '"-hdf5" overrides "-float-binary"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!testif HAVE_HDF5
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   fail ('save ("-float-hdf5", "-v6", fname, "a")', "warning",
+%!         '"-v6" overrides "-float-hdf5"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+## The format given last wins, and each format option warns that it overrides
+## the one before it
+%!warning <"-float-binary" overrides "-v6">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-v6", "-float-binary", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, double (single ([1, 1+eps()])));
+%!warning <"-v6" overrides "-text">
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-text", "-v6", fname, "a");
+%!   s = load ("-v6", fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+%!warning <"-v6" overrides "-text">
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-text", "-v6", fname, "a");
+%!   s = load ("-v6", fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+## A format option on the command line overrides a single precision default
+## without a warning
+%!testif HAVE_ZLIB
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! save_default_options ("-float-binary", "local");
+%! lastwarn ("");
+%! unwind_protect
+%!   save ("-v7", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (lastwarn (), "");
+%! assert (s.a, [1, 1+eps()]);
 
 ## Test input validation
 %!testif HAVE_ZLIB <*59225>

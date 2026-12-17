@@ -3573,3 +3573,34 @@
 %! fprintf ("%f", class_bug61676 ());
 %!error <sprintf: unable to convert class_bug61676 element to one character>
 %! sprintf ("%c", class_bug61676 ());
+
+## feval of a name with dots calls a static method of a class, in a namespace
+## or not, as an index expression would, and nothing else
+%!assert <*62001> (feval ("foo_static_method_constant_property.radians_per_cycle"),
+%!                 2*pi)
+%!assert <*62001> (feval ("class_bug62001.ls"), 1)
+%!assert <*62001> (feval ("pkg_bug62001.class_ns_bug62001.twice", [1, 2]),
+%!                 [2, 4])
+%!error <method 'cosine' is not static>
+%! feval ("foo_static_method_constant_property.cosine",
+%!        foo_static_method_constant_property (10), 0.1);
+%!error <meta.class: method 'hidden' has private access and cannot be run in this context>
+%! feval ("class_bug62001.hidden");
+%!error <no such method or property 'nosuch'> feval ("class_bug62001.nosuch")
+%!error <feval: function 'no_such_namespace_bug62001.ls' not found>
+%! feval ("no_such_namespace_bug62001.ls");
+%!error <feval: function 'obj.radians_per_cycle' not found>
+%! obj = foo_static_method_constant_property ();
+%! feval ("obj.radians_per_cycle");
+
+## A function handle made from a name with dots also accepts an object
+%!test <*62001>
+%! obj = foo_static_method_constant_property ();
+%! f = str2func ("obj.radians_per_cycle");
+%! assert (f (), 2*pi);
+%!test <*62001>
+%! f = str2func ("pkg_bug62001.class_ns_bug62001.twice");
+%! assert (f (21), 42);
+%!error <invalid function handle, unable to find function for @no_such_namespace_bug62001.ls>
+%! f = str2func ("no_such_namespace_bug62001.ls");
+%! f ();

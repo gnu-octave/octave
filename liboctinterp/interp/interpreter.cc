@@ -31,10 +31,12 @@
 
 #include <atomic>
 #include <iostream>
+#include <list>
 #include <set>
 #include <source_location>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "blas-proto.h"
 #include "cmd-edit.h"
@@ -1657,6 +1659,16 @@ interpreter::feval (const std::string& name,
                     const octave_value_list& args,
                     int nargout)
 {
+  if (name.find ('.') != std::string::npos)
+    {
+      octave_value_list retval;
+
+      if (! call_dotted_name (name, args, nargout, false, retval))
+        error ("feval: function '%s' not found", name.c_str ());
+
+      return retval;
+    }
+
   octave_value fcn = m_symbol_table.find_function (name, args);
 
   if (fcn.is_undefined ())
@@ -1746,6 +1758,121 @@ interpreter::feval (const octave_value_list& args,
   octave_value_list tmp_args = args.slice (1, args.length () - 1, true);
 
   return feval (f_arg, tmp_args, nargout);
+}
+
+//! Call the function named by a name that contains '.' with arguments.
+//!
+//! The name is resolved as an index expression would resolve it: as a
+//! function or class in a namespace, or as a method of a class in or out
+//! of a namespace, which the class itself looks up, so that only a static
+//! method it may run is called.  Namespace elements are evaluated until a
+//! function or a class is found.
+//!
+//! @param name The name, with at least one '.'.
+//! @param args The arguments to the function.
+//! @param nargout The number of output arguments expected.
+//! @param allow_object If true, the name may also be @c obj.method, where
+//!        @c obj is a classdef object in the current scope.
+//! @param retval The list of output values, if the name was resolved.
+//! @return false if the name names no such function, true otherwise.
+
+bool
+interpreter::call_dotted_name (const std::string& name,
+                               const octave_value_list& args, int nargout,
+                               bool allow_object, octave_value_list& retval)
+{
+  std::vector<std::string> idx_elts;
+
+  std::size_t beg = 0;
+
+  while (true)
+    {
+      std::size_t end = name.find ('.', beg);
+
+      idx_elts.push_back (name.substr (beg, end-beg));
+
+      if (end == std::string::npos)
+        break;
+
+      beg = end+1;
+    }
+
+  std::size_t n_elts = idx_elts.size ();
+
+  // An object may only appear as the first element, and it must be
+  // followed directly by a method name.
+
+  bool have_object = false;
+  octave_value partial_expr_val;
+
+  if (allow_object)
+    {
+      partial_expr_val = varval (idx_elts[0]);
+
+      if (partial_expr_val.is_defined ())
+        {
+          if (! partial_expr_val.is_classdef_object () || n_elts != 2)
+            return false;
+
+          have_object = true;
+        }
+    }
+
+  if (! have_object)
+    partial_expr_val = m_symbol_table.find_function (idx_elts[0], ovl ());
+
+  for (std::size_t i = 1; i < n_elts; i++)
+    {
+      std::list<octave_value_list> arg_list;
+      arg_list.push_back (ovl (idx_elts[i]));
+
+      if (partial_expr_val.is_package ())
+        {
+          try
+            {
+              // Silently ignore extra output values.
+
+              octave_value_list tmp_list
+                = partial_expr_val.subsref (".", arg_list, 0);
+
+              partial_expr_val
+                = tmp_list.empty () ? octave_value () : tmp_list(0);
+
+              if (partial_expr_val.is_cs_list ())
+                return false;
+            }
+          catch (const index_exception&)
+            {
+              return false;
+            }
+        }
+      else if (have_object || partial_expr_val.is_classdef_meta ())
+        {
+          // The object or class must be the next to last element.
+          // The last one should be a method, but the classdef or
+          // classdef_meta subsref function sorts that out.
+
+          if (i != n_elts-1)
+            return false;
+
+          arg_list.push_back (args);
+
+          retval = partial_expr_val.subsref (".(", arg_list, nargout);
+
+          return true;
+        }
+      else
+        return false;
+    }
+
+  // A function in a namespace.
+
+  if (! partial_expr_val.is_function ())
+    return false;
+
+  retval = feval (partial_expr_val, args, nargout);
+
+  return true;
 }
 
 std::string

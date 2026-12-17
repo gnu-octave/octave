@@ -7,6 +7,7 @@ classdef_TEST_FILES = \
   %reldir%/+pkg_bug54941/@class_bug54941/report_ns_private.m \
   %reldir%/+pkg_bug54941/@class_bug54941/report_pi.m \
   %reldir%/+pkg_bug54941/private/ns_private_bug54941.m \
+  %reldir%/+pkg_bug62001/class_ns_bug62001.m \
   %reldir%/+pkg_bug64976/@class_bug64976/class_bug64976.m \
   %reldir%/+pkg_bug64976/@class_bug64976/get.m \
   %reldir%/+pkg_private_property/base_class.m \
@@ -96,6 +97,7 @@ classdef_TEST_FILES = \
   %reldir%/class_bug61676_handle.m \
   %reldir%/class_bug61676_src.m \
   %reldir%/class_bug61843.m \
+  %reldir%/class_bug62001.m \
   %reldir%/class_bug65060.m \
   %reldir%/class_bug65060_ctor.m \
   %reldir%/class_bug65060_handle.m \

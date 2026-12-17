@@ -2684,7 +2684,7 @@
 
 ## The private property of a superclass in a namespace is qualified by the
 ## full name of its class
-%!test
+%!testif HAVE_ZLIB
 %! obj = class_private_property_pkg_sub ();
 %! obj.a = 20;
 %! obj = set_super_a (obj, 30);
@@ -2711,7 +2711,7 @@
 %! assert (! isequal (obj, obj2));
 
 ## save and load keep both values
-%!test
+%!testif HAVE_ZLIB
 %! obj = class_private_property_sub ();
 %! obj.a = 20;
 %! obj = set_super_a (obj, 30);
@@ -2772,7 +2772,7 @@
 %! assert (fieldnames (struct (obj)), {'class_private_property_super.a';
 %!                                     'class_private_property_other.a'});
 
-%!test
+%!testif HAVE_ZLIB
 %! obj = class_private_property_both ();
 %! obj = set_super_a (obj, 30);
 %! obj = set_other_a (obj, 40);

@@ -81,25 +81,6 @@ error_unexpected (const char *name)
 
 // Normal evaluator.
 
-class quit_debug_exception
-{
-public:
-
-  quit_debug_exception (bool all = false) : m_all (all) { }
-
-  quit_debug_exception (const quit_debug_exception&) = default;
-
-  quit_debug_exception& operator = (const quit_debug_exception&) = default;
-
-  ~quit_debug_exception () = default;
-
-  bool all () const { return m_all; }
-
-private:
-
-  bool m_all;
-};
-
 class debugger
 {
 public:
@@ -1480,10 +1461,13 @@ tree_evaluator::reset_debug_state (bool mode)
 void
 tree_evaluator::enter_debugger (const std::string& prompt)
 {
-  if (input_system::gui_main_prompt_active ())
+  // Suspend the edit before the debugger prints the current location.
+  // This is safe between Readline calls, when we dispatch callbacks.
+  if (! input_system::suspend_gui_readline ())
     {
-      // Reporting this through warning() could itself enter the debugger.
-      message ("warning", "cannot enter the debugger while editing the main GUI prompt");
+      // Calling warning () here could itself enter the debugger.
+      message ("warning",
+               "cannot enter the debugger during a GUI Readline command");
       return;
     }
 
@@ -2611,6 +2595,16 @@ void
 tree_evaluator::pop_stack_frame ()
 {
   m_call_stack.pop ();
+
+  // End a step when a callback returns to the suspended prompt, before
+  // another callback runs.  Compare stack sizes because evalin and dbup
+  // can select the prompt's frame while the callback is still on the stack.
+  if (m_dbstep_flag
+      && input_system::at_suspended_gui_prompt (m_call_stack.size ()))
+    {
+      m_dbstep_flag = 0;
+      reset_debug_state ();
+    }
 }
 
 std::shared_ptr<stack_frame>

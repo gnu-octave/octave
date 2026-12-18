@@ -98,6 +98,8 @@ namespace
   // thread installs these handlers and drives the active edit.
   struct gui_readline_session_state
   {
+  public:
+
     int take_key ()
     {
       int key = static_cast<unsigned char> (input.text[byte_index++]);
@@ -109,10 +111,12 @@ namespace
       return key;
     }
 
+    //--------
+
     event_manager& evmgr;
     const std::string& prompt;
-    input_prompt purpose;
-    gui_readline_session_state *outer;
+    std::size_t stack_size;
+    std::size_t debugger_depth;
     bool dispatching = false;
     bool suspended = false;
     gui_readline_draft draft {};
@@ -375,12 +379,28 @@ input_system::inside_gui_readline ()
 }
 
 bool
-input_system::gui_main_prompt_active ()
+input_system::at_suspended_gui_prompt (std::size_t stack_size)
 {
-  for (auto *edit = s_gui_readline_session; edit; edit = edit->outer)
-    if (edit->purpose == input_prompt::main && ! edit->done)
-      return true;
-  return false;
+  const gui_readline_session_state *edit = s_gui_readline_session;
+
+  return edit && edit->suspended && edit->stack_size == stack_size;
+}
+
+// Return false if Readline is still processing a command, for example
+// when a completion method tries to enter the debugger.
+
+bool
+input_system::suspend_gui_readline ()
+{
+#if defined (USE_READLINE)
+  if (inside_gui_readline ())
+    return false;
+
+  if (s_gui_readline_session)
+    suspend_edit (*s_gui_readline_session);
+#endif
+
+  return true;
 }
 
 #if defined (USE_READLINE)
@@ -390,8 +410,14 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
                       gui_command_prompt *commands)
 {
   event_manager& evmgr = interp.get_event_manager ();
-  auto *outer = s_gui_readline_session;
-  gui_readline_session_state session {evmgr, prompt, purpose, outer};
+  tree_evaluator& tw = interp.get_evaluator ();
+  const std::size_t saved_debug_frame = tw.debug_frame ();
+
+  gui_readline_session_state *outer = s_gui_readline_session;
+  gui_readline_session_state session {evmgr, prompt,
+                                      tw.call_stack_size (),
+                                      tw.debugger_depth ()};
+
   if (outer)
     suspend_edit (*outer);
 
@@ -497,11 +523,23 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
         {
           if (quit_requested)
             session.input = {};
-          {
-            unwind_protect_var dispatch (session.dispatching, true);
-            interp.get_input_system ().run_gui_input_events (quit_requested);
-          }
-          if (command_editor::interrupt (false) && interp.get_evaluator ().in_debug_repl ())
+
+          try
+            {
+              unwind_protect_var dispatch (session.dispatching, true);
+              interp.get_input_system ().run_gui_input_events (quit_requested);
+            }
+          catch (const quit_debug_exception&)
+            {
+              // Quit the callback without unwinding the main parser or
+              // losing a pending continuation line.
+              if (purpose != input_prompt::main)
+                throw;
+
+              interp.recover_from_exception ();
+            }
+
+          if (command_editor::interrupt (false) && tw.in_debug_repl ())
             session.status = gui_readline_status::debugger_wakeup;
 
           if (session.status == gui_readline_status::debugger_wakeup)
@@ -510,14 +548,26 @@ gui_readline_session (interpreter& interp, const std::string& prompt,
                 throw debugger_prompt_wakeup ();
 
               // Return an empty line to input() so Octave cleanup code runs.
-              // If its caller suspended an edit, deliver the wakeup there too.
-              if (outer)
+              // Only wake a suspended edit belonging to this debugger.
+              if (outer && outer->debugger_depth == session.debugger_depth)
                 outer->status = session.status;
+
               break;
             }
 
           if (session.suspended)
-            begin_edit (session);
+            {
+              // A nested step may have selected a different debug frame.
+              tw.debug_frame (saved_debug_frame);
+
+              // Resuming an edit bypasses the usual pre-input updates.
+              if (! tw.in_debug_repl ())
+                evmgr.exit_debugger_event ();
+
+              evmgr.set_workspace ();
+              begin_edit (session);
+            }
+
           if (commands && (! commands->history_continuation || ! *octave_rl_line_buffer ()))
             {
               auto submitted = evmgr.take_gui_command (commands->history_continuation);

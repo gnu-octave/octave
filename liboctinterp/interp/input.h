@@ -30,6 +30,7 @@
 
 #include "octave-config.h"
 
+#include <cstddef>
 #include <cstdio>
 
 #include <memory>
@@ -211,7 +212,10 @@ public:
   static gui_command_prompt *& command_prompt ();
 
   static bool inside_gui_readline ();
-  static bool gui_main_prompt_active ();
+
+  static bool at_suspended_gui_prompt (std::size_t stack_size);
+
+  static bool suspend_gui_readline ();
 
   void run_gui_input_events (bool quit_requested = false);
   void wait_for_gui_ready ();

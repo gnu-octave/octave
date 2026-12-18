@@ -28,6 +28,8 @@
 
 #include "octave-config.h"
 
+#include <cstddef>
+
 #include <iosfwd>
 #include <list>
 #include <memory>
@@ -633,6 +635,16 @@ public:
   std::size_t current_call_stack_frame_number () const
   {
     return m_call_stack.current_frame ();
+  }
+
+  std::size_t call_stack_size () const
+  {
+    return m_call_stack.size ();
+  }
+
+  std::size_t debugger_depth () const
+  {
+    return m_debugger_stack.size ();
   }
 
   bool quiet_breakpoint_flag () const { return m_quiet_breakpoint_flag; }

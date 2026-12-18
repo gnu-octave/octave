@@ -394,7 +394,7 @@ private:
   QAction *m_previous_dock_action;
   QAction *m_reset_windows_action;
 
-  QAction *m_ondisk_doc_action;
+  QAction *m_builtin_doc_action;
   QAction *m_online_doc_action;
   QAction *m_report_bug_action;
   QAction *m_octave_packages_action;

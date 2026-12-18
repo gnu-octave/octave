@@ -2050,12 +2050,10 @@ main_window::clipboard_has_changed ()
   if (m_clipboard->text ().isEmpty ())
     {
       m_paste_action->setEnabled (false);
-      m_clear_clipboard_action->setEnabled (false);
     }
   else
     {
       m_paste_action->setEnabled (true);
-      m_clear_clipboard_action->setEnabled (true);
     }
 }
 
@@ -2471,10 +2469,6 @@ main_window::construct_edit_menu (QMenuBar *p)
                             &main_window::selectAll);
   m_select_all_action->setShortcutContext (Qt::ApplicationShortcut);
 
-  m_clear_clipboard_action
-    = edit_menu->addAction (tr ("Clear Clipboard"), this,
-                            &main_window::clear_clipboard);
-
   edit_menu->addSeparator ();
 
   m_find_files_action
@@ -2521,7 +2515,6 @@ main_window::construct_edit_menu (QMenuBar *p)
   // FIXME: This has to be removed, when the clipboard signals in windows
   //        are working again
   m_paste_action->setEnabled (true);
-  m_clear_clipboard_action->setEnabled (true);
 #endif
 
   connect (m_preferences_action, &QAction::triggered,
@@ -2714,7 +2707,11 @@ main_window::construct_help_menu (QMenuBar *p)
 {
   QMenu *help_menu = m_add_menu (p, tr ("&Help"));
 
-  construct_documentation_menu (help_menu);
+  m_builtin_doc_action = add_action (help_menu, QIcon (),
+                                    tr ("Builtin Documentation"), SLOT (activate ()), m_doc_browser_window);
+
+  m_online_doc_action = add_action (help_menu, QIcon (),
+                                    tr ("Online Documentation"), SLOT (open_online_documentation_page ()));
 
   help_menu->addSeparator ();
 
@@ -2734,18 +2731,6 @@ main_window::construct_help_menu (QMenuBar *p)
 
   m_about_octave_action = add_action (help_menu, QIcon (),
                                       tr ("About Octave"), SLOT (show_about_octave ()));
-}
-
-void
-main_window::construct_documentation_menu (QMenu *p)
-{
-  QMenu *doc_menu = p->addMenu (tr ("Documentation"));
-
-  m_ondisk_doc_action = add_action (doc_menu, QIcon (),
-                                    tr ("On Disk"), SLOT (activate ()), m_doc_browser_window);
-
-  m_online_doc_action = add_action (doc_menu, QIcon (),
-                                    tr ("Online"), SLOT (open_online_documentation_page ()));
 }
 
 void
@@ -2863,7 +2848,6 @@ main_window::configure_shortcuts ()
   settings.set_shortcut (m_paste_action, sc_main_edit_paste, enable);
   settings.set_shortcut (m_undo_action, sc_main_edit_undo, enable);
   settings.set_shortcut (m_select_all_action, sc_main_edit_select_all, enable);
-  settings.set_shortcut (m_clear_clipboard_action, sc_main_edit_clear_clipboard, enable);
   settings.set_shortcut (m_find_files_action, sc_main_edit_find_in_files, enable);
   settings.set_shortcut (m_clear_command_history_action, sc_main_edit_clear_history, enable);
   settings.set_shortcut (m_clear_command_window_action, sc_main_edit_clear_command_window, enable);
@@ -2904,7 +2888,7 @@ main_window::configure_shortcuts ()
   settings.set_shortcut (m_previous_dock_action, sc_main_window_previous_dock, true);
 
   // help menu
-  settings.set_shortcut (m_ondisk_doc_action, sc_main_help_ondisk_doc, enable);
+  settings.set_shortcut (m_builtin_doc_action, sc_main_help_builtin_doc, enable);
   settings.set_shortcut (m_online_doc_action, sc_main_help_online_doc, enable);
   settings.set_shortcut (m_report_bug_action, sc_main_help_report_bug, enable);
   settings.set_shortcut (m_octave_packages_action, sc_main_help_packages, enable);

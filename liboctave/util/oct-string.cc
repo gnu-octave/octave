@@ -27,16 +27,16 @@
 #  include "config.h"
 #endif
 
-#include "oct-string.h"
+#include <cctype>
+#include <cstddef>
+#include <cstring>
 
 #include <algorithm>
-#include <cctype>
-#include <cstring>
-#if defined (OCTAVE_HAVE_STD_FROM_CHARS_DOUBLE)
-#  include <charconv>
-#endif
+#include <charconv>
 #include <iomanip>
+#include <sstream>
 #include <string>
+#include <system_error>
 #include <unordered_set>
 
 #if defined (OCTAVE_HAVE_FAST_FLOAT)
@@ -48,6 +48,7 @@
 #include "lo-ieee.h"
 #include "mappers.h"
 #include "oct-locbuf.h"
+#include "oct-string.h"
 #include "uniconv-wrappers.h"
 #include "unistr-wrappers.h"
 #include "unwind-prot.h"
@@ -247,6 +248,79 @@ INSTANTIATE_OCTAVE_STRING(Array<char>, OCTAVE_API)
 
 #undef INSTANTIATE_OCTAVE_STRING
 
+OCTAVE_BEGIN_NAMESPACE(octave)
+OCTAVE_BEGIN_NAMESPACE(string)
+
+// from_chars reports the same range error for underflow and overflow.
+// For an out-of-range number it suffices to test whether its magnitude
+// is less than one, taking both the significand and exponent into account.
+
+static bool
+is_underflow (const char *first, const char *last)
+{
+  const char *point = nullptr;
+  const char *first_digit = nullptr;
+  const char *p = first + (*first == '-');
+
+  for (; p != last && *p != 'e' && *p != 'E'; ++p)
+    {
+      if (*p == '.')
+        point = p;
+      else if (! first_digit && *p != '0')
+        first_digit = p;
+    }
+
+  if (! first_digit)
+    return true;
+
+  if (! point)
+    point = p;
+
+  std::ptrdiff_t exponent = 0;
+  if (p != last)
+    {
+      ++p;
+      if (*p == '+')
+        ++p;
+
+      // An exponent too large for ptrdiff_t dominates any digit offset.
+      std::errc ec = std::from_chars (p, last, exponent).ec;
+      if (ec == std::errc::result_out_of_range)
+        return *p == '-';
+    }
+
+  // Count only digits between the point and the first nonzero digit.
+  // Compare offsets instead of adding the exponent to avoid overflow.
+  if (point < first_digit)
+    ++point;
+
+  return exponent <= first_digit - point;
+}
+
+const char *
+parse_double (const char *first, const char *last, double& value)
+{
+#if defined (OCTAVE_HAVE_STD_FROM_CHARS_DOUBLE)
+  auto [ptr, ec] = std::from_chars (first, last, value);
+#elif defined (OCTAVE_HAVE_FAST_FLOAT)
+  auto [ptr, ec] = fast_float::from_chars (first, last, value);
+#else
+#  error "No floating-point implementation of from_chars available."
+#endif
+
+  if (ec == std::errc::result_out_of_range)
+    {
+      value = is_underflow (first, ptr) ? 0.0 : numeric_limits<double>::Inf ();
+      if (*first == '-')
+        value = -value;
+    }
+
+  return ptr;
+}
+
+OCTAVE_END_NAMESPACE(string)
+OCTAVE_END_NAMESPACE(octave)
+
 static inline bool
 is_imag_unit (int c)
 { return c == 'i' || c == 'j'; }
@@ -285,16 +359,8 @@ single_num (std::istringstream& is)
       return num;
     }
 
-  // Use from_chars for all other numbers (including Inf, -Inf, NaN)
-#if defined (OCTAVE_HAVE_STD_FROM_CHARS_DOUBLE)
-  auto [ptr, ec] = std::from_chars (first, last, num);
-#elif defined (OCTAVE_HAVE_FAST_FLOAT)
-  auto [ptr, ec] = fast_float::from_chars (first, last, num);
-#else
-#  error "Cannot convert string to floating-point number.  This should be unreachable."
-#endif
-
-  if (ec == std::errc {})
+  const char *ptr = octave::string::parse_double (first, last, num);
+  if (ptr != first)
     {
       // Successfully parsed a number
       std::streamoff chars_consumed = static_cast<std::streamoff> (ptr - str.data ());
@@ -306,39 +372,8 @@ single_num (std::istringstream& is)
     }
   else
     {
-      // Parse failed
-      switch (ec)
-        {
-        case std::errc::invalid_argument:
-          // No valid number could be parsed
-          is.seekg (start_pos);
-          is.setstate (std::ios::failbit);
-          break;
-        case std::errc::result_out_of_range:
-          // Number is out of range for double
-          // Determine sign and set to appropriate infinity
-          {
-            // Check for negative sign
-            const char* p = first;
-            while (p < ptr && std::isspace (static_cast<unsigned char> (*p)))
-              ++p;
-
-            if (p < ptr && *p == '-')
-              num = -octave::numeric_limits<double>::Inf ();
-            else
-              num = octave::numeric_limits<double>::Inf ();
-
-            std::streamoff chars_consumed = static_cast<std::streamoff> (ptr - str.data ());
-            is.seekg (start_pos + chars_consumed);
-          }
-          break;
-
-        default:
-          // Unexpected error
-          is.seekg (start_pos);
-          is.setstate (std::ios::failbit);
-          break;
-        }
+      is.seekg (start_pos);
+      is.setstate (std::ios::failbit);
     }
   return num;
 }

@@ -892,6 +892,11 @@ efficient, and avoids the security risk of using @code{eval} on unknown data.
 %!assert (str2double ("1.000444"), 1.000444)
 %!assert (str2double ("1e999"), Inf)
 %!assert (str2double ("-1e999"), -Inf)
+%!assert <*69086> (str2double ("1e-5000"), 0)
+%!assert <*69086> (1 / str2double ("-1e-5000"), -Inf)
+%!assert <*69086> (str2double ("1e-5000 + 2i"), 2i)
+%!assert <*69086> (str2double (["0." repmat("0", 1, 400) "1"]), 0)
+%!assert (str2double (["1" repmat("0", 1, 400) "e-1"]), Inf)
 */
 
 DEFUN (__native2unicode__, args, ,

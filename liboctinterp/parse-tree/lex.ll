@@ -100,15 +100,12 @@ and after the nested call.
 #include <iostream>
 #include <set>
 #include <sstream>
-#include <string>
 #include <stack>
-
-#if defined (OCTAVE_HAVE_FAST_FLOAT)
-#  include <fast_float/fast_float.h>
-#endif
+#include <string>
 
 #include "cmd-edit.h"
 #include "mappers.h"
+#include "oct-string.h"
 #include "quit.h"
 #include "unistd-wrappers.h"
 
@@ -3244,37 +3241,9 @@ base_lexer::handle_number<10> ()
   *p = '\0';
 
   double value = 0.0;
-  const char *chars_start = tmptxt;
-  const char *chars_end = tmptxt + std::strlen (tmptxt);
-
-#if defined (OCTAVE_HAVE_STD_FROM_CHARS_DOUBLE)
-  auto [ptr, ec] = std::from_chars (chars_start, chars_end, value);
-#elif defined (OCTAVE_HAVE_FAST_FLOAT)
-  auto [ptr, ec] = fast_float::from_chars (chars_start, chars_end, value);
-#else
-#  error "Cannot convert string to floating-point number.  This should be unreachable."
-#endif
-
-  if (ec != std::errc{})
-    {
-      switch (ec)
-        {
-        case std::errc::invalid_argument:
-          fatal_error ("invalid floating point format in base_lexer::handle_number<10> - please report this bug");
-          break;
-        case std::errc::result_out_of_range:
-            // For floating point, convert overflow to infinity (like sscanf did)
-            // Check if the input represents a negative number
-            if (tmptxt[0] == '-')
-              value = -std::numeric_limits<double>::infinity ();
-            else
-              value = std::numeric_limits<double>::infinity ();
-          break;
-        default:
-          fatal_error ("from_chars failed in base_lexer::handle_number<10> - please report this bug");
-          break;
-        }
-      }
+  if (string::parse_double (tmptxt, p, value) != p)
+    fatal_error ("invalid floating point format in "
+                 "base_lexer::handle_number<10> - please report this bug");
 
   octave_value ov;
 
@@ -3329,6 +3298,11 @@ base_lexer::handle_number<10> ()
 /*
 %!assert (1e999, Inf)
 %!assert (-1e999, -Inf)
+%!assert <*69086> (1e-5000, 0)
+%!assert <*69086> (1 / -1e-5000, -Inf)
+%!assert <*69086> (2e-324, 0)
+%!assert (3e-324, eps (0))
+%!assert <*69086> (1e-99999999999999999999, 0)
 */
 
 template <>

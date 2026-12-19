@@ -32,6 +32,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QByteArray>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDebug>
@@ -2036,11 +2037,19 @@ void
 main_window::set_screen_size (int ht, int wd)
 {
   Q_EMIT interpreter_event
-    ([ht, wd] ()
+    ([ht, wd] (interpreter& interp)
      {
        // INTERPRETER THREAD
 
        command_editor::set_screen_size (ht, wd);
+
+       // The new Command Window has no pseudo-terminal of its own.
+       // Pass its size to child processes such as ls and tput.
+       if (interp.experimental_terminal_widget ())
+         {
+           qputenv ("LINES", QByteArray::number (ht));
+           qputenv ("COLUMNS", QByteArray::number (wd));
+         }
      });
 }
 

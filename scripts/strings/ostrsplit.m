@@ -41,15 +41,17 @@
 ## @example
 ## @group
 ## ostrsplit ("a,b,c", ",")
-##       @xresult{}
+##        @xresult{}
 ##           @{
 ##             [1,1] = a
 ##             [1,2] = b
 ##             [1,3] = c
 ##           @}
+## @end group
 ##
+## @group
 ## ostrsplit (["a,b" ; "cde"], ",")
-##       @xresult{}
+##        @xresult{}
 ##           @{
 ##             [1,1] = a
 ##             [1,2] = b

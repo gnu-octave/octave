@@ -27,8 +27,9 @@ each element when given a matrix argument.  For example:
 @example
 @group
 sin ([1, 2; 3, 4])
-     @xresult{}  0.84147   0.90930
-         0.14112  -0.75680
+@xresult{}
+   0.8415   0.9093
+   0.1411  -0.7568
 @end group
 @end example
 
@@ -177,9 +178,9 @@ radians.  For example:
 @example
 @group
 cosd (90)
-     @xresult{} 0
+  @xresult{} 0
 cos (pi/2)
-     @xresult{} 6.1230e-17
+  @xresult{} 6.1230e-17
 @end group
 @end example
 

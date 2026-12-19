@@ -32,6 +32,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "oct-refcount.h"
 
@@ -264,6 +265,31 @@ private:
     OCTINTERP_API std::map<property_key, cdef_property>
     get_property_map (member_mode mode = member_mode::declared) const;
 
+    //! Record the private properties of the superclasses, which an object of
+    //! this class keeps under their names qualified by the name of their
+    //! defining class.
+    //!
+    //! Call once every property of the class is installed.
+    OCTINTERP_API void set_qualified_names ();
+
+    //! TRUE if an object of this class keeps a private property of a
+    //! superclass named @p nm.
+    bool has_qualified_name (const std::string& nm) const
+    {
+      return m_qualified_names.contains (nm);
+    }
+
+    //! TRUE if an object of this class keeps the private property @p nm of
+    //! the class named @p cls_name under its qualified name.
+    bool is_qualified_name (const std::string& cls_name,
+                            const std::string& nm) const
+    {
+      auto it = m_qualified_names.find (nm);
+
+      return (it != m_qualified_names.end ()
+              && it->second.contains (cls_name));
+    }
+
     OCTINTERP_API string_vector get_names ();
 
     OCTINTERP_API cdef_object get_superclass_list () const;
@@ -297,6 +323,10 @@ private:
     construct_object (const octave_value_list& args, const int nargout = 1,
                       const bool default_initialize = false);
 
+    OCTINTERP_API octave_value_list
+    make_object (const octave_value_list& args, const int nargout = 1,
+                 const bool default_initialize = false);
+
     OCTINTERP_API cdef_object construct_array_element ();
 
     OCTINTERP_API void initialize_object (cdef_object& obj);
@@ -309,20 +339,91 @@ private:
 
     bool is_handle_class () const { return m_handle_class; }
 
-    octave_idx_type static_count () const { return m_member_count; }
+    void mark_as_enumeration () { m_enumeration = true; }
+
+    bool is_enumeration () const { return m_enumeration; }
+
+    //! Add an enumeration member, with the arguments its constructor is
+    //! called with when the member is first used.
+    void add_enum_member (const std::string& nm, const octave_value_list& args,
+                          bool hidden = false)
+    {
+      m_enum_names.push_back (nm);
+      m_enum_args[nm] = args;
+
+      if (hidden)
+        m_enum_hidden.insert (nm);
+    }
+
+    bool is_hidden_enum_member (const std::string& nm) const
+    {
+      return m_enum_hidden.find (nm) != m_enum_hidden.end ();
+    }
+
+    bool has_enum_member (const std::string& nm) const
+    {
+      return m_enum_args.find (nm) != m_enum_args.end ();
+    }
+
+    //! The names of the enumeration members, in the order of their
+    //! definition.
+    const std::vector<std::string>& enum_member_names () const
+    {
+      return m_enum_names;
+    }
+
+    OCTINTERP_API cdef_object enum_member (const std::string& nm);
+
+    OCTINTERP_API cdef_object create_enum_member (const std::string& nm);
+
+    OCTINTERP_API cdef_object enum_member_by_value (const octave_value& val);
+
+    OCTINTERP_API octave_value enum_member_list () const;
+
+    //! Record that this enumeration class derives from the built-in class
+    //! @p nm.
+    void set_builtin_base (const std::string& nm) { m_builtin_base = nm; }
+
+    //! The built-in class this enumeration class derives from, or an empty
+    //! string.
+    const std::string& builtin_base () const { return m_builtin_base; }
+
+    OCTINTERP_API void set_member_value (cdef_object& obj,
+                                         const octave_value_list& args);
+
+    //! Mark the definition of the enumeration members as under way or
+    //! finished.
+    void set_enum_defining (bool flag) { m_enum_defining = flag; }
+
+    OCTINTERP_API octave_idx_type static_count () const;
 
     void destroy ()
     {
-      if (m_member_count)
+      if (static_count ())
         {
           m_count++;
           cdef_class lock (this);
 
           m_member_count = 0;
+
+          // Release the enumeration members first, while the methods that a
+          // handle member's delete method may need still exist.  They are
+          // moved out of the class first, so that the class no longer counts
+          // them while they are released.
+
+          std::map<std::string, cdef_object> members;
+          members.swap (m_enum_members);
+          members.clear ();
+
+          m_enum_names.clear ();
+          m_enum_args.clear ();
+          m_enum_all_created = false;
+
           m_implicit_ctor = cdef_method ();
           m_method_map.clear ();
           m_property_map.clear ();
           m_property_rank_map.clear ();
+          m_qualified_names.clear ();
         }
       else
         delete this;
@@ -351,10 +452,14 @@ private:
     //! take precedence and diamonds do not repeat inherited properties.
     //! @p next_rank places each superclass's properties after those already
     //! collected; @p mode controls visibility and whether to visit superclasses.
+    //! @p root is the class whose properties are collected: the private
+    //! properties of its superclasses are keyed by their names qualified by
+    //! their defining class.
     void find_properties (std::map<property_key, cdef_property>& props,
                           std::set<std::string>& names,
                           std::set<const cdef_class_rep *>& visited,
-                          unsigned int& next_rank, member_mode mode) const;
+                          unsigned int& next_rank, member_mode mode,
+                          const cdef_class_rep *root) const;
 
     cdef_class wrap ()
     {
@@ -387,6 +492,12 @@ private:
     std::map<std::string, cdef_property> m_property_map;
     std::map<std::string, unsigned int> m_property_rank_map;
 
+    // The private properties of the superclasses, which an object of this
+    // class keeps under qualified names such as "Base.p": the names of their
+    // defining classes for each property name.
+
+    std::map<std::string, std::set<std::string>> m_qualified_names;
+
     // The number of members in this class (methods, properties...)
 
     octave_idx_type m_member_count;
@@ -405,6 +516,44 @@ private:
     // TRUE if this class is a built-in meta class.
 
     bool m_meta;
+
+    // TRUE if this class has an enumeration block.
+
+    bool m_enumeration = false;
+
+    // The names of the enumeration members in the order of their definition,
+    // the arguments for their constructor, and the members created so far.
+    // Each member is created when it is first used, and kept.
+
+    std::vector<std::string> m_enum_names;
+
+    std::map<std::string, octave_value_list> m_enum_args;
+
+    std::map<std::string, cdef_object> m_enum_members;
+
+    // The members of an enumeration block with the Hidden attribute, and the
+    // members whose creation is under way, which cannot be used in their own
+    // definition.
+
+    std::set<std::string> m_enum_hidden;
+
+    std::set<std::string> m_enum_in_progress;
+
+    // TRUE once every member exists, and while the members are being
+    // created.  Matlab creates all members when the first one is used.
+
+    bool m_enum_all_created = false;
+
+    bool m_enum_creating_all = false;
+
+    // TRUE while the members of an enumeration class are being defined.  A
+    // member used in the arguments of another member is then created alone.
+
+    bool m_enum_defining = false;
+
+    // The built-in class this enumeration class derives from, if any.
+
+    std::string m_builtin_base;
 
     // Utility iterator typedefs.
 
@@ -510,6 +659,17 @@ public:
     return get_rep ()->get_property_map (mode);
   }
 
+  bool has_qualified_name (const std::string& nm) const
+  {
+    return get_rep ()->has_qualified_name (nm);
+  }
+
+  bool is_qualified_name (const std::string& cls_name,
+                          const std::string& nm) const
+  {
+    return get_rep ()->is_qualified_name (cls_name, nm);
+  }
+
   string_vector get_names () { return get_rep ()->get_names (); }
 
   bool is_abstract () const { return get_rep ()->is_abstract (); }
@@ -538,7 +698,7 @@ public:
   //! method conflicts and determining abstractness.  Remove the incomplete
   //! class registration if loading fails.
   //!
-  //! Classdef attribute values can be given in the form of expressions.  
+  //! Classdef attribute values can be given in the form of expressions.
   //! These expressions must be evaluated before assigning them as attribute
   //! values.  Evaluating them as they are parsed causes trouble with possible
   //! recursion in the parser so we do it here.  For example
@@ -646,6 +806,67 @@ public:
   bool is_handle_class () const
   {
     return get_rep ()->is_handle_class ();
+  }
+
+  void mark_as_enumeration ()
+  {
+    get_rep ()->mark_as_enumeration ();
+  }
+
+  bool is_enumeration () const
+  {
+    return get_rep ()->is_enumeration ();
+  }
+
+  void add_enum_member (const std::string& nm, const octave_value_list& args,
+                        bool hidden = false)
+  {
+    get_rep ()->add_enum_member (nm, args, hidden);
+  }
+
+  bool is_hidden_enum_member (const std::string& nm) const
+  {
+    return get_rep ()->is_hidden_enum_member (nm);
+  }
+
+  bool has_enum_member (const std::string& nm) const
+  {
+    return get_rep ()->has_enum_member (nm);
+  }
+
+  const std::vector<std::string>& enum_member_names () const
+  {
+    return get_rep ()->enum_member_names ();
+  }
+
+  cdef_object enum_member (const std::string& nm)
+  {
+    return get_rep ()->enum_member (nm);
+  }
+
+  cdef_object enum_member_by_value (const octave_value& val)
+  {
+    return get_rep ()->enum_member_by_value (val);
+  }
+
+  void set_enum_defining (bool flag)
+  {
+    get_rep ()->set_enum_defining (flag);
+  }
+
+  void set_builtin_base (const std::string& nm)
+  {
+    get_rep ()->set_builtin_base (nm);
+  }
+
+  const std::string& builtin_base () const
+  {
+    return get_rep ()->builtin_base ();
+  }
+
+  void set_member_value (cdef_object& obj, const octave_value_list& args)
+  {
+    get_rep ()->set_member_value (obj, args);
   }
 
   void mark_as_meta_class () { get_rep ()->mark_as_meta_class (); }

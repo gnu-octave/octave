@@ -41,33 +41,41 @@
 ## Examples:
 ##
 ## @example
+## @group
 ## x = [1, 2, 3;
 ##      4, 5, 6;
 ##      7, 8, 9];
 ## ## positive shift on rows (1st non-singular dim)
 ## circshift (x, 1)
 ##   @xresult{}
-##        7   8   9
-##        1   2   3
-##        4   5   6
+##      7   8   9
+##      1   2   3
+##      4   5   6
+## @end group
+## @group
 ## ## negative shift on rows (1st non-singular dim)
 ## circshift (x, -2)
 ##   @xresult{}
-##        7   8   9
-##        1   2   3
-##        4   5   6
+##      7   8   9
+##      1   2   3
+##      4   5   6
+## @end group
+## @group
 ## ## no shift of rows, shift columns by 1 (2nd dimension)
 ## circshift (x, [0,1])
 ##   @xresult{}
-##        3   1   2
-##        6   4   5
-##        9   7   8
+##      3   1   2
+##      6   4   5
+##      9   7   8
+## @end group
+## @group
 ## ## shift columns (2nd dimension)
 ## circshift (x, 1, 2)
 ##   @xresult{}
-##        3   1   2
-##        6   4   5
-##        9   7   8
+##      3   1   2
+##      6   4   5
+##      9   7   8
+## @end group
 ## @end example
 ## @seealso{permute, ipermute, shiftdim}
 ## @end deftypefn

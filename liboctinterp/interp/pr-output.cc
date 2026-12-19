@@ -3346,7 +3346,7 @@ For example:
 @group
 disp ("The value of pi is:"), disp (pi)
 
-     @print{} the value of pi is:
+     @print{} The value of pi is:
      @print{} 3.1416
 @end group
 @end example
@@ -3390,7 +3390,7 @@ For example:
 @group
 fdisp (stdout, "The value of pi is:"), fdisp (stdout, pi)
 
-     @print{} the value of pi is:
+     @print{} The value of pi is:
      @print{} 3.1416
 @end group
 @end example
@@ -3477,20 +3477,12 @@ myclass (@dots{})
 Or:
 
 @example
+@c doctest: +SKIP
 myobj = myclass (@dots{})
 @end example
 
 In general, user-defined classes should overload the @code{disp} method to
-avoid the default output:
-
-@example
-@group
-myobj = myclass (@dots{})
-  @xresult{} myobj =
-
-  <class myclass>
-@end group
-@end example
+avoid the default output which lists the class name and all visible properties.
 
 When overloading the @code{display} method instead, one has to take care
 of properly displaying the object's name.  This can be done by using the
@@ -3900,10 +3892,10 @@ Optionally, the trailing @samp{eng} can be split into a second argument.
 Print output in free format, without trying to line up columns of matrices on
 the decimal point.  This is a raw format equivalent to the C++ code
 @code{std::cout << @var{variable}}.  In general, the result is a presentation
-with 6 significant digits where unnecessary precision (such as trailing zeros
-for integers) is suppressed.  Complex numbers are formatted as numeric pairs
-like this @code{(0.60419, 0.60709)} instead of like this
-@code{0.60419 + 0.60709i}.
+with 6@tie{}significant digits where unnecessary precision (such as trailing
+zeros for integers) is suppressed.  Complex numbers are formatted as numeric
+pairs like this @code{(0.60419,0.60709)} instead of like this
+@code{0.6042 + 0.6071i}.
 @end table
 
 The following formats affect all numeric output (floating point and integer
@@ -4136,15 +4128,14 @@ digit.  For example:
 @group
 fixed_point_format (true)
 logspace (1, 7, 5)'
-ans =
+@xresult{} ans =
+     1.0e+07 *
 
-  1.0e+07  *
-
-  0.00000
-  0.00003
-  0.00100
-  0.03162
-  1.00000
+      0.0000
+      0.0000
+      0.0010
+      0.0316
+      1.0000
 @end group
 @end example
 

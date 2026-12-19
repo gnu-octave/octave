@@ -4,7 +4,7 @@ LIBOCTAVE_TEMPLATE_SRC =
 %canon_reldir%_liboctave_la_LDFLAGS =
 %canon_reldir%_liboctave_la_LIBADD =
 
-%canon_reldir%_EXTRA_DIST = 
+%canon_reldir%_EXTRA_DIST =
 
 %canon_reldir%_CLEANFILES =
 %canon_reldir%_DISTCLEANFILES =

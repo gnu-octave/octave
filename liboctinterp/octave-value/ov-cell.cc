@@ -1325,23 +1325,23 @@ array will have a dimension vector corresponding to
 @example
 @group
 s = struct ("name", @{"Peter", "Hannah", "Robert"@},
-           "age", @{23, 16, 3@});
+            "age", @{23, 16, 3@});
 c = struct2cell (s)
-   @xresult{} c = @{2x1x3 Cell Array@}
+  @xresult{} c = @{2x1x3 Cell Array@}
 c(1,1,:)(:)
-   @xresult{}
-      @{
-        [1,1] = Peter
-        [2,1] = Hannah
-        [3,1] = Robert
-      @}
+  @xresult{}
+     @{
+       [1,1] = Peter
+       [2,1] = Hannah
+       [3,1] = Robert
+     @}
 c(2,1,:)(:)
-   @xresult{}
-      @{
-        [1,1] = 23
-        [2,1] = 16
-        [3,1] = 3
-      @}
+  @xresult{}
+     @{
+       [1,1] = 23
+       [2,1] = 16
+       [3,1] = 3
+     @}
 @end group
 @end example
 

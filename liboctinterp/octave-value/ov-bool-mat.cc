@@ -589,9 +589,12 @@ issues an error.
 
   octave_value arg = args(0);
 
-  if (arg.islogical ())
+  // A member of an enumeration class derived from logical converts to its
+  // value.
+
+  if (arg.islogical () && ! arg.isobject ())
     retval = arg;
-  else if (arg.isnumeric ())
+  else if (arg.isnumeric () || arg.islogical ())
     {
       if (arg.issparse ())
         retval = arg.sparse_bool_matrix_value ();

@@ -52,7 +52,7 @@ value of @samp{pi}
 @example
 @group
 pi
-     @print{} ans =  3.1416
+     @print{} ans = 3.1416
 @end group
 @end example
 
@@ -834,7 +834,9 @@ mixed numeric and string output types:
 teststr = "1 is a lonely number";
 sscanf (teststr, "%s is a %s")
 @xresult{} 1lonelynumber
+@end group
 
+@group
 sscanf (teststr, "%g is a %s")
 @xresult{}
      1
@@ -844,9 +846,11 @@ sscanf (teststr, "%g is a %s")
    101
    108
    121
+@end group
 
+@group
 [a, b, c] = sscanf ("1 is a lonely number", "%g is a %s %s", "C")
-@xresult{} a =  1
+@xresult{} a = 1
 @xresult{} b = lonely
 @xresult{} c = number
 @end group

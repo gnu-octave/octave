@@ -266,6 +266,15 @@ function filelist = unpack (file, dir = [], filetype = "")
     return;
   endif
 
+  ## gzip decompresses a single file NAME.gz to NAME in the same directory, so
+  ## its name is known without reading it back from the output of gzip, which
+  ## on Windows may echo the escaped name it was given.
+  outfile = "";
+  if (any (strcmpi (nodotext, {"gz", "z"})) && ! isfolder (file))
+    [outdir, outname] = fileparts (file);
+    outfile = fullfile (outdir, outname);
+  endif
+
   ## Save and restore the TAR_OPTIONS environment variable used by GNU tar.
   tar_options_env = getenv ("TAR_OPTIONS");
   unwind_protect
@@ -289,8 +298,12 @@ function filelist = unpack (file, dir = [], filetype = "")
   endif
 
   if (nargout > 0 || needmove)
-    ## Trim the last CR or NL if needed.
-    files = parsefcn (ostrsplit (output, "\r\n", true))';
+    if (! isempty (outfile))
+      files = {outfile};
+    else
+      ## Trim the last CR or NL if needed.
+      files = parsefcn (ostrsplit (output, "\r\n", true))';
+    endif
 
     ## Move files if necessary.
     if (needmove)
@@ -392,6 +405,29 @@ endfunction
 %!       setenv (envvar{i}, envdir{i});
 %!     endif
 %!   endfor
+%! end_unwind_protect
+
+## The name of a file unpacked from .gz does not depend on the output of gzip,
+## so a name that looks like that output is returned whole
+%!testif HAVE_ZLIB
+%! srcdir = tempname ();
+%! dstdir = tempname ();
+%! unwind_protect
+%!   assert (mkdir (srcdir));
+%!   assert (mkdir (dstdir));
+%!   filename = fullfile (srcdir, "x -- created y.txt");
+%!   fid = fopen (filename, "w");
+%!   fprintf (fid, "Hello World\n");
+%!   fclose (fid);
+%!   gzip (filename);
+%!   unlink (filename);
+%!   filelist = unpack ([filename ".gz"], dstdir);
+%!   assert (filelist, {fullfile(dstdir, "x -- created y.txt")});
+%!   assert (fileread (filelist{1}), "Hello World\n");
+%! unwind_protect_cleanup
+%!   confirm_recursive_rmdir (false, "local");
+%!   rmdir (srcdir, "s");
+%!   rmdir (dstdir, "s");
 %! end_unwind_protect
 
 ## Test input validation

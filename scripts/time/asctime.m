@@ -26,7 +26,10 @@
 ## -*- texinfo -*-
 ## @deftypefn {} {@var{str} =} asctime (@var{tm_struct})
 ## Convert a time structure to a string using the following
-## format: @qcode{"ddd mmm mm HH:MM:SS yyyy@backslashchar{}n"}.
+## format:
+## @example
+## "ddd mmm mm HH:MM:SS yyyy@backslashchar{}n"
+## @end example
 ##
 ## For example:
 ##

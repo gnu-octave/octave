@@ -28,6 +28,7 @@
 #endif
 
 #include <cstdlib>
+#include <sstream>
 
 #include <QAction>
 #include <QApplication>
@@ -278,15 +279,19 @@ main_window::adopt_terminal_widget ()
     }
   else
     {
-      connect (this, &main_window::execute_command_signal,
-               m_command_window, &terminal_dock_widget::execute_command_signal);
-
       connect (this, &main_window::get_input_from_terminal_signal,
                m_command_window, &terminal_dock_widget::get_input_from_terminal_signal);
 
       connect (m_command_window, &terminal_dock_widget::finished_input_from_terminal_signal,
                this, &main_window::finished_input_from_terminal_signal);
 
+#if defined (HAVE_QSCINTILLA)
+      console *con = m_command_window->get_command_widget ()->get_console ();
+      connect (this, &main_window::init_terminal_size_signal,
+               con, &console::init_terminal_size);
+      connect (con, &console::set_screen_size_signal,
+               this, &main_window::set_screen_size);
+#endif
     }
 }
 
@@ -347,8 +352,8 @@ main_window::adopt_history_widget ()
   connect (m_history_window, &history_dock_widget::command_create_script,
            this, &main_window::new_file_signal);
 
-  connect (m_history_window, &history_dock_widget::command_double_clicked,
-           this, &main_window::execute_command_in_terminal);
+  connect (m_history_window, &history_dock_widget::run_history,
+           this, &main_window::run_history);
 }
 
 void
@@ -548,6 +553,8 @@ bool
 main_window::confirm_shutdown ()
 {
   bool closenow = true;
+  bool console_focused = (m_octave_qobj.experimental_terminal_widget ()
+                          && command_window_has_focus ());
 
   gui_settings settings;
 
@@ -568,6 +575,10 @@ main_window::confirm_shutdown ()
   if (closenow)
     closenow = m_editor_window->check_closing ();
 #endif
+
+  // Both the confirmation dialog and closing editor tabs can take focus.
+  if (console_focused)
+    focus_command_window ();
 
   return closenow;
 }
@@ -801,6 +812,14 @@ main_window::handle_clear_workspace_request ()
 void
 main_window::handle_clear_command_window_request ()
 {
+  if (m_octave_qobj.experimental_terminal_widget ())
+    {
+      if (m_command_window)
+        m_command_window->clear_command_window ();
+
+      return;
+    }
+
   Q_EMIT interpreter_event
     ([] ()
      {
@@ -942,7 +961,8 @@ main_window::process_settings_dialog_request (const QString& desired_tab)
       return;
     }
 
-  m_settings_dlg = new settings_dialog (this, desired_tab);
+  m_settings_dlg = new settings_dialog (this, desired_tab,
+                                        m_octave_qobj.experimental_terminal_widget ());
 
   connect (m_settings_dlg, &settings_dialog::apply_new_settings,
            this, &main_window::request_reload_settings);
@@ -1146,11 +1166,42 @@ main_window::accept_directory_line_edit ()
 }
 
 void
+main_window::run_history (const QStringList& rows)
+{
+  if (! m_octave_qobj.experimental_terminal_widget ())
+    {
+      for (const auto& row : rows)
+        execute_command_in_terminal (row);
+      return;
+    }
+
+  Q_EMIT interpreter_event
+    ([rows] (interpreter& interp)
+     {
+       // An in-memory History entry can contain several physical lines.
+       auto& events = interp.get_event_manager ();
+       for (const auto& row : rows)
+         {
+           std::istringstream entry (row.toStdString ());
+           std::string line;
+           while (std::getline (entry, line))
+             events.queue_gui_command (line.empty () ? "\n" : line, true);
+         }
+     });
+  focus_console_after_command ();
+}
+
+void
 main_window::execute_command_in_terminal (const QString& command)
 {
   if (m_octave_qobj.experimental_terminal_widget ())
     {
-      Q_EMIT execute_command_signal (command);
+      if (! command.trimmed ().isEmpty ())
+        Q_EMIT interpreter_event
+          ([command] (interpreter& interp)
+           {
+             interp.get_event_manager ().queue_gui_command (command.toStdString ());
+           });
     }
   else
     {
@@ -1184,7 +1235,9 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
        function_name.chop (info.suffix ().length () + 1);
        std::string file_path = info.absoluteFilePath ().toStdString ();
 
-       std::string pending_input = command_editor::get_current_line ();
+       std::string pending_input;
+       if (! m_octave_qobj.experimental_terminal_widget ())
+         pending_input = command_editor::get_current_line ();
 
        if (valid_identifier (function_name.toStdString ()))
          {
@@ -1212,7 +1265,7 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
                cmd = cmd + function_name;
 
                if (m_octave_qobj.experimental_terminal_widget ())
-                 Q_EMIT execute_command_signal (cmd);
+                 interp.get_event_manager ().queue_gui_command (cmd.toStdString ());
                else
                  command_editor::replace_line (cmd.toStdString ());
              }
@@ -1224,8 +1277,17 @@ main_window::run_file_in_terminal (const QFileInfo& info, int opts)
 
            if (opts == ED_RUN_FILE)
              {
-               interp.source_file (file_path);
-               command_editor::replace_line ("");
+               if (m_octave_qobj.experimental_terminal_widget ())
+                 {
+                   QString path = info.absoluteFilePath ();
+                   QString cmd = "source ('" + path.replace ("'", "''") + "')";
+                   interp.get_event_manager ().queue_gui_command (cmd.toStdString ());
+                 }
+               else
+                 {
+                   interp.source_file (file_path);
+                   command_editor::replace_line ("");
+                 }
              }
          }
 
@@ -1311,32 +1373,39 @@ main_window::handle_exit_debugger ()
 }
 
 void
-main_window::debug_continue ()
+main_window::post_debug_command (const meth_callback& command)
 {
   Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+    ([command] (interpreter& interp)
      {
-       // INTERPRETER THREAD
+       // The outermost debug prompt can exit before Qt delivers the action.
+       if (interp.get_evaluator ().in_debug_repl ())
+         {
+           command (interp);
+           command_editor::interrupt (true);
+         }
+     });
+}
 
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+void
+main_window::debug_continue ()
+{
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
+     {
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbcont (interp);
-
-       command_editor::interrupt (true);
      });
 }
 
 void
 main_window::debug_step_into ()
 {
-  Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
      {
-       // INTERPRETER THREAD
-
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbstep (interp, ovl ("in"));
-
-       command_editor::interrupt (true);
      });
 }
 
@@ -1345,23 +1414,16 @@ main_window::debug_step_over ()
 {
   if (m_debug_quit->isEnabled ())
     {
-      // We are in debug mode, just call dbstep.
-
-      Q_EMIT interpreter_event
-        ([this] (interpreter& interp)
+      post_debug_command
+        ([quiet = m_suppress_dbg_location] (interpreter& interp)
          {
-           // INTERPRETER THREAD
-
-           F__db_next_breakpoint_quiet__ (interp,
-                                          ovl (m_suppress_dbg_location));
+           F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
            Fdbstep (interp);
-
-           command_editor::interrupt (true);
          });
     }
   else
     {
-      // Not in debug mode: "step into" the current editor file
+      // Step into the current editor file.
       Q_EMIT step_into_file_signal ();
     }
 }
@@ -1369,30 +1431,18 @@ main_window::debug_step_over ()
 void
 main_window::debug_step_out ()
 {
-  Q_EMIT interpreter_event
-    ([this] (interpreter& interp)
+  post_debug_command
+    ([quiet = m_suppress_dbg_location] (interpreter& interp)
      {
-       // INTERPRETER THREAD
-
-       F__db_next_breakpoint_quiet__ (interp, ovl (m_suppress_dbg_location));
+       F__db_next_breakpoint_quiet__ (interp, ovl (quiet));
        Fdbstep (interp, ovl ("out"));
-
-       command_editor::interrupt (true);
      });
 }
 
 void
 main_window::debug_quit ()
 {
-  Q_EMIT interpreter_event
-    ([] (interpreter& interp)
-     {
-       // INTERPRETER THREAD
-
-       Fdbquit (interp);
-
-       command_editor::interrupt (true);
-     });
+  post_debug_command ([] (interpreter& interp) { Fdbquit (interp); });
 }
 
 //
@@ -1849,36 +1899,15 @@ main_window::handle_gui_status_update (const QString& feature,
 void
 main_window::handle_octave_ready ()
 {
-  // actions after the startup files are executed
-
   gui_settings settings;
-
-  QDir startup_dir = QDir ();    // current octave dir after startup
-
-  if (settings.bool_value (global_restore_ov_dir))
-    {
-      // restore last dir from previous session
-      QStringList curr_dirs
-        = settings.string_list_value (mw_dir_list);
-      if (curr_dirs.length () > 0)
-        startup_dir = QDir (curr_dirs.at (0));  // last dir prev. session
-    }
-  else if (! settings.string_value (global_ov_startup_dir).isEmpty ())
-    {
-      // do not restore but there is a startup dir configured
-      startup_dir
-        = QDir (settings.string_value (global_ov_startup_dir));
-    }
 
   update_default_encoding (settings.string_value (ed_default_enc));
 
-  if (! startup_dir.exists ())
-    {
-      // the configured startup dir does not exist, take actual one
-      startup_dir = QDir ();
-    }
-
-  set_current_working_directory (startup_dir.absolutePath ());
+  // The experimental GUI starts before .octaverc.  Its interpreter applies
+  // the directory preference when all startup files have finished.
+  if (! (m_octave_qobj.experimental_terminal_widget () && m_octave_qobj.is_gui_app ()))
+    set_current_working_directory
+      (QString::fromStdString (m_octave_qobj.qt_link ()->gui_startup_directory ()));
 
   if (m_editor_window)
     {
@@ -2021,12 +2050,10 @@ main_window::clipboard_has_changed ()
   if (m_clipboard->text ().isEmpty ())
     {
       m_paste_action->setEnabled (false);
-      m_clear_clipboard_action->setEnabled (false);
     }
   else
     {
       m_paste_action->setEnabled (true);
-      m_clear_clipboard_action->setEnabled (true);
     }
 }
 
@@ -2141,6 +2168,8 @@ main_window::closeEvent (QCloseEvent *e)
       if (m_octave_qobj.experimental_terminal_widget ()
           && ! m_octave_qobj.is_gui_app ())
         Q_EMIT close_gui_signal ();
+      else if (m_octave_qobj.experimental_terminal_widget ())
+        m_octave_qobj.qt_link ()->request_terminal_quit ();
       else
         {
           Q_EMIT interpreter_event
@@ -2440,10 +2469,6 @@ main_window::construct_edit_menu (QMenuBar *p)
                             &main_window::selectAll);
   m_select_all_action->setShortcutContext (Qt::ApplicationShortcut);
 
-  m_clear_clipboard_action
-    = edit_menu->addAction (tr ("Clear Clipboard"), this,
-                            &main_window::clear_clipboard);
-
   edit_menu->addSeparator ();
 
   m_find_files_action
@@ -2490,7 +2515,6 @@ main_window::construct_edit_menu (QMenuBar *p)
   // FIXME: This has to be removed, when the clipboard signals in windows
   //        are working again
   m_paste_action->setEnabled (true);
-  m_clear_clipboard_action->setEnabled (true);
 #endif
 
   connect (m_preferences_action, &QAction::triggered,
@@ -2683,7 +2707,11 @@ main_window::construct_help_menu (QMenuBar *p)
 {
   QMenu *help_menu = m_add_menu (p, tr ("&Help"));
 
-  construct_documentation_menu (help_menu);
+  m_builtin_doc_action = add_action (help_menu, QIcon (),
+                                    tr ("Builtin Documentation"), SLOT (activate ()), m_doc_browser_window);
+
+  m_online_doc_action = add_action (help_menu, QIcon (),
+                                    tr ("Online Documentation"), SLOT (open_online_documentation_page ()));
 
   help_menu->addSeparator ();
 
@@ -2703,18 +2731,6 @@ main_window::construct_help_menu (QMenuBar *p)
 
   m_about_octave_action = add_action (help_menu, QIcon (),
                                       tr ("About Octave"), SLOT (show_about_octave ()));
-}
-
-void
-main_window::construct_documentation_menu (QMenu *p)
-{
-  QMenu *doc_menu = p->addMenu (tr ("Documentation"));
-
-  m_ondisk_doc_action = add_action (doc_menu, QIcon (),
-                                    tr ("On Disk"), SLOT (activate ()), m_doc_browser_window);
-
-  m_online_doc_action = add_action (doc_menu, QIcon (),
-                                    tr ("Online"), SLOT (open_online_documentation_page ()));
 }
 
 void
@@ -2832,7 +2848,6 @@ main_window::configure_shortcuts ()
   settings.set_shortcut (m_paste_action, sc_main_edit_paste, enable);
   settings.set_shortcut (m_undo_action, sc_main_edit_undo, enable);
   settings.set_shortcut (m_select_all_action, sc_main_edit_select_all, enable);
-  settings.set_shortcut (m_clear_clipboard_action, sc_main_edit_clear_clipboard, enable);
   settings.set_shortcut (m_find_files_action, sc_main_edit_find_in_files, enable);
   settings.set_shortcut (m_clear_command_history_action, sc_main_edit_clear_history, enable);
   settings.set_shortcut (m_clear_command_window_action, sc_main_edit_clear_command_window, enable);
@@ -2873,7 +2888,7 @@ main_window::configure_shortcuts ()
   settings.set_shortcut (m_previous_dock_action, sc_main_window_previous_dock, true);
 
   // help menu
-  settings.set_shortcut (m_ondisk_doc_action, sc_main_help_ondisk_doc, enable);
+  settings.set_shortcut (m_builtin_doc_action, sc_main_help_builtin_doc, enable);
   settings.set_shortcut (m_online_doc_action, sc_main_help_online_doc, enable);
   settings.set_shortcut (m_report_bug_action, sc_main_help_report_bug, enable);
   settings.set_shortcut (m_octave_packages_action, sc_main_help_packages, enable);

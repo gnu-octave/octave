@@ -309,7 +309,7 @@ OCTAVE_GUI_SRC_MOC = \
 
 $(OCTAVE_GUI_SRC_MOC): | %reldir%/$(octave_dirstamp)
 
-## Rule to build directory stamp  
+## Rule to build directory stamp
 DIRSTAMP_FILES += %reldir%/$(octave_dirstamp)
 
 ## All MOC source files

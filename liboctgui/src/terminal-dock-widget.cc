@@ -72,8 +72,8 @@ terminal_dock_widget::terminal_dock_widget (QWidget *p,
       connect (this, &terminal_dock_widget::interpreter_output_signal,
                widget, &command_widget::insert_interpreter_output);
 
-      connect (this, &terminal_dock_widget::execute_command_signal,
-               con, &console::execute_command);
+      connect (this, &terminal_dock_widget::clear_command_window_signal,
+               widget, &command_widget::clear_command_window);
 
       connect (this, &terminal_dock_widget::get_input_from_terminal_signal,
                con, &console::get_input_from_terminal);
@@ -81,8 +81,29 @@ terminal_dock_widget::terminal_dock_widget (QWidget *p,
       connect (con, &console::finished_input_from_terminal_signal,
                this, &terminal_dock_widget::finished_input_from_terminal_signal);
 
-      connect (this, &terminal_dock_widget::new_command_line_signal,
-               con, &console::new_command_line);
+      connect (this, &terminal_dock_widget::readline_begin_signal,
+               widget, &command_widget::readline_begin);
+
+      connect (this, &terminal_dock_widget::readline_redisplay_signal,
+               con, &console::readline_redisplay);
+
+      connect (this, &terminal_dock_widget::readline_display_matches_signal,
+               con, &console::readline_display_matches);
+
+      connect (this, &terminal_dock_widget::readline_end_signal,
+               con, &console::readline_end);
+
+      connect (con, &console::readline_post_key_signal,
+               this, &terminal_dock_widget::readline_post_key_signal);
+
+      connect (con, &console::readline_post_text_signal,
+               this, &terminal_dock_widget::readline_post_text_signal);
+
+      connect (con, &console::readline_insert_text_signal,
+               this, &terminal_dock_widget::readline_insert_text_signal);
+
+      connect (con, &console::readline_end_finished_signal,
+               this, &terminal_dock_widget::readline_end_finished_signal);
 
       m_terminal = widget;
 #endif
@@ -177,6 +198,73 @@ void
 terminal_dock_widget::notice_settings ()
 {
   Q_EMIT settings_changed ();
+}
+
+void
+terminal_dock_widget::copyClipboard ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  if (! cmd)
+    return;
+
+  console *con = cmd->get_console ();
+
+  // The main window broadcasts its Edit menu actions to every dock, so
+  // act only when the console really has the keyboard focus -- the same
+  // rule the history and file browser docks follow.  Ctrl-C never gets
+  // here: console::event () claims it as a ShortcutOverride, so the only
+  // ways in are the Edit menu and Ctrl-Shift-C, both of which mean
+  // "copy".
+  if (con && con->hasFocus ())
+    con->copyClipboard ();
+#endif
+}
+
+void
+terminal_dock_widget::pasteClipboard ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  console *con = (cmd ? cmd->get_console () : nullptr);
+
+  if (con && con->hasFocus ())
+    con->pasteClipboard ();
+#endif
+}
+
+void
+terminal_dock_widget::selectAll ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  console *con = (cmd ? cmd->get_console () : nullptr);
+
+  if (con && con->hasFocus ())
+    con->selectAll ();
+#endif
+}
+
+void
+terminal_dock_widget::clear_command_window ()
+{
+  if (! m_experimental_terminal_widget)
+    return;
+
+#if defined (HAVE_QSCINTILLA)
+  command_widget *cmd = get_command_widget ();
+  if (cmd)
+    cmd->clear_command_window ();
+#endif
 }
 
 void

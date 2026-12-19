@@ -147,7 +147,7 @@ function h = fill3 (varargin)
           continue;  # X vector expanded, restart size_equal loop
 
         elseif (iscolumn (y))
-          ry = rows (y); 
+          ry = rows (y);
           [rx, cx] = size (x);
           if (ry != rx)
             error ("fill: matrix X and vector Y must have a length which matches along one dimension");
@@ -157,7 +157,7 @@ function h = fill3 (varargin)
           continue;  # Y vector expanded, restart size_equal loop
 
         elseif (iscolumn (z))
-          rz = rows (z); 
+          rz = rows (z);
           [rx, cx] = size (x);
           if (rz != rx)
             error ("fill: matrix X and vector Z must have a length which matches along one dimension");

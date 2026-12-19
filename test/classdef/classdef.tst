@@ -384,6 +384,52 @@
 %! cls_50011 = class_bug50011_2 ();
 %! cls_50011.m_c ();
 
+## A multiple assignment to the elements of a struct or cell array held in a
+## property of an object assigns one value to each element
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! x = {1, 2};
+%! [obj.a.b] = x{:};
+%! assert ([obj.a.b], [1, 2]);
+%!test <*65135>
+%! obj = handle_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a.b] = deal (5, 6);
+%! assert ([obj.a.b], [5, 6]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a.b] = deal (5);
+%! assert ([obj.a.b], [5, 5]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! x = {1, 2, 3};
+%! [obj.a.b] = x{:};
+%! assert ([obj.a.b], [1, 2]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).b = 1;
+%! obj.a(2).b = 1;
+%! [obj.a(:).b] = deal (7, 8);
+%! assert ([obj.a.b], [7, 8]);
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a = {1, 2};
+%! [obj.a{:}] = deal (3, 4);
+%! assert (obj.a, {3, 4});
+%!test <*65135>
+%! obj = value_class ();
+%! obj.a(1).s.b = 1;
+%! obj.a(2).s.b = 1;
+%! [obj.a.s] = deal (struct ("b", 3), struct ("b", 4));
+%! assert ([obj.a(1).s.b, obj.a(2).s.b], [3, 4]);
+
 ## sizeof tests (bug #55810)
 
 ## sizeof a value classdef with no values inside properties
@@ -2361,8 +2407,8 @@
 ## Metaclass tests
 
 ## Not a complete test. Right now, Events is not implemented
-## yet, so it can't be checked for its class. However, it's not 
-## marked as an xtest yet because the rest of the test is still 
+## yet, so it can't be checked for its class. However, it's not
+## marked as an xtest yet because the rest of the test is still
 ## useful for troubleshooting regressions.
 %!test <*62000>
 %! mc = ?handle;
@@ -2574,10 +2620,171 @@
 %!error
 %! obj = invalid_override_property_class;
 
-## A property private to a superclass cannot be declared again, since an
-## object keeps one value for each property name
-%!error <Octave cannot declare a property private to superclass 'class_private_property_super' again>
+## A subclass may declare a property of the same name as one private to a
+## superclass.  An object keeps both values, and the code of each class reaches
+## its own.
+%!test
 %! obj = class_private_property_sub ();
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 1);
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! assert (obj.a, 20);
+%! assert (get_super_a (obj), 30);
+
+## The private property of the superclass is not listed, and its qualified
+## name is not a property name
+%!test
+%! mc = ?class_private_property_sub;
+%! assert (numel (mc.PropertyList), 1);
+%! assert (mc.PropertyList.DefiningClass.Name, 'class_private_property_sub');
+%! obj = class_private_property_sub ();
+%! assert (isprop (obj, 'a'));
+%! assert (! isprop (obj, 'class_private_property_super.a'));
+
+## An indexed assignment in a method of the superclass changes its own
+## property, not the one of the subclass
+%!test
+%! obj = class_private_property_sub ();
+%! obj.a = 20;
+%! obj = set_super_a_elem (obj, 2, 7);
+%! assert (get_super_a (obj), [1, 7]);
+%! assert (obj.a, 20);
+
+## struct returns both values, the private one under its name qualified by
+## its defining class
+%!test
+%! obj = set_super_a (class_private_property_sub (), 30);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! s = struct (obj);
+%! assert (fieldnames (s), {'a'; 'class_private_property_super.a'});
+%! assert (s.a, 3);
+%! assert (s.('class_private_property_super.a'), 30);
+
+## A property whose GetAccess is private and SetAccess immutable may be
+## declared again too
+%!test
+%! obj = class_immutable_property_sub ();
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 1);
+
+## The superclass constructor sets its own immutable property
+%!test
+%! obj = class_immutable_property_sub (5);
+%! assert (obj.a, 3);
+%! assert (get_super_a (obj), 5);
+
+## A handle object keeps both values too
+%!test
+%! obj = class_private_property_handle_sub ();
+%! obj.a = 20;
+%! set_super_a_elem (obj, 2, 7);
+%! assert (get_super_a (obj), [1, 7]);
+%! assert (obj.a, 20);
+
+## The private property of a superclass in a namespace is qualified by the
+## full name of its class
+%!testif HAVE_ZLIB
+%! obj = class_private_property_pkg_sub ();
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)),
+%!         {'a'; 'pkg_private_property.base_class.a'});
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-v7', savefile, 'obj');
+%!   S = load (savefile);
+%!   assert (S.obj.a, 20);
+%!   assert (get_super_a (S.obj), 30);
+%! unwind_protect_cleanup
+%!   delete ([savefile, '*']);
+%! end_unwind_protect
+
+## isequal compares both values
+%!test
+%! obj = class_private_property_sub ();
+%! assert (isequal (obj, class_private_property_sub ()));
+%! assert (! isequal (obj, set_super_a (obj, 30)));
+%! obj2 = obj;
+%! obj2.a = 20;
+%! assert (! isequal (obj, obj2));
+
+## save and load keep both values
+%!testif HAVE_ZLIB
+%! obj = class_private_property_sub ();
+%! obj.a = 20;
+%! obj = set_super_a (obj, 30);
+%! file_format = {'-binary', '-text', '-v6', '-v7'};
+%! for i_format = 1:numel (file_format)
+%!   savefile = tempname ();
+%!   unwind_protect
+%!     save (file_format{i_format}, savefile, 'obj');
+%!     S = load (savefile);
+%!     assert (S.obj.a, 20);
+%!     assert (get_super_a (S.obj), 30);
+%!   unwind_protect_cleanup
+%!     delete ([savefile, '*']);
+%!   end_unwind_protect
+%! endfor
+
+## A private property does not implement an abstract one
+%!error <a private property cannot implement the abstract property of superclass 'class_abstract_property_super'>
+%! obj = class_private_abstract_sub ();
+
+## The private property of a superclass is kept under its qualified name, even
+## where no other property has its name, so it is not listed
+%!test
+%! obj = set_super_a (class_private_property_heir (), 30);
+%! assert (get_super_a (obj), 30);
+%! assert (numel ((?class_private_property_heir).PropertyList), 0);
+%! assert (! isprop (obj, 'a'));
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)), {'class_private_property_super.a'});
+
+## A file that names the private property of a superclass by its plain name,
+## as earlier versions of Octave wrote it, still loads
+%!test
+%! obj = set_super_a (class_private_property_heir (), 30);
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-text', savefile, 'obj');
+%!   txt = fileread (savefile);
+%!   txt = strrep (txt, '# name: class_private_property_super.a', '# name: a');
+%!   fid = fopen (savefile, 'w');
+%!   fputs (fid, txt);
+%!   fclose (fid);
+%!   S = load (savefile);
+%!   assert (get_super_a (S.obj), 30);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## Private properties of the same name from two superclasses are both kept
+%!test
+%! obj = class_private_property_both ();
+%! obj = set_super_a (obj, 30);
+%! obj = set_other_a (obj, 40);
+%! assert (get_super_a (obj), 30);
+%! assert (get_other_a (obj), 40);
+%! assert (numel ((?class_private_property_both).PropertyList), 0);
+%! warning ('off', 'Octave:classdef-to-struct', 'local');
+%! assert (fieldnames (struct (obj)), {'class_private_property_super.a';
+%!                                     'class_private_property_other.a'});
+
+%!testif HAVE_ZLIB
+%! obj = class_private_property_both ();
+%! obj = set_super_a (obj, 30);
+%! obj = set_other_a (obj, 40);
+%! savefile = tempname ();
+%! unwind_protect
+%!   save ('-v7', savefile, 'obj');
+%!   S = load (savefile);
+%!   assert (get_super_a (S.obj), 30);
+%!   assert (get_other_a (S.obj), 40);
+%! unwind_protect_cleanup
+%!   delete ([savefile, '*']);
+%! end_unwind_protect
 
 ## Access lists: the classes they name may call the methods and set the
 ## property, others may not
@@ -2811,6 +3018,33 @@
 
 %!test <*54941>
 %! obj = class_bug54941 ();
+
+## External methods of a class in a namespace, with no signature declared
+%!test <*54941>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! assert (obj.report_pi (), pi);
+%! assert (report_pi (obj), pi);
+
+%!test <*54941>
+%! obj = pkg_bug54941.sub.class_bug54941 ();
+%! assert (obj.report_pi (), pi);
+%! assert (report_pi (obj), pi);
+
+## Such a method reaches the private directory of its class folder, but not
+## the private directory of the namespace
+%!test <*54941>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! assert (obj.report_class_private (), "class private");
+%! assert (report_class_private (obj), "class private");
+%!error <'ns_private_bug54941' undefined>
+%! obj = pkg_bug54941.class_bug54941 ();
+%! obj.report_ns_private ();
+
+## An external method of a class in a namespace overloads a function
+%!test <*64976>
+%! obj = pkg_bug64976.class_bug64976 ();
+%! assert (get (obj, "A"), 1);
+%! assert (obj.get ("A"), 1);
 
 ## cellfun with classdef objects
 %!test <53811>
@@ -3353,3 +3587,66 @@
 %! x = [class_empty_plain.empty(), class_empty_plain()];
 %! assert (class (x), "class_empty_plain");
 %! assert (size (x), [1, 1]);
+
+## The colon operator is an error for a class without a colon method.
+%!error <colon method not defined for class foo_value_class> 1:foo_value_class ()
+%!error <colon method not defined for class foo_value_class> foo_value_class ():5
+%!error <colon method not defined for class foo_value_class>
+%! 1:2:foo_value_class ();
+%!error <colon method not defined for class foo_value_class>
+%! colon (1, foo_value_class ());
+
+## The printf family converts each element of an object with the char method
+## of its class for %s, which must return a row of characters, and rejects an
+## object for any other conversion, even one with a double method.
+%!assert (sprintf ("%s", class_bug61676 ()), "#")
+%!assert (sprintf ("%s|", [class_bug61676(1), class_bug61676(2)]), "#|#|")
+%!assert (sprintf ("%3s|%-3s|", class_bug61676 (), class_bug61676 ()),
+%!        "  #|#  |")
+%!assert (sprintf ("[%s]", class_bug61676.empty ()), "[]")
+%!error <Hash: #> error ("Hash: %s", class_bug61676 ())
+%!error <sprintf: conversion to text from class_display_plain is not possible>
+%! sprintf ("%s", class_display_plain ());
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({["ab"; "cd"]}));
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({65}));
+%!error <sprintf: conversion to text from class_char_result is not possible>
+%! sprintf ("%s", class_char_result ({}));
+%!error <sprintf: conversion to number from class_bug61676 is not possible>
+%! sprintf ("%d", class_bug61676 ());
+%!error <fprintf: conversion to number from class_bug61676 is not possible>
+%! fprintf ("%f", class_bug61676 ());
+%!error <sprintf: unable to convert class_bug61676 element to one character>
+%! sprintf ("%c", class_bug61676 ());
+
+## feval of a name with dots calls a static method of a class, in a namespace
+## or not, as an index expression would, and nothing else
+%!assert <*62001> (feval ("foo_static_method_constant_property.radians_per_cycle"),
+%!                 2*pi)
+%!assert <*62001> (feval ("class_bug62001.ls"), 1)
+%!assert <*62001> (feval ("pkg_bug62001.class_ns_bug62001.twice", [1, 2]),
+%!                 [2, 4])
+%!error <method 'cosine' is not static>
+%! feval ("foo_static_method_constant_property.cosine",
+%!        foo_static_method_constant_property (10), 0.1);
+%!error <meta.class: method 'hidden' has private access and cannot be run in this context>
+%! feval ("class_bug62001.hidden");
+%!error <no such method or property 'nosuch'> feval ("class_bug62001.nosuch")
+%!error <feval: function 'no_such_namespace_bug62001.ls' not found>
+%! feval ("no_such_namespace_bug62001.ls");
+%!error <feval: function 'obj.radians_per_cycle' not found>
+%! obj = foo_static_method_constant_property ();
+%! feval ("obj.radians_per_cycle");
+
+## A function handle made from a name with dots also accepts an object
+%!test <*62001>
+%! obj = foo_static_method_constant_property ();
+%! f = str2func ("obj.radians_per_cycle");
+%! assert (f (), 2*pi);
+%!test <*62001>
+%! f = str2func ("pkg_bug62001.class_ns_bug62001.twice");
+%! assert (f (21), 42);
+%!error <invalid function handle, unable to find function for @no_such_namespace_bug62001.ls>
+%! f = str2func ("no_such_namespace_bug62001.ls");
+%! f ();

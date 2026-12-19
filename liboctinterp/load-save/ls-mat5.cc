@@ -69,6 +69,7 @@
 #include "oct-map.h"
 #include "ov-cell.h"
 #include "ov-class.h"
+#include "ov-oncleanup.h"
 #include "ov.h"
 #include "ovl.h"
 #include "pager.h"
@@ -1120,11 +1121,8 @@ read_mat5_binary_element (std::istream& is, const std::string& filename,
           }
         else if (objmetadata.isstruct ())
           {
-            warning_with_id ("Octave:load:classdef-not-supported",
-                             "load: MATLAB enumeration classes are not "
-                             "supported.  Loading as %s",
-                             objmetadata.class_name ().c_str ());
-            tc = objmetadata;
+            // Members of an enumeration class are stored as a struct.
+            tc = octave::load_mcos_enum (objmetadata);
           }
         else
           {
@@ -2174,10 +2172,19 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
   std::string cname = tc.class_name ();
   int ret = 24;
 
+  // A Java object is saved as [].
+  if (tc.isjava ())
+    return save_mat5_element_length (Matrix (), name, save_as_floats,
+                                     mat7_format);
+
+  // Matlab saves an onCleanup object as an MCOS object of class onCleanup.
+  bool is_mcos_object = (tc.is_classdef_object ()
+                         || tc.type_id () == octave_oncleanup::static_type_id ());
+
   if (len > 4)
     ret += PAD (len > max_namelen ? max_namelen : len);
 
-  if (! tc.is_classdef_object ())
+  if (! is_mcos_object)
     {
       // dimensions flag
       ret += 8;
@@ -2259,7 +2266,7 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
     INT_LEN (tc.uint32_array_value ().numel (), 4)
   else if (cname == "uint64")
     INT_LEN (tc.uint64_array_value ().numel (), 8)
-  else if (tc.islogical ())
+  else if (tc.islogical () && ! tc.is_classdef_object ())
     INT_LEN (tc.bool_array_value ().numel (), 1)
   else if (tc.is_real_scalar () || tc.is_real_matrix () || tc.is_range ())
     {
@@ -2296,7 +2303,7 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
           ret += save_mat5_array_length (m.data (), m.numel (), save_as_floats);
         }
     }
-  else if (tc.is_classdef_object ())
+  else if (is_mcos_object)
     {
       // assuming MCOS objects only
       ret +=  8;  // for type system - MCOS uses small element format
@@ -2317,9 +2324,18 @@ save_mat5_element_length (const octave_value& tc, const std::string& name,
             = lss.get_subsystem_handler ()->get_serialized_data ();
           ret += 8 + save_mat5_element_length (fwrap_data, "", save_as_floats, false);
         }
+      else if (tc.is_classdef_object ()
+               && tc.classdef_object_value ()->is_enum_value ())
+        {
+          // Members of an enumeration class are stored as a struct.
+          octave::load_save_system& lss = octave::__get_load_save_system__ ();
+          octave_value layout
+            = lss.get_subsystem_handler ()->mcos_enum_metadata (tc, false);
+          ret += 8 + save_mat5_element_length (layout, "", save_as_floats,
+                                               mat7_format);
+        }
       else
         {
-          //! Does not work for enumerations
           uint32NDArray mcos_metadata_arr (dim_vector (ndims + nobjs + 3, 1));
           ret += 8 + save_mat5_element_length (mcos_metadata_arr, "",
                                                save_as_floats, mat7_format);
@@ -2397,6 +2413,21 @@ save_mat5_binary_element (std::ostream& os,
   int32_t nnz_32 = 0;
   std::string cname = tc.class_name ();
   const std::size_t max_namelen = 63;
+
+  // A Java object cannot be saved.  A variable holding one is skipped before
+  // getting here, so this one is held by a struct, cell, or object.
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      return save_mat5_binary_element (os, Matrix (), name, mark_global,
+                                       mat7_format, save_as_floats,
+                                       compressing);
+    }
+
+  // Matlab saves an onCleanup object as an MCOS object of class onCleanup.
+  bool is_oncleanup = (tc.type_id () == octave_oncleanup::static_type_id ());
+  bool is_mcos_object = (tc.is_classdef_object () || is_oncleanup);
 
   const dim_vector& dv = tc.dims ();
   int nd = tc.ndims ();
@@ -2522,7 +2553,9 @@ save_mat5_binary_element (std::ostream& os,
   // array flags subelement
   write_mat5_tag (os, miUINT32, 8);
 
-  if (tc.islogical ())
+  // A member of an enumeration class derived from logical is logical, but
+  // is saved as an object.
+  if (tc.islogical () && ! tc.is_classdef_object ())
     flags |= 0x0200;
 
   if (mark_global)
@@ -2541,7 +2574,8 @@ save_mat5_binary_element (std::ostream& os,
     flags |= MAT_FILE_INT32_CLASS;
   else if (cname == "int64")
     flags |= MAT_FILE_INT64_CLASS;
-  else if (cname == "uint8" || tc.islogical ())
+  else if (cname == "uint8"
+           || (tc.islogical () && ! tc.is_classdef_object ()))
     flags |= MAT_FILE_UINT8_CLASS;
   else if (cname == "uint16")
     flags |= MAT_FILE_UINT16_CLASS;
@@ -2563,7 +2597,7 @@ save_mat5_binary_element (std::ostream& os,
     flags |= MAT_FILE_STRUCT_CLASS;
   else if (tc.iscell ())
     flags |= MAT_FILE_CELL_CLASS;
-  else if (tc.is_classdef_object ())
+  else if (is_mcos_object)
     flags |= MAT_FILE_WORKSPACE_CLASS;
   else if (tc.is_inline_function () || tc.isobject ())
     flags |= MAT_FILE_OBJECT_CLASS;
@@ -2581,7 +2615,7 @@ save_mat5_binary_element (std::ostream& os,
     nnz_32 = 1;
   os.write (reinterpret_cast<char *> (&nnz_32), 4);
 
-  if (! tc.is_classdef_object ())
+  if (! is_mcos_object)
     {
       // classdef objects don't have dims subelement
       write_mat5_tag (os, miINT32, dim_len);
@@ -2621,11 +2655,11 @@ save_mat5_binary_element (std::ostream& os,
     os.write (paddedname, paddedlength);
   }
 
-  if (tc.is_classdef_object ())
+  if (is_mcos_object)
     {
       // type system
       std::string type_system;
-      if (tc.type_name () == "object")
+      if (tc.type_name () == "object" || is_oncleanup)
         type_system = "MCOS";
       std::size_t type_sys_len = type_system.length ();
       int paddedlength = PAD (type_sys_len);
@@ -2768,7 +2802,7 @@ save_mat5_binary_element (std::ostream& os,
 
       write_mat5_integer_data (os, m.data (), 8, m.numel ());
     }
-  else if (tc.islogical ())
+  else if (tc.islogical () && ! tc.is_classdef_object ())
     {
       uint8NDArray m (tc.bool_array_value ());
 
@@ -2813,7 +2847,7 @@ save_mat5_binary_element (std::ostream& os,
           write_mat5_array (os, ::imag (m_cmplx), save_as_floats);
         }
     }
-  else if (tc.is_classdef_object ())
+  else if (is_mcos_object)
     {
       octave::subsystem_handler *sh
         = octave::__get_load_save_system__ ().get_subsystem_handler ();
@@ -2835,6 +2869,9 @@ save_mat5_binary_element (std::ostream& os,
                            cname.c_str ());
           objmetadata = Cell (dim_vector (0, 0));
         }
+      else if (tc.is_classdef_object ()
+               && tc.classdef_object_value ()->is_enum_value ())
+        objmetadata = sh->mcos_enum_metadata (tc, true);
       else
         objmetadata = sh->set_mcos_object_metadata (tc);
 

@@ -77,10 +77,10 @@ If @var{A} is full then subroutines from @sc{lapack} are used, and if
 @var{A} is sparse then @sc{umfpack} is used.
 
 The result is returned in a permuted form, according to the optional return
-value @var{P}.  For example, given the matrix @code{@var{A} = [1, 2; 3, 4]},
+value @var{P}.  For example, given the matrix @code{A = [1, 2; 3, 4]},
 
 @example
-[@var{L}, @var{U}, @var{P}] = lu (@var{A})
+[L, U, P] = lu (A)
 @end example
 
 @noindent
@@ -89,19 +89,20 @@ returns
 @example
 @group
 L =
-
-  1.00000  0.00000
-  0.33333  1.00000
+   1.0000        0
+   0.3333   1.0000
 
 U =
 
-  3.00000  4.00000
-  0.00000  0.66667
+   3.0000   4.0000
+        0   0.6667
 
 P =
 
-  0  1
-  1  0
+Permutation Matrix
+
+   0   1
+   1   0
 @end group
 @end example
 

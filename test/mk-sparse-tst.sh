@@ -993,8 +993,8 @@ gen_select_tests() {
 %! assert (ts, sparse (tf));
 %!test
 %! xs = sparse (magic (3));
-%! ndidx(:,:,1) = [4, 9]; 
-%! ndidx(:,:,2) = [4, 9]; 
+%! ndidx(:,:,1) = [4, 9];
+%! ndidx(:,:,2) = [4, 9];
 %! xs(ndidx) = [];
 %! assert (xs, sparse ([8 3 4 5 9 6 7]));
 

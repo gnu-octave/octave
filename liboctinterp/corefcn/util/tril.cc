@@ -356,9 +356,9 @@ Example 1 : exclude main diagonal
 @example
 @group
 tril (ones (3), -1)
-     @xresult{}  0  0  0
-         1  0  0
-         1  1  0
+  @xresult{}  0   0   0
+      1   0   0
+      1   1   0
 @end group
 @end example
 
@@ -369,9 +369,9 @@ Example 2 : include first superdiagonal
 @example
 @group
 tril (ones (3), 1)
-     @xresult{}  1  1  0
-         1  1  1
-         1  1  1
+  @xresult{}  1   1   0
+      1   1   1
+      1   1   1
 @end group
 @end example
 
@@ -405,9 +405,9 @@ Example 1 : exclude main diagonal
 @example
 @group
 triu (ones (3), 1)
-     @xresult{}  0  1  1
-         0  0  1
-         0  0  0
+  @xresult{}  0   1   1
+      0   0   1
+      0   0   0
 @end group
 @end example
 
@@ -418,9 +418,9 @@ Example 2 : include first subdiagonal
 @example
 @group
 triu (ones (3), -1)
-     @xresult{}  1  1  1
-         1  1  1
-         0  1  1
+  @xresult{}  1   1   1
+      1   1   1
+      0   1   1
 @end group
 @end example
 

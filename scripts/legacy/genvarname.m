@@ -27,8 +27,9 @@
 ## @deftypefn  {} {@var{varname} =} genvarname (@var{str})
 ## @deftypefnx {} {@var{varname} =} genvarname (@var{str}, @var{exclusions})
 ##
-## This function is obsolete.  Use @code{matlab.lang.makeValidName} or
-## @code{matlab.lang.makeUniqueStrings} instead.
+## @strong{Caution:} @code{genvarname} is obsolete.  Use
+## @code{matlab.lang.makeValidName} or @code{matlab.lang.makeUniqueStrings}
+## instead.
 ##
 ## Create valid unique variable name(s) from @var{str}.
 ##

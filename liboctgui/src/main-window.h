@@ -127,8 +127,6 @@ Q_SIGNALS:
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);
 
-  void execute_command_signal (const QString& command);
-
   void get_input_from_terminal_signal (const QString& prompt);
   void finished_input_from_terminal_signal (const QString& input);
 
@@ -259,6 +257,8 @@ protected:
 
 private:
 
+  void run_history (const QStringList& rows);
+
   void adopt_dock_widgets ();
 
   void adopt_terminal_widget ();
@@ -284,6 +284,8 @@ private:
   void construct_file_menu (QMenuBar *p);
   void construct_new_menu (QMenu *p);
   void construct_edit_menu (QMenuBar *p);
+  void post_debug_command (const meth_callback& command);
+
   QAction * construct_debug_menu_item (const char *icon, const QString& item,
                                       const char *member);
   void construct_debug_menu (QMenuBar *p);
@@ -392,7 +394,7 @@ private:
   QAction *m_previous_dock_action;
   QAction *m_reset_windows_action;
 
-  QAction *m_ondisk_doc_action;
+  QAction *m_builtin_doc_action;
   QAction *m_online_doc_action;
   QAction *m_report_bug_action;
   QAction *m_octave_packages_action;

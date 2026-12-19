@@ -721,7 +721,7 @@
                     <number>0</number>
                    </property>
                    <property name="maximum">
-                    <number>5000</number>
+                    <number>20000</number>
                    </property>
                    <property name="singleStep">
                     <number>20</number>
@@ -797,6 +797,13 @@
                 <widget class="QCheckBox" name="terminal_print_dbg_location">
                  <property name="text">
                   <string>Print debug location in Command Window in addition to the marker in the editor</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QCheckBox" name="terminal_wrap_lines">
+                 <property name="text">
+                  <string>Wrap long lines (otherwise scroll horizontally)</string>
                  </property>
                 </widget>
                </item>

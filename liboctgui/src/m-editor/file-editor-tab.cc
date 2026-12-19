@@ -290,6 +290,9 @@ file_editor_tab::~file_editor_tab ()
   QsciLexer *lexer = m_edit_area->lexer ();
   if (lexer)
     {
+      // The completion worker calls the lexer until preparation stops.
+      if (m_lexer_apis)
+        m_lexer_apis->cancelPreparation ();
       delete lexer;
       m_edit_area->setLexer (nullptr);
     }
@@ -724,7 +727,11 @@ file_editor_tab::update_lexer ()
     {
       // Delete and set new lexer
       if (old_lexer)
-        delete old_lexer;
+        {
+          if (m_lexer_apis)
+            m_lexer_apis->cancelPreparation ();
+          delete old_lexer;
+        }
       m_edit_area->setLexer (lexer);
 
       // Build information for auto completion (APIs)

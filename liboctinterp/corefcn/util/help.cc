@@ -211,13 +211,40 @@ help_system::texi_macros_file (const octave_value_list& args, int nargout)
 // A name that does not begin a class is returned unchanged, so that
 // FCN>LOCALFUNCTION still reaches the local function of an ordinary file, and
 // a leading @ is left alone so that @CLASS/MEMBER continues to resolve only
-// for a class that really is in an @ directory.
+// for a class that really is in an @ directory.  The one exception is
+// @CLASS/CLASS for a classdef class stored in @CLASS, which names the class
+// itself and is rewritten to CLASS.
 
 std::string
 help_system::normalize_member_name (const std::string& name) const
 {
-  if (name.empty () || name[0] == '@')
+  if (name.empty ())
     return name;
+
+  if (name[0] == '@')
+    {
+      std::size_t slash = name.find ('/');
+
+      if (slash != std::string::npos && slash > 1)
+        {
+          std::string cls_name = name.substr (1, slash - 1);
+
+          if (name.substr (slash + 1) == cls_name)
+            {
+              load_path& lp = m_interpreter.get_load_path ();
+
+              cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+              std::string dir_name;
+
+              if (! lp.find_method (cls_name, cls_name, dir_name).empty ()
+                  && cdm.find_class (cls_name, false, true).ok ())
+                return cls_name;
+            }
+        }
+
+      return name;
+    }
 
   std::size_t pos = name.find_first_of ("/>");
 
@@ -243,10 +270,19 @@ help_system::normalize_member_name (const std::string& name) const
 
   std::string dir_name;
 
-  if (! lp.find_method (prefix, member, dir_name).empty ())
-    return '@' + prefix + '/' + member;
-
   cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+  if (! lp.find_method (prefix, member, dir_name).empty ())
+    {
+      // For a classdef class stored in @CLASS, CLASS.CLASS names the
+      // constructor, not the file @CLASS/CLASS, and resolves as the dotted
+      // name.
+
+      if (member == prefix && cdm.find_class (prefix, false, true).ok ())
+        return prefix + '.' + member;
+
+      return '@' + prefix + '/' + member;
+    }
 
   if (cdm.find_class (prefix, false, true).ok ())
     return prefix + '.' + member;
@@ -352,15 +388,19 @@ help_system::get_which_info_from_fcn (const std::string& name, const octave_valu
 // probably be useful.
 
 std::string
-help_system::which (const std::string& name,
+help_system::which (const std::string& name_arg,
                     std::string& type) const
 {
   std::string file;
 
-  if (name.empty ())
+  if (name_arg.empty ())
     return file;
 
   type = "";
+
+  // Accept a class member written in any of the ways that help accepts.
+
+  std::string name = normalize_member_name (name_arg);
 
   symbol_table& symtab = m_interpreter.get_symbol_table ();
 
@@ -368,6 +408,70 @@ help_system::which (const std::string& name,
 
   if (pos == std::string::npos)
     {
+      // @CLASS/METHOD names a member of the directory @CLASS: a file in
+      // that directory, or a method defined in the classdef file there.  A
+      // class stored anywhere else has no name of this form, whether or not
+      // it is loaded.  The constructor of a classdef class has been
+      // rewritten above to the name of the class.
+
+      std::size_t slash = name.find ('/');
+
+      if (name[0] == '@' && slash != std::string::npos && slash > 1
+          && slash + 1 < name.length ()
+          && name.find ('/', slash + 1) == std::string::npos)
+        {
+          std::string cls_name = name.substr (1, slash - 1);
+          std::string meth_name = name.substr (slash + 1);
+
+          load_path& lp = m_interpreter.get_load_path ();
+
+          std::string dir_name;
+
+          if (lp.find_method (cls_name, meth_name, dir_name).empty ())
+            {
+              if (lp.find_method (cls_name, cls_name, dir_name).empty ())
+                return file;
+
+              cdef_manager& cdm = m_interpreter.get_cdef_manager ();
+
+              cdef_class cls = cdm.find_class (cls_name, false, true);
+
+              if (cls.ok () && cls.find_method (meth_name, true).ok ())
+                {
+                  file = cls.file_name ();
+                  type = "class method";
+                }
+
+              return file;
+            }
+        }
+
+      // A class member written with '>' has been rewritten above, so what
+      // remains is FILE>LOCALFUNCTION.  Look the local function up in its
+      // file, and nowhere else.
+
+      std::size_t sep = name.find ('>');
+
+      if (sep != std::string::npos)
+        {
+          if (sep > 0 && sep + 1 < name.length ())
+            {
+              octave_value ov_fcn = symtab.find_function (name.substr (0, sep));
+
+              octave_user_function *ufcn = ov_fcn.user_function_value (true);
+
+              if (ufcn)
+                {
+                  octave_value ov_sub
+                    = ufcn->find_subfunction (name.substr (sep+1));
+
+                  get_which_info_from_fcn (name, ov_sub, file, type);
+                }
+            }
+
+          return file;
+        }
+
       // Simple name.  If not found, continue looking for packages and
       // classes.
 

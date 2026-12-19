@@ -51,10 +51,12 @@ color_picker::select_color ()
 {
   QColor new_color = QColorDialog::getColor (m_color);
 
-  if (new_color.isValid () && new_color != m_color)
+  // The dialog returns RGB even when an automatic color was computed
+  // in HSV.  Compare the displayed values, including across color models.
+  if (new_color.isValid () && new_color.rgba () != m_color.rgba ())
     {
-      m_color = new_color;
-      update_button ();
+      set_color (new_color);
+      Q_EMIT color_selected ();
     }
 }
 

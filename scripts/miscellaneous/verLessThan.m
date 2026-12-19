@@ -45,10 +45,10 @@
 ## @xresult{} tf = 0
 ##
 ## tf = verLessThan ("io", "2.4.12")
-## @xresult{} ...
+## @xresult{} @dots{}
 ##
 ## if (! verLessThan ("Octave", "5"))
-##   ## ... use new Octave 5 features ...
+##   ## @dots{} use new Octave 5 features @dots{}
 ## endif
 ## @end group
 ## @end example

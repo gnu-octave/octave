@@ -34,26 +34,34 @@
 ## Examples:
 ##
 ## @example
+## @group
 ## ## row vector
 ## flip ([1  2  3  4])
-##       @xresult{}  4  3  2  1
+##    @xresult{}  4  3  2  1
+## @end group
 ##
+## @group
 ## ## column vector
 ## flip ([1; 2; 3; 4])
-##       @xresult{}  4
-##           3
-##           2
-##           1
+##    @xresult{}  4
+##        3
+##        2
+##        1
+## @end group
 ##
+## @group
 ## ## 2-D matrix along dimension 1
-## flip ([1 2; 3 4])
-##       @xresult{}  3  4
-##           1  2
+## flip ([1, 2; 3, 4])
+##    @xresult{}  3  4
+##        1  2
+## @end group
 ##
+## @group
 ## ## 2-D matrix along dimension 2
-## flip ([1 2; 3 4], 2)
-##       @xresult{}  2  1
-##           4  3
+## flip ([1, 2; 3, 4], 2)
+##    @xresult{}  2  1
+##        4  3
+## @end group
 ## @end example
 ##
 ## @seealso{fliplr, flipud, rot90, rotdim, permute, transpose}

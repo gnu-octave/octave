@@ -27,7 +27,7 @@
 ## @deftypefn  {} {@var{idx} =} strmatch (@var{s}, @var{A})
 ## @deftypefnx {} {@var{idx} =} strmatch (@var{s}, @var{A}, "exact")
 ##
-## This function is obsolete.  @strong{Use an alternative} such as
+## @strong{Caution:} @code{strmatch} is obsolete.  Use an alternative such as
 ## @code{strncmp} or @code{strcmp} instead.
 ##
 ## Return indices of entries of @var{A} which begin with the string @var{s}.
@@ -44,13 +44,13 @@
 ## @example
 ## @group
 ## strmatch ("apple", "apple juice")
-##      @xresult{} 1
+##       @xresult{} 1
 ##
 ## strmatch ("apple", ["apple  "; "apple juice"; "an apple"])
-##      @xresult{} [1; 2]
+##       @xresult{} [1; 2]
 ##
 ## strmatch ("apple", ["apple  "; "apple juice"; "an apple"], "exact")
-##      @xresult{} [1]
+##       @xresult{} [1]
 ## @end group
 ## @end example
 ##

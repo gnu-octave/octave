@@ -320,7 +320,7 @@ static bool Vdiagnostics_show_caret = true;
 %type <tree_args_block_validation_list_type> args_validation_list
 %type <tree_arg_validation_type> arg_validation
 %type <tree_arg_size_spec_type> size_spec
-%type <tree_identifier_type> class_name
+%type <tree_identifier_type> class_name fq_class_name
 %type <tree_arg_validation_fcns_type> validation_fcns
 %type <octave_user_function_type> method_decl1
 
@@ -1707,6 +1707,30 @@ class_name      : // empty
                   { $$ = nullptr; }
                 | identifier
                   { $$ = $1; }
+                | fq_class_name
+                  { $$ = $1; }
+                ;
+
+// A class in a namespace, such as containers.Map.  After each '.' the next
+// name is read as a field name, so that a keyword is refused with a message
+// rather than ending the declaration.
+
+fq_class_name   : NAME indirect_ref_op STRUCT_ELT
+                  {
+                    if (! ($$ = parser.make_fq_class_name ($1, $2, $3)))
+                      {
+                        // make_fq_class_name reported the error.
+                        YYABORT;
+                      }
+                  }
+                | fq_class_name indirect_ref_op STRUCT_ELT
+                  {
+                    if (! ($$ = parser.append_fq_class_name ($1, $2, $3)))
+                      {
+                        // append_fq_class_name deleted $1.
+                        YYABORT;
+                      }
+                  }
                 ;
 
 // Use argument list so we can accept anonymous functions.
@@ -2143,7 +2167,14 @@ enum_list1      : class_enum
                   }
                 ;
 
-class_enum      : identifier '(' expression ')'
+class_enum      : identifier
+                  {
+                    $$ = parser.make_classdef_enum ($1, nullptr, nullptr,
+                                                    nullptr);
+                  }
+                | identifier '(' ')'
+                  { $$ = parser.make_classdef_enum ($1, $2, nullptr, $3); }
+                | identifier '(' arg_list ')'
                   { $$ = parser.make_classdef_enum ($1, $2, $3, $4); }
                 ;
 
@@ -3949,6 +3980,57 @@ base_parser::make_arguments_block (token *arguments_tok, tree_args_block_attribu
   return retval;
 }
 
+// The name of a class in a namespace, PKG.NAME, as one identifier.  It names
+// a class, not a variable, so it is entered in no scope.  As in the list of
+// superclasses, no part of the name may be a keyword; PKG, a NAME token, never
+// is one.
+
+tree_identifier *
+base_parser::make_fq_class_name (token *pkg, token *, token *name)
+{
+  m_lexer.m_looking_at_indirect_ref = false;
+
+  if (iskeyword (name->text ()))
+    {
+      bison_error ("function, method, class, and package names may not be keywords",
+                   name->beg_pos ());
+      return nullptr;
+    }
+
+  token tok (NAME, pkg->text () + '.' + name->text (), pkg->beg_pos (),
+             name->end_pos (), pkg->leading_comments ());
+
+  symbol_scope no_scope = symbol_scope::invalid ();
+
+  return new tree_identifier (no_scope, tok);
+}
+
+// Append NAME to the name of a class in a namespace, as in PKG.INNER.NAME.
+
+tree_identifier *
+base_parser::append_fq_class_name (tree_identifier *id, token *, token *name)
+{
+  m_lexer.m_looking_at_indirect_ref = false;
+
+  if (iskeyword (name->text ()))
+    {
+      delete id;
+
+      bison_error ("function, method, class, and package names may not be keywords",
+                   name->beg_pos ());
+      return nullptr;
+    }
+
+  token tok (NAME, id->name () + '.' + name->text (), id->beg_pos (),
+             name->end_pos (), id->leading_comments ());
+
+  delete id;
+
+  symbol_scope no_scope = symbol_scope::invalid ();
+
+  return new tree_identifier (no_scope, tok);
+}
+
 tree_arg_validation *
 base_parser::make_arg_validation (tree_arg_size_spec *size_spec, tree_identifier *class_name, tree_arg_validation_fcns *validation_fcns, token *eq_tok, tree_expression *default_value)
 {
@@ -4128,9 +4210,6 @@ base_parser::make_classdef_property (tree_identifier *id, tree_arg_validation *a
 {
   av->arg_name (id);
 
-  if (av->size_spec () || av->class_name () || av->validation_fcns ())
-    warning ("size, class, and validation function specifications are not yet supported for classdef properties; INCORRECT RESULTS ARE POSSIBLE!");
-
   return new tree_classdef_property (av);
 }
 
@@ -4222,9 +4301,13 @@ base_parser::make_classdef_enum_list (tree_classdef_enum *e)
 }
 
 tree_classdef_enum *
-base_parser::make_classdef_enum (tree_identifier *id, token *open_paren, tree_expression *expr, token *close_paren)
+base_parser::make_classdef_enum (tree_identifier *id, token *open_paren, tree_argument_list *args, token *close_paren)
 {
-  return new tree_classdef_enum (id, *open_paren, expr, *close_paren);
+  // A member may be written without parentheses, or with an empty or
+  // non-empty list of arguments for the class constructor.
+
+  return new tree_classdef_enum (id, open_paren ? *open_paren : token (),
+                                 args, close_paren ? *close_paren : token ());
 }
 
 tree_classdef_property_list *
@@ -5342,10 +5425,21 @@ push_parser::run ()
   return exit_status;
 }
 
+// Parse a function file as parse_fcn_file does, but return the parse tree of
+// a classdef file in CDEF_TREE instead of making the class from it.
+
 octave_value
-parse_fcn_file (interpreter& interp, const std::string& full_file, const std::string& file, const std::string& dir_name, const std::string& dispatch_type, const std::string& package_name, bool require_file, bool force_script, bool autoload, bool relative_lookup)
+parse_fcn_file_tree (interpreter& interp, const std::string& full_file,
+                     const std::string& file, const std::string& dir_name,
+                     const std::string& dispatch_type,
+                     const std::string& package_name,
+                     bool require_file, bool force_script, bool autoload,
+                     bool relative_lookup,
+                     std::shared_ptr<tree_classdef>& cdef_tree)
 {
   octave_value retval;
+
+  cdef_tree.reset ();
 
   FILE *ffile = nullptr;
 
@@ -5402,18 +5496,10 @@ parse_fcn_file (interpreter& interp, const std::string& full_file, const std::st
 
   if (parser.m_lexer.m_reading_classdef_file && parser.classdef_object ())
     {
-      // Convert parse tree for classdef object to
-      // meta.class info (and stash it in the symbol
-      // table?).  Return pointer to constructor?
-
       if (ov_fcn.is_defined ())
         error ("unexpected: defining classdef object but primary_fcn is already defined - please report this bug");
 
-      bool is_at_folder = ! dispatch_type.empty ();
-
-      std::shared_ptr<tree_classdef> cdef_obj = parser.classdef_object();
-
-      return cdef_obj->make_meta_class (interp, is_at_folder);
+      cdef_tree = parser.classdef_object ();
     }
   else if (ov_fcn.is_defined ())
     {
@@ -5433,6 +5519,34 @@ parse_fcn_file (interpreter& interp, const std::string& full_file, const std::st
     }
 
   return octave_value ();
+}
+
+octave_value
+parse_fcn_file (interpreter& interp, const std::string& full_file,
+                const std::string& file, const std::string& dir_name,
+                const std::string& dispatch_type,
+                const std::string& package_name,
+                bool require_file, bool force_script, bool autoload,
+                bool relative_lookup)
+{
+  std::shared_ptr<tree_classdef> cdef_tree;
+
+  octave_value ov_fcn
+    = parse_fcn_file_tree (interp, full_file, file, dir_name, dispatch_type,
+                           package_name, require_file, force_script, autoload,
+                           relative_lookup, cdef_tree);
+
+  if (cdef_tree)
+    {
+      // Convert parse tree for classdef object to meta.class info (and stash it
+      // in the symbol table?).  Return pointer to constructor?
+
+      bool is_at_folder = ! dispatch_type.empty ();
+
+      return cdef_tree->make_meta_class (interp, is_at_folder);
+    }
+
+  return ov_fcn;
 }
 
 bool
@@ -5527,6 +5641,98 @@ base_parser::maybe_warn_missing_semi (tree_statement_list *t)
     }
 }
 
+// The help text of the class in a classdef parse tree, in the order that help
+// gives it for the name of a class: the doc string of the class, or else that
+// of its constructor, or else the constructor's signature.
+
+static std::string
+classdef_help_text (tree_classdef& cdef)
+{
+  std::string retval = cdef.doc_string ();
+
+  if (! retval.empty ())
+    return retval;
+
+  std::string cls_name = cdef.ident ()->name ();
+
+  tree_classdef_body *body = cdef.body ();
+
+  if (body)
+    {
+      for (auto *mth_blk : body->method_list ())
+        {
+          tree_classdef_method_list *mth_list = mth_blk->method_list ();
+
+          if (! mth_list)
+            continue;
+
+          for (auto& ov_mth : *mth_list)
+            {
+              octave_user_function *fcn = ov_mth.user_function_value (true);
+
+              if (fcn && fcn->name () == cls_name)
+                {
+                  retval = fcn->doc_string ();
+
+                  if (retval.empty ())
+                    retval = "undocumented constructor: " + fcn->signature ();
+
+                  return retval;
+                }
+            }
+        }
+    }
+
+  std::string full_name = cls_name;
+
+  if (! cdef.package_name ().empty ())
+    full_name = cdef.package_name () + '.' + cls_name;
+
+  return "default constructor: obj = " + full_name + " ()";
+}
+
+// The namespace of a file stored in +PACKAGE folders, as in pkga.pkgb, or an
+// empty string.  A class folder @CLASS directly above the file is skipped.
+
+static std::string
+file_package_name (const std::string& full_file)
+{
+  std::string retval;
+
+  std::string dir_sep = sys::file_ops::dir_sep_chars ();
+
+  std::size_t end = full_file.find_last_of (dir_sep);
+
+  bool class_dir_ok = true;
+
+  while (end != std::string::npos && end > 0)
+    {
+      std::size_t beg = full_file.find_last_of (dir_sep, end - 1);
+
+      beg = (beg == std::string::npos) ? 0 : beg + 1;
+
+      std::string dir = full_file.substr (beg, end - beg);
+
+      if (class_dir_ok && ! dir.empty () && dir[0] == '@')
+        class_dir_ok = false;
+      else if (! dir.empty () && dir[0] == '+')
+        {
+          class_dir_ok = false;
+
+          if (retval.empty ())
+            retval = dir.substr (1);
+          else
+            retval = dir.substr (1) + '.' + retval;
+        }
+      else
+        break;
+
+      end = (beg == 0) ? std::string::npos : beg - 1;
+    }
+
+  return retval;
+}
+
 std::string
 get_help_from_file (const std::string& nm, bool& symbol_found, std::string& full_file)
 {
@@ -5556,7 +5762,26 @@ get_help_from_file (const std::string& nm, bool& symbol_found, std::string& full
 
       symbol_found = true;
 
-      octave_value ov_fcn = parse_fcn_file (interp, full_file, file, "", "", "", true, false, false, false);
+      std::shared_ptr<tree_classdef> cdef_tree;
+
+      std::string pack_name = file_package_name (full_file);
+
+      octave_value ov_fcn
+        = parse_fcn_file_tree (interp, full_file, file, "", "", pack_name,
+                               true, false, false, false, cdef_tree);
+
+      // Read the help of a classdef file from its parse tree.  Making the
+      // class would register a second class over a loaded one of the same
+      // name, which then unregisters itself and leaves none (bug #60729).
+      // A local function of a classdef file is not reached through it.
+
+      if (cdef_tree)
+        {
+          if (nm.find ('>') == std::string::npos)
+            retval = classdef_help_text (*cdef_tree);
+
+          return retval;
+        }
 
       if (ov_fcn.is_defined ())
         {
@@ -5889,7 +6114,7 @@ named function.  For example,
 @example
 @group
 feval ("acos", -1)
-     @xresult{} 3.1416
+    @xresult{} 3.1416
 @end group
 @end example
 
@@ -6170,9 +6395,9 @@ Example 1:
 @example
 @group
 s = evalc ("t = 42"), t
-  @xresult{} s = t =  42
+  @xresult{} s = t = 42
 
-  @xresult{} t =  42
+  @xresult{} t = 42
 @end group
 @end example
 

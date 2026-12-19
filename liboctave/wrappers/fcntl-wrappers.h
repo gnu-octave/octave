@@ -34,6 +34,10 @@ extern "C" {
 
 OCTAVE_API int octave_fcntl_wrapper (int fd, int cmd, int arg);
 
+OCTAVE_API int octave_dup_cloexec_wrapper (int fd);
+
+OCTAVE_API int octave_pipe_cloexec_wrapper (int fd[2]);
+
 // FIXME: 2026-07-31 : wrapper is unused.  consider deprecating and deleting.
 OCTAVE_API int octave_open_wrapper (const char *nm, int flags, mode_t mode);
 

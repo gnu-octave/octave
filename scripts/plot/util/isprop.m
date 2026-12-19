@@ -33,7 +33,8 @@
 ## For plotting, @var{obj} is a handle to a graphics object.  Otherwise,
 ## @var{obj} should be an instance of a class.  @code{isprop} reports whether
 ## the class defines a property, but @code{Access} permissions or visibility
-## restrictions (@code{Hidden = true}) may prevent use by the programmer.
+## restrictions (@code{Hidden = true}) may prevent use by the programmer.  A
+## private property of a superclass is not reported.
 ## @seealso{get, set, properties, ismethod, isobject}
 ## @end deftypefn
 
@@ -52,8 +53,10 @@ function res = isprop (obj, prop)
     ## of objects and so can't use the generic code.
     warning ("off", "Octave:classdef-to-struct", "local");
 
+    ## A private property of a superclass is listed under its name qualified
+    ## by its defining class, which is not a property name.
     all_props = __fieldnames__ (obj);
-    res = any (strcmp (prop, all_props));
+    res = ! any (prop == ".") && any (strcmp (prop, all_props));
   else
     warning ("error", "Octave:abbreviated-property-match", "local");
 

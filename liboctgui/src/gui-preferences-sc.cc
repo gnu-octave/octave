@@ -120,7 +120,7 @@ sc_pref sc_main_window_previous_dock;
 sc_pref sc_main_window_reset;
 
 // help
-sc_pref sc_main_help_ondisk_doc;
+sc_pref sc_main_help_builtin_doc;
 sc_pref sc_main_help_online_doc;
 sc_pref sc_main_help_report_bug;
 sc_pref sc_main_help_packages;
@@ -255,7 +255,6 @@ void init_all_shortcuts (void)
   sc_main_edit_paste = sc_pref (QCoreApplication::translate ("shortcuts", "Paste"), sc_main_edit + ":paste", QKeySequence::Paste);
   sc_main_edit_undo = sc_pref (QCoreApplication::translate ("shortcuts", "Undo"), sc_main_edit + ":undo", QKeySequence::Undo);
   sc_main_edit_select_all = sc_pref (QCoreApplication::translate ("shortcuts", "Select All"), sc_main_edit + ":select_all", QKeySequence::SelectAll);
-  sc_main_edit_clear_clipboard = sc_pref (QCoreApplication::translate ("shortcuts", "Clear Clipboard"), sc_main_edit + ":clear_clipboard", QKeySequence::UnknownKey);
   sc_main_edit_find_in_files = sc_pref (QCoreApplication::translate ("shortcuts", "Find in Files"), sc_main_edit + ":find_in_files", OCTAVE_QT_KEYCOMBINATION (CTRL_SHIFT, Qt::Key_F));
   sc_main_edit_clear_command_window = sc_pref (QCoreApplication::translate ("shortcuts", "Clear Command Window"), sc_main_edit + ":clear_command_window", QKeySequence::UnknownKey);
   sc_main_edit_clear_history = sc_pref (QCoreApplication::translate ("shortcuts", "Clear Command History"), sc_main_edit + ":clear_history", QKeySequence::UnknownKey);
@@ -295,7 +294,7 @@ void init_all_shortcuts (void)
   sc_main_window_reset = sc_pref (QCoreApplication::translate ("shortcuts", "Reset Default Window Layout"), sc_main_window + ":reset", QKeySequence::UnknownKey);
 
   // help
-  sc_main_help_ondisk_doc = sc_pref (QCoreApplication::translate ("shortcuts", "Show On-disk Documentation"), sc_main_help + ":ondisk_doc", QKeySequence::UnknownKey);
+  sc_main_help_builtin_doc = sc_pref (QCoreApplication::translate ("shortcuts", "Show Builtin Documentation"), sc_main_help + ":builtin_doc", QKeySequence::UnknownKey);
   sc_main_help_online_doc = sc_pref (QCoreApplication::translate ("shortcuts", "Show Online Documentation"), sc_main_help + ":online_doc", QKeySequence::UnknownKey);
   sc_main_help_report_bug = sc_pref (QCoreApplication::translate ("shortcuts", "Report Bug"), sc_main_help + ":report_bug", QKeySequence::UnknownKey);
   sc_main_help_packages = sc_pref (QCoreApplication::translate ("shortcuts", "Octave Packages"), sc_main_help + ":packages", QKeySequence::UnknownKey);

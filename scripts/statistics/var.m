@@ -292,8 +292,10 @@ function [v, m] = var (x, varargin)
       n = length (x);
       m = sum (x) ./ n;
       v = sum (abs (x - m) .^ 2) ./ (n - 1 + w);
-      if (n == 1)
+      if (n == 1 && isfinite (m))
         v = 0;
+      elseif (n == 0)
+        v = NaN (outtype);
       endif
     else
       ## Find the first non-singleton dimension.
@@ -321,7 +323,7 @@ function [v, m] = var (x, varargin)
       else
         divby0 = n == 1;
       endif
-      v(divby0) = 0;
+      v(divby0 & isfinite (m)) = 0;
     endif
 
   elseif (nvarg == 1)
@@ -348,8 +350,10 @@ function [v, m] = var (x, varargin)
         v = sum (weights .* (abs (x - m) .^ 2)) ./ sum (weights);
       else
         v = sum (weights .* (abs (x - m) .^ 2)) ./ (n - 1 + w);
-        if (n == 1)
+        if (n == 1 && isfinite (m))
           v = 0;
+        elseif (n == 0)
+          v = NaN (outtype);
         endif
       endif
 
@@ -394,7 +398,7 @@ function [v, m] = var (x, varargin)
         else
           divby0 = n == 1;
         endif
-        v(divby0) = 0;
+        v(divby0 & isfinite (m)) = 0;
       endif
     endif
 
@@ -479,8 +483,10 @@ function [v, m] = var (x, varargin)
           v = sum (weights .* (abs (x - m) .^ 2)) ./ sum (weights);
         else
           v = sum (weights .* (abs (x - m) .^ 2)) ./ (n - 1 + w);
-          if (n == 1)
+          if (n == 1 && isfinite (m))
             v = 0;
+          elseif (n == 0)
+            v = NaN (outtype);
           endif
         endif
 
@@ -533,7 +539,7 @@ function [v, m] = var (x, varargin)
           else
             divby0 = n == 1;
           endif
-          v(divby0) = 0;
+          v(divby0 & isfinite (m)) = 0;
         endif
 
         ## Inverse permute back to correct dimensions
@@ -909,6 +915,26 @@ endfunction
 %! [v, m] = var (sparse (eye (2)), [1, 3]);
 %! assert (issparse (v));
 %! assert (issparse (m));
+
+## Test a single infinite value, and no value at all
+%!assert <*69090> (var ([Inf, NaN], "omitnan"), NaN)
+%!assert <*69090> (var ([Inf, 1; NaN, 2], "omitnan"), [NaN, 0.5])
+%!assert <*69090> (var ([Inf, NaN], 1, "omitnan"), NaN)
+%!assert <*69090> (var ([-Inf, NaN], "all", "omitnan"), NaN)
+%!assert <*69090> (var ([Inf, NaN], 0, "all", "omitnan"), NaN)
+%!assert <*69090> (var ([Inf, NaN], 0, [1, 2], "omitnan"), NaN)
+%!assert <*69090> (var ([Inf; 5], 0, [2, 3]), [NaN; 0])
+%!assert <*69090> (var ([Inf, NaN; 5, NaN; 1, 3], 0, [2, 3], "omitnan"),
+%!                 [NaN; 0; 2])
+%!assert <*69090> (var (single ([Inf, NaN]), "omitnan"), single (NaN))
+%!assert <*69090> (var (sparse ([Inf, 1; NaN, 2]), "omitnan"),
+%!                 sparse ([NaN, 0.5]))
+%!assert <*69090> (var ([NaN, NaN], "all", "omitnan"), NaN)
+%!assert <*69090> (var ([NaN, NaN], 0, "all", "omitnan"), NaN)
+%!assert <*69090> (var ([NaN, NaN], 0, [1, 2], "omitnan"), NaN)
+%!assert (var ([5, NaN], "omitnan"), 0)
+%!assert (var ([5, NaN], "all", "omitnan"), 0)
+%!assert (var ([5, NaN], 0, [1, 2], "omitnan"), 0)
 
 ## Test input validation
 %!error <Invalid call> var ()

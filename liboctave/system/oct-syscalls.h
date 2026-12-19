@@ -142,7 +142,7 @@ auto capture_stderr (F fn, std::string& err_str)
     // restore stderr
     octave::unwind_action restore_stderr (
       [old_stderr] ()
-      { 
+      {
         fflush (stderr);
         dup2 (old_stderr, fileno (stderr));
         close (old_stderr);

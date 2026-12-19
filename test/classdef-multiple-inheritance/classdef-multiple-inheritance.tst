@@ -169,20 +169,36 @@
 ## testclass_4F < testclass_4A & testclass_3A
 ## testclass_4G < testclass_4A & testclass_2A & testclass_2B
 #
-## Matlab accepts testclass_4C and keeps both properties; Octave cannot.
-%!error <Octave cannot inherit properties of the same name from superclasses 'testclass_4A' and 'testclass_3B' when one is private>
+## An object of testclass_4C keeps both properties.  Dot syntax reaches the one
+## that is not private, and the methods of testclass_4A reach its own.
+%!test
 %! obj = testclass_4C ();
+%! assert (obj.testprop, 'success');
+%! assert (get_private_testprop (obj), 'private');
+%! obj.testprop = 'changed';
+%! assert (get_private_testprop (obj), 'private');
+
+%!test
+%! mc = ?testclass_4C;
+%! assert (numel (mc.PropertyList), 1);
+%! assert (mc.PropertyList.DefiningClass.Name, 'testclass_3B');
 
 %!error <property testprop: conflicting definitions in classes 'testclass_4B' and 'testclass_3B'>
 %! obj = testclass_4D ();
 
 ## A private property does not implement an abstract one, whichever superclass
-## comes first.  Octave cannot keep both.
-%!error <Octave cannot inherit properties of the same name from superclasses 'testclass_3A' and 'testclass_4A' when one is private>
+## comes first, so the class is abstract.
+%!test
 %! mc = ?testclass_4E;
+%! assert (mc.Abstract, true);
+%! assert (numel (mc.PropertyList), 1);
+%! assert (mc.PropertyList.DefiningClass.Name, 'testclass_3A');
 
-%!error <Octave cannot inherit properties of the same name from superclasses 'testclass_4A' and 'testclass_3A' when one is private>
+%!test
 %! mc = ?testclass_4F;
+%! assert (mc.Abstract, true);
+%! assert (numel (mc.PropertyList), 1);
+%! assert (mc.PropertyList.DefiningClass.Name, 'testclass_3A');
 
 ## The conflict is between the properties that are not private.
 %!error <property testprop: conflicting definitions in classes 'testclass_2A' and 'testclass_2B'>

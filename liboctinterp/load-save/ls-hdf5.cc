@@ -150,6 +150,14 @@ hdf5_fstreambase::open_create (const char *name, int mode)
 #if defined (HAVE_HDF5)
   // Open the HDF5 file NAME.  If it does not exist, create the file.
 
+  // Close every object of the file with the file, so that an error in a
+  // nested read or write, which leaves objects open, cannot keep the file
+  // open.
+
+  octave_hdf5_id fapl = H5Pcreate (H5P_FILE_ACCESS);
+  H5Pset_fclose_degree (fapl, H5F_CLOSE_STRONG);
+  octave::unwind_action close_fapl ([fapl] () { H5Pclose (fapl); });
+
 #  if defined (HAVE_HDF5_UTF8)
   const char *fname = name;
 #  else
@@ -159,15 +167,14 @@ hdf5_fstreambase::open_create (const char *name, int mode)
 #  endif
 
   if (mode & std::ios::in)
-    file_id = H5Fopen (fname, H5F_ACC_RDONLY, octave_H5P_DEFAULT);
+    file_id = H5Fopen (fname, H5F_ACC_RDONLY, fapl);
   else if (mode & std::ios::out)
     {
       if (mode & std::ios::app && H5Fis_hdf5 (fname) > 0)
-        file_id = H5Fopen (fname, H5F_ACC_RDWR, octave_H5P_DEFAULT);
+        file_id = H5Fopen (fname, H5F_ACC_RDWR, fapl);
       else
 #  if defined (HAVE_HDF5_UTF8)
-        file_id = H5Fcreate (fname, H5F_ACC_TRUNC, octave_H5P_DEFAULT,
-                             octave_H5P_DEFAULT);
+        file_id = H5Fcreate (fname, H5F_ACC_TRUNC, octave_H5P_DEFAULT, fapl);
 #  else
         {
           // Check whether file already exists
@@ -177,7 +184,7 @@ hdf5_fstreambase::open_create (const char *name, int mode)
             {
               // Use the existing file
               file_id = H5Fcreate (fname, H5F_ACC_TRUNC,
-                                   octave_H5P_DEFAULT, octave_H5P_DEFAULT);
+                                   octave_H5P_DEFAULT, fapl);
               if (file_id < 0)
                 std::ios::setstate (std::ios::badbit);
 
@@ -192,7 +199,7 @@ hdf5_fstreambase::open_create (const char *name, int mode)
             {
               // No non-ASCII characters
               file_id = H5Fcreate (name, H5F_ACC_TRUNC, octave_H5P_DEFAULT,
-                                   octave_H5P_DEFAULT);
+                                   fapl);
               if (file_id < 0)
                 std::ios::setstate (std::ios::badbit);
 
@@ -227,7 +234,7 @@ hdf5_fstreambase::open_create (const char *name, int mode)
           // Open file at final location
           ascii_fname_str = octave::sys::get_ASCII_filename (fname_str);
           ascii_fname = ascii_fname_str.c_str ();
-          file_id = H5Fopen (ascii_fname, H5F_ACC_RDWR, octave_H5P_DEFAULT);
+          file_id = H5Fopen (ascii_fname, H5F_ACC_RDWR, fapl);
         }
 #  endif
     }
@@ -1021,6 +1028,14 @@ done:
 
   if (retval > 0)
     {
+      // Earlier versions saved a Java object without its data.  Load it as [].
+      if (d->tc.isjava ())
+        {
+          warning_with_id ("Octave:load:java-unsupported",
+                           "load: a Java object was saved without its data, loading [] instead");
+          d->tc = Matrix ();
+        }
+
       // get documentation string, if any:
       int comment_length = H5Gget_comment (group_id, name, 0, nullptr);
 
@@ -1417,11 +1432,22 @@ add_hdf5_data (octave_hdf5_id loc_id, const octave_value& tc_in,
   octave_value tc;
   if (tc_in.is_classdef_object ())
     {
-      warning_with_id ("Octave:save:classdef:unsupported",
+      if (tc_in.classdef_object_value ()->is_enum_value ())
+        error ("save: saving members of the enumeration class '%s' is not supported", tc_in.class_name ().c_str ());
+
+      warning_with_id ("Octave:save:classdef-unsupported",
                        "Saving classdef objects is not supported.  "
                        "Attempting to save '%s' as struct.",
                        name.c_str ());
       tc = tc_in.classdef_object_value ()->map_value (false, false);
+    }
+  else if (tc_in.isjava ())
+    {
+      // A Java object cannot be saved.  A variable holding one is skipped
+      // before getting here, so this one is held by a struct, cell, or object.
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      tc = Matrix ();
     }
   else
     tc = tc_in;

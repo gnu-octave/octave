@@ -389,6 +389,14 @@ public:
   OCTINTERP_API tree_args_block_attribute_list *
   make_args_attribute_list (tree_identifier *attribute_name);
 
+  // Make the name of a class in a namespace, PKG.NAME.
+  OCTINTERP_API tree_identifier *
+  make_fq_class_name (token *pkg, token *dot, token *name);
+
+  // Append NAME to the name of a class in a namespace.
+  OCTINTERP_API tree_identifier *
+  append_fq_class_name (tree_identifier *id, token *dot, token *name);
+
   // Make an argument validation.
   OCTINTERP_API tree_arg_validation *
   make_arg_validation (tree_arg_size_spec *size_spec, tree_identifier *class_name, tree_arg_validation_fcns *validation_fcns, token *eq_tok = nullptr, tree_expression *default_value = nullptr);
@@ -450,7 +458,7 @@ public:
   make_classdef_enum_list (tree_classdef_enum *e);
 
   OCTINTERP_API tree_classdef_enum *
-  make_classdef_enum (tree_identifier *id, token *open_paren, tree_expression *expr, token *close_paren);
+  make_classdef_enum (tree_identifier *id, token *open_paren, tree_argument_list *args, token *close_paren);
 
   OCTINTERP_API tree_classdef_enum_list *
   append_classdef_enum (tree_classdef_enum_list *list, tree_classdef_enum *elt);
@@ -656,13 +664,26 @@ public:
   OCTINTERP_API void bison_error (const parse_exception& pe);
 
   friend OCTINTERP_API octave_value
-  parse_fcn_file (interpreter& interp, const std::string& full_file, const std::string& file, const std::string& dir_name, const std::string& dispatch_type, const std::string& package_name, bool require_file, bool force_script, bool autoload, bool relative_lookup);
+  parse_fcn_file (interpreter& interp, const std::string& full_file,
+                  const std::string& file, const std::string& dir_name,
+                  const std::string& dispatch_type,
+                  const std::string& package_name,
+                  bool require_file, bool force_script, bool autoload,
+                  bool relative_lookup);
 
-  // Thih interface allows push or pull parsers to be used
-  // equivalently, provided that the push parser also owns its input
-  // method (see below).  Alternatively, the push parser interface may
-  // use a separate run method and completely separate input from
-  // lexical analysis and parsing.
+  friend octave_value
+  parse_fcn_file_tree (interpreter& interp, const std::string& full_file,
+                       const std::string& file, const std::string& dir_name,
+                       const std::string& dispatch_type,
+                       const std::string& package_name,
+                       bool require_file, bool force_script, bool autoload,
+                       bool relative_lookup,
+                       std::shared_ptr<tree_classdef>& cdef_tree);
+
+  // Thih interface allows push or pull parsers to be used equivalently,
+  // provided that the push parser also owns its input method (see below).
+  // Alternatively, the push parser interface may use a separate run method and
+  // completely separate input from lexical analysis and parsing.
 
   virtual int run () = 0;
 

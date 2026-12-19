@@ -50,10 +50,12 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 //! Default unary class operator.
 //!
 //! @param a operand
+//! @param op operator
 //! @param opname operator name
 
 static octave_value
-oct_unop_default (const octave_value& a, const std::string& opname)
+oct_unop_default (const octave_value& a, octave_value::unary_op op,
+                  const std::string& opname)
 {
   std::string class_name = a.class_name ();
 
@@ -100,25 +102,33 @@ oct_unop_default (const octave_value& a, const std::string& opname)
                                v.parent_class_name_list ());
         }
     }
-  else
-    error ("%s method not defined for %s class", opname.c_str (),
-           class_name.c_str ());
+
+  // A member of an enumeration class derived from a built-in class, which
+  // does not define the operator, behaves as its value.
+
+  octave_value val = builtin_value_or_self (a);
+
+  if (! val.isobject ())
+    return unary_op (op, val);
+
+  error ("%s method not defined for %s class", opname.c_str (),
+         class_name.c_str ());
 }
 
 //! Helper macro to define unary class operators.
 
-#define DEF_CLASS_UNOP(opname)                 \
-  static octave_value                          \
-  oct_unop_ ## opname (const octave_value& a)  \
-  {                                            \
-    return oct_unop_default (a, #opname);      \
+#define DEF_CLASS_UNOP(opname, op)                          \
+  static octave_value                                       \
+  oct_unop_ ## opname (const octave_value& a)               \
+  {                                                         \
+    return oct_unop_default (a, octave_value::op, #opname); \
   }
 
-DEF_CLASS_UNOP (not)         // !a or ~a
-DEF_CLASS_UNOP (uplus)       // +a
-DEF_CLASS_UNOP (uminus)      // -a
-DEF_CLASS_UNOP (transpose)   //  a.'
-DEF_CLASS_UNOP (ctranspose)  //  a'
+DEF_CLASS_UNOP (not, op_not)                // !a or ~a
+DEF_CLASS_UNOP (uplus, op_uplus)            // +a
+DEF_CLASS_UNOP (uminus, op_uminus)          // -a
+DEF_CLASS_UNOP (transpose, op_transpose)    //  a.'
+DEF_CLASS_UNOP (ctranspose, op_hermitian)   //  a'
 #undef DEF_CLASS_UNOP
 
 //! Default binary class operator.
@@ -136,10 +146,13 @@ DEF_CLASS_UNOP (ctranspose)  //  a'
 //! 2.1  The superior class method is invoked.
 //! 2.2  The leftmost class method is invoked if both classes are the same
 //!      or their precedence is not defined by superiorto/inferiorto.
+//!
+//! 3.   Without such a method, a member of an enumeration class derived
+//!      from a built-in class behaves as its value.
 
 static octave_value
 oct_binop_default (const octave_value& a1, const octave_value& a2,
-                   const std::string& opname)
+                   octave_value::binary_op op, const std::string& opname)
 {
   octave::interpreter& interp = octave::__get_interpreter__ ();
 
@@ -157,8 +170,16 @@ oct_binop_default (const octave_value& a1, const octave_value& a2,
   octave_value meth = symtab.find_method (opname, dispatch_type);
 
   if (meth.is_undefined ())
-    error ("%s method not defined for %s class", opname.c_str (),
-           dispatch_type.c_str ());
+    {
+      octave_value v1 = builtin_value_or_self (a1);
+      octave_value v2 = builtin_value_or_self (a2);
+
+      if (! v1.isobject () && ! v2.isobject ())
+        return binary_op (op, v1, v2);
+
+      error ("%s method not defined for %s class", opname.c_str (),
+             dispatch_type.c_str ());
+    }
 
   octave_value_list tmp
     = interp.feval (meth.function_value (), ovl (a1, a2), 1);
@@ -171,31 +192,31 @@ oct_binop_default (const octave_value& a1, const octave_value& a2,
 
 //! Helper macro to define binary class operators.
 
-#define DEF_CLASS_BINOP(opname)                                          \
+#define DEF_CLASS_BINOP(opname, op)                                      \
   static octave_value                                                    \
   oct_binop_ ## opname (const octave_value& a1, const octave_value& a2)  \
   {                                                                      \
-    return oct_binop_default (a1, a2, #opname);                          \
+    return oct_binop_default (a1, a2, octave_value::op, #opname);        \
   }
 
-DEF_CLASS_BINOP (plus)     // a1 + a2
-DEF_CLASS_BINOP (minus)    // a1 - a2
-DEF_CLASS_BINOP (mtimes)   // a1 * a2
-DEF_CLASS_BINOP (mrdivide) // a1 / a2
-DEF_CLASS_BINOP (mpower)   // a1 ^ a2
-DEF_CLASS_BINOP (mldivide) // a1 \ a2
-DEF_CLASS_BINOP (lt)       // a1 <  a2
-DEF_CLASS_BINOP (le)       // a1 <= a2
-DEF_CLASS_BINOP (eq)       // a1 <= a2
-DEF_CLASS_BINOP (ge)       // a1 >= a2
-DEF_CLASS_BINOP (gt)       // a1 >  a2
-DEF_CLASS_BINOP (ne)       // a1 ~= a2 or a1 != a2
-DEF_CLASS_BINOP (times)    // a1 .* a2
-DEF_CLASS_BINOP (rdivide)  // a1 ./ a2
-DEF_CLASS_BINOP (power)    // a1 .^ a2
-DEF_CLASS_BINOP (ldivide)  // a1 .\ a2
-DEF_CLASS_BINOP (and)      // a1 & a2
-DEF_CLASS_BINOP (or)       // a1 | a2
+DEF_CLASS_BINOP (plus, op_add)         // a1 + a2
+DEF_CLASS_BINOP (minus, op_sub)        // a1 - a2
+DEF_CLASS_BINOP (mtimes, op_mul)       // a1 * a2
+DEF_CLASS_BINOP (mrdivide, op_div)     // a1 / a2
+DEF_CLASS_BINOP (mpower, op_pow)       // a1 ^ a2
+DEF_CLASS_BINOP (mldivide, op_ldiv)    // a1 \ a2
+DEF_CLASS_BINOP (lt, op_lt)            // a1 <  a2
+DEF_CLASS_BINOP (le, op_le)            // a1 <= a2
+DEF_CLASS_BINOP (eq, op_eq)            // a1 == a2
+DEF_CLASS_BINOP (ge, op_ge)            // a1 >= a2
+DEF_CLASS_BINOP (gt, op_gt)            // a1 >  a2
+DEF_CLASS_BINOP (ne, op_ne)            // a1 ~= a2 or a1 != a2
+DEF_CLASS_BINOP (times, op_el_mul)     // a1 .* a2
+DEF_CLASS_BINOP (rdivide, op_el_div)   // a1 ./ a2
+DEF_CLASS_BINOP (power, op_el_pow)     // a1 .^ a2
+DEF_CLASS_BINOP (ldivide, op_el_ldiv)  // a1 .\ a2
+DEF_CLASS_BINOP (and, op_el_and)       // a1 & a2
+DEF_CLASS_BINOP (or, op_el_or)         // a1 | a2
 #undef DEF_CLASS_BINOP
 
 void

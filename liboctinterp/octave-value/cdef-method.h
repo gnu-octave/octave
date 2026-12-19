@@ -185,7 +185,7 @@ public:
   //! @param[name] The name of the method.  Must be non-empty and correspond to
   //! a valid property name.  If the name is prefixed with `get.` or `set.`,
   //! then the method becomes a property get or a property set method,
-  //! respectively. 
+  //! respectively.
   cdef_method (
     const cdef_object& defining_class,
     octave_value fcn,

@@ -32,6 +32,9 @@ extern "C" {
 
 OCTAVE_API int octave_wait_for_input (int fid);
 
+// A negative timeout waits indefinitely.
+OCTAVE_API int octave_wait_for_input_with_timeout (int fid, int timeout_ms);
+
 #if defined (__cplusplus)
 }
 #endif

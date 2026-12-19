@@ -33,6 +33,7 @@
 #endif
 
 #include <fcntl.h>
+#include <unistd.h>
 
 #include "fcntl-wrappers.h"
 
@@ -40,6 +41,18 @@ int
 octave_fcntl_wrapper (int fd, int cmd, int arg)
 {
   return fcntl (fd, cmd, arg);
+}
+
+int
+octave_dup_cloexec_wrapper (int fd)
+{
+  return fcntl (fd, F_DUPFD_CLOEXEC, 3);
+}
+
+int
+octave_pipe_cloexec_wrapper (int fd[2])
+{
+  return pipe2 (fd, O_CLOEXEC | O_BINARY);
 }
 
 int

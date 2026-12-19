@@ -95,6 +95,7 @@ include bug-44940/module.mk
 include bug-45351/module.mk
 include bug-46660/module.mk
 include bug-47680/module.mk
+include bug-48682/module.mk
 include bug-48693/module.mk
 include bug-49379/module.mk
 include bug-50014/module.mk
@@ -124,6 +125,7 @@ include bug-59704/module.mk
 include bug-59937/module.mk
 include bug-60237/module.mk
 include bug-60726/module.mk
+include bug-60729/module.mk
 include bug-60882/module.mk
 include bug-61105/module.mk
 include bug-61191/module.mk
@@ -136,6 +138,7 @@ include bug-67403/module.mk
 include bug-67964/module.mk
 include class-concat/module.mk
 include classdef-breakpoints/module.mk
+include classdef-enum/module.mk
 include classdef-load-save/module.mk
 include classdef-methods/module.mk
 include classdef-methods-folder/module.mk
@@ -160,6 +163,7 @@ include jupyter-notebook/module.mk
 include load-path/module.mk
 include local-functions/module.mk
 include mex/module.mk
+include namespace-private/module.mk
 include nest/module.mk
 include pkg/module.mk
 include private-functions/module.mk

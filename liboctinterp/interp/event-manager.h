@@ -33,6 +33,7 @@
 #include <memory>
 #include <stack>
 #include <string>
+#include <vector>
 
 #include "oct-mutex.h"
 #include "octave.h"
@@ -46,6 +47,32 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 
 typedef std::function<void ()> fcn_callback;
 typedef std::function<void (interpreter&)> meth_callback;
+
+// One GUI input event.  Keep the bytes of a single keystroke or escape
+// sequence together so Readline can read its continuation.  A paste may
+// be empty when the first pasted line is just a newline.
+struct readline_input_event
+{
+  enum class kind
+  {
+    none, keys, typed_text, paste, deferred_paste, quit, end_of_input, edit_range
+  };
+
+  kind type = kind::none;
+  std::string text;
+  // IME replacements use UTF-16 units relative to the editing point.
+  // An edit_range refers to the displayed line in text.  Move point to the
+  // UTF-8 byte offset replace_from and delete replace_length bytes (zero
+  // for a mouse click).
+  int replace_from = 0;
+  int replace_length = 0;
+};
+
+struct gui_terminal_command
+{
+  std::string text;
+  bool history_row = false;
+};
 
 class execution_exception;
 class symbol_info_list;
@@ -176,6 +203,7 @@ public:
   // confirmation before another action.  Could these be reformulated
   // using the question_dialog action?
 
+  virtual void executing_finish_script (bool) { }
   virtual bool confirm_shutdown () { return true; }
 
   virtual bool prompt_new_edit_file (const std::string& /*file*/)
@@ -225,6 +253,50 @@ public:
   {
     return "";
   }
+
+  virtual void clear_command_window () { }
+
+  // The interpreter drives Readline.  Qt queues input from the console
+  // and displays edits sent back by the interpreter.
+
+  virtual void readline_begin (const std::string& /*prompt*/) { }
+
+  virtual void readline_redisplay (const std::string& /*prompt*/,
+                                   const std::string& /*line*/,
+                                   int /*point*/) { }
+
+  virtual void readline_cursor_moved (int /*point*/) { }
+
+  virtual void
+  readline_display_matches (const std::vector<std::string>& /*matches*/) { }
+
+  virtual void readline_end (const std::string& /*final_line*/, bool /*accepted*/,
+                             bool /*interrupted*/) { }
+
+  virtual bool readline_input_available (bool /*more_input*/) { return false; }
+
+  // A callback asking for a byte must leave literal pastes at the head
+  // of the queue.  Report deferred_paste so it can finish the read.
+  virtual readline_input_event readline_wait_for_input (int /*timeout_ms*/,
+                                                        bool /*defer_paste*/)
+  { return {readline_input_event::kind::end_of_input, {}}; }
+
+  // Return the next byte of keyboard input for kbhit and pause.
+  // Leave literal pastes for Readline.  Return -1 if there is no byte within
+  // TIMEOUT_MS, or 0 if the GUI is shutting down.
+  virtual int readline_read_key (int /*timeout_ms*/) { return 0; }
+
+  // True if the user interrupted Octave after the last session accepted
+  // its line.  The interpreter may handle that interrupt before it gets
+  // to the line, so it must check this before executing the line.
+
+  virtual bool readline_line_cancelled () { return false; }
+
+  virtual bool acknowledge_readline_quit () { return false; }
+
+  virtual void readline_shutdown_input () { }
+
+  virtual bool wait_for_gui_ready (int) { return true; }
 
   virtual void register_documentation (const std::string& /*file*/) { }
 
@@ -287,6 +359,8 @@ public:
   { }
 
   virtual void interpreter_interrupted () { }
+
+  virtual std::string gui_startup_directory () { return {}; }
 };
 
 //! Provides threadsafe access to octave.
@@ -349,6 +423,12 @@ public:
   // way for the GUI to queue interpreter functions for execution.
   // The queued functions are executed when the interpreter is
   // otherwise idle.
+
+  // Interpreter thread only.  Only History rows can continue a block
+  // started by another History row.
+  OCTINTERP_API void queue_gui_command (std::string text, bool history_row = false);
+  gui_terminal_command take_gui_command (bool history_only);
+  void discard_gui_history_rows ();
 
   void push_event_queue ();
   void pop_event_queue ();
@@ -526,6 +606,12 @@ public:
       return false;
   }
 
+  void executing_finish_script (bool active)
+  {
+    if (enabled ())
+      m_instance->executing_finish_script (active);
+  }
+
   bool confirm_shutdown ()
   {
     bool retval = true;
@@ -586,6 +672,88 @@ public:
       return m_instance->get_input_from_terminal (prompt);
     else
       return "";
+  }
+
+  void clear_command_window ()
+  {
+    if (enabled ())
+      m_instance->clear_command_window ();
+  }
+
+  void readline_begin (const std::string& prompt)
+  {
+    if (enabled ())
+      m_instance->readline_begin (prompt);
+  }
+
+  void readline_redisplay (const std::string& prompt,
+                           const std::string& line, int point)
+  {
+    if (enabled ())
+      m_instance->readline_redisplay (prompt, line, point);
+  }
+
+  void readline_cursor_moved (int point)
+  {
+    if (enabled ())
+      m_instance->readline_cursor_moved (point);
+  }
+
+  void readline_display_matches (const std::vector<std::string>& matches)
+  {
+    if (enabled ())
+      m_instance->readline_display_matches (matches);
+  }
+
+  void readline_end (const std::string& final_line, bool accepted = false,
+                     bool interrupted = false)
+  {
+    if (enabled ())
+      m_instance->readline_end (final_line, accepted, interrupted);
+  }
+
+  bool readline_input_available (bool more_input)
+  {
+    return enabled () && m_instance->readline_input_available (more_input);
+  }
+
+  readline_input_event readline_wait_for_input (int timeout_ms,
+                                                bool defer_paste = false)
+  {
+    if (enabled ())
+      return m_instance->readline_wait_for_input (timeout_ms, defer_paste);
+    return {readline_input_event::kind::end_of_input, {}};
+  }
+
+  int readline_read_key (int timeout_ms)
+  {
+    return enabled () ? m_instance->readline_read_key (timeout_ms) : 0;
+  }
+
+  bool readline_line_cancelled ()
+  {
+    return enabled () && m_instance->readline_line_cancelled ();
+  }
+
+  bool acknowledge_readline_quit ()
+  {
+    return enabled () && m_instance->acknowledge_readline_quit ();
+  }
+
+  void readline_shutdown_input ()
+  {
+    if (enabled ())
+      m_instance->readline_shutdown_input ();
+  }
+
+  std::string gui_startup_directory ()
+  {
+    return enabled () ? m_instance->gui_startup_directory () : std::string ();
+  }
+
+  bool wait_for_gui_ready (int timeout_ms)
+  {
+    return ! enabled () || m_instance->wait_for_gui_ready (timeout_ms);
   }
 
   bool register_documentation (const std::string& file)
@@ -704,11 +872,7 @@ public:
       m_instance->set_history (hist);
   }
 
-  void append_history (const std::string& hist_entry)
-  {
-    if (enabled ())
-      m_instance->append_history (hist_entry);
-  }
+  OCTINTERP_API void append_history (const std::string& hist_entry);
 
   void clear_history ()
   {
@@ -783,7 +947,8 @@ protected:
   // (dbcont or dbstep, for example) we pop the queue and return to
   // the previous point of execution.
 
-  std::stack<std::shared_ptr<event_queue>> m_gui_event_queue;
+  struct gui_event_queue;
+  std::stack<std::shared_ptr<gui_event_queue>> m_gui_event_queue;
 
   bool m_debugging;
   bool m_link_enabled;

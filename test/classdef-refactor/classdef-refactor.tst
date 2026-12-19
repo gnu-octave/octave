@@ -431,9 +431,9 @@
 %!   dbstop @EphemeralBreakpoints/first;
 %!   dbstop @EphemeralBreakpoints/second;
 %!   dbclear EphemeralBreakpoints;
-%!   clear EphemeralBreakpoints;
 %!   cd (olddir);
-%!   evalin ('base', 'clear all');
+%!   clear functions;  # Release the cached class constructor.
+%!   assert (isempty (meta.class.fromName ('EphemeralBreakpoints')));
 %!   assert (isempty (dbstatus ()));
 %! unwind_protect_cleanup
 %!   cd (olddir);

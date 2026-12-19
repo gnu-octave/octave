@@ -65,6 +65,9 @@
 ##
 ## @end itemize
 ##
+## Following "Semantic Versioning", @qcode{"1.2-dev"} and @qcode{"1.2-rc"}
+## will compare as less than @qcode{"1.2"}.
+##
 ## Note that version @qcode{"1.1-test2"} will compare as greater than
 ## @qcode{"1.1-test10"}.  Also, since the numeric part is compared first,
 ## @qcode{"a"} compares less than @qcode{"1a"} because the second string
@@ -111,14 +114,9 @@ function tf = compare_versions (v1, v2, operator)
     v2nochar = v2(1:v2firstchar-1);
   endif
 
-  v1n = str2double (ostrsplit (v1nochar, ".")');
-  if (all (isnan (v1n)))
-    v1n = [];
-  endif
-  v2n = str2double (ostrsplit (v2nochar, ".")');
-  if (all (isnan (v2n)))
-    v2n = [];
-  endif
+  ## send "1.2.3." to [1 2 3] rather than [1 2 3 NaN]
+  v1n = str2double (ostrsplit (v1nochar, ".", true));
+  v2n = str2double (ostrsplit (v2nochar, ".", true));
 
   if (isempty (v1n) && isempty (v1c))
     error ("compare_versions: version string V1 is not valid: %s", v1);
@@ -131,11 +129,30 @@ function tf = compare_versions (v1, v2, operator)
   v1n(end+1:maxnumlen) = 0;
   v2n(end+1:maxnumlen) = 0;
 
-  ## Assume any additional character elements would be 0,
+  ## Special case, change "1.2.3+" to "1.2.4-dev"
+  if (strcmp (v1c, "+"))
+    v1n(end) += 1;
+    v1c = "-dev";
+  endif
+  if (strcmp (v2c, "+"))
+    v2n(end) += 1;
+    v2c = "-dev";
+  endif
+  ## semver.org says to discard build info after "+" for precedence calculations
+  n = find (v1c == "+", 1);
+  if (! isempty (n))
+    v1c = v1c(1:(n-1));
+  endif
+  n = find (v2c == "+", 1);
+  if (! isempty (n))
+    v2c = v2c(1:(n-1));
+  endif
+
+  ## Assume any additional character elements would be the last ascii char,
   ## if one is longer than the other.
   maxcharlen = max ([length(v1c), length(v2c)]);
-  v1c(end+1:maxcharlen) = "\0";
-  v2c(end+1:maxcharlen) = "\0";
+  v1c(end+1:maxcharlen) = "~";
+  v2c(end+1:maxcharlen) = "~";
 
   ## Determine the operator.
   equal_op = any (operator == "=");
@@ -208,6 +225,22 @@ endfunction
 %!assert (compare_versions ("1.1.0test", "1.1.0test", "=="), true)
 %!assert (compare_versions ("1.15.0.dev", "1.9", ">="), true)
 
+## dev, alpha, beta, rc, etc version come BEFORE their version
+%!assert (compare_versions ("1.2.3", "1.2.3-dev", ">"), true)
+%!assert (compare_versions ("1.2.3-dev", "1.2.3", "<"), true)
+%!assert (compare_versions ("1.2.3-rc1", "1.2.3", "<"), true)
+%!assert (compare_versions ("1.2.3-alpha", "1.2.3", "<"), true)
+
+## comparing rc versions
+%!assert (compare_versions ("1.2.3-rc1", "1.2.3-rc2", "<"), true)
+%!xtest assert (compare_versions ("1.2.3-rc2", "1.2.3-rc10", "<"), true)
+
+## perhaps not strictly SemVer, but allow omitting the hyphen or using a dot
+## before pre-release strings (Python also allows this)
+%!assert (compare_versions ("1.15.0.dev", "1.15.0", "<"), true)
+%!assert (compare_versions ("1.2.3a", "1.2.3", "<"), true)
+%!assert (compare_versions ("1.2.3a", "1.2.3b", "<"), true)
+
 ## make sure that it won't just give true output
 %!assert (compare_versions ("1", "0", "=="), false)
 ## test arbitrarily long equality
@@ -241,3 +274,11 @@ endfunction
 %!error <cannot contain not and greater than> compare_versions ("0.1", "0.1", "!<")
 %!error <equality OPERATOR is "=="> compare_versions ("0.1", "0.1", "=")
 %!error <no valid OPERATOR> compare_versions ("0.1", "0.1", "aa")
+
+## SemVer says to drop "build metadata" following "+"
+%!assert (compare_versions ("1.2.3+x86", "1.2.3", "=="))
+## but we include a special case commonly used in Octave packages circa 2026
+%!assert (compare_versions ("1.2.3", "1.2.3+", "<"))
+%!assert (compare_versions ("1.2.3+", "1.2.3", ">"))
+%!assert (compare_versions ("1.2.3+", "1.2.4", "<"))
+%!assert (compare_versions ("1.2.3+", "1.3.0", "<"))

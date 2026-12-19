@@ -49,10 +49,8 @@ public:
 
 Q_SIGNALS:
 
-  //! Signal emitted whenever the user double-clicks a command in the
-  //! history.
-
-  void command_double_clicked (const QString& command);
+  //! Run the selected History rows in their displayed order.
+  void run_history (const QStringList& rows);
 
   //! Signal emitted whenever the user selects commands and chooses
   //! "Create script" from the popup menu.

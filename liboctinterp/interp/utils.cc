@@ -55,6 +55,7 @@
 #include "error.h"
 #include "errwarn.h"
 #include "graphics.h"
+#include "input.h"
 #include "interpreter-private.h"
 #include "interpreter.h"
 #include "lex.h"
@@ -631,8 +632,8 @@ character string.  For example:
 
 @example
 @group
-file_in_path (EXEC_PATH, "sh")
-     @xresult{} "/bin/sh"
+file_in_path ("/sbin:/bin:/usr/sbin:/usr/bin", "sh")
+   @xresult{} "/bin/sh"
 @end group
 @end example
 
@@ -1582,6 +1583,7 @@ sleep (double seconds, bool do_graphics_events)
 
   gh_manager& gh_mgr = __get_gh_manager__ ();
 
+  do_graphics_events = do_graphics_events && ! input_system::inside_gui_readline ();
   if (do_graphics_events)
     gh_mgr.unlock ();
 

@@ -15,7 +15,7 @@ include %reldir%/randlib/module.mk
 include %reldir%/slatec-err/module.mk
 include %reldir%/slatec-fn/module.mk
 
-## Start library specification 
+## Start library specification
 noinst_LTLIBRARIES += %reldir%/libexternal.la
 
 %canon_reldir%_libexternal_la_SOURCES := $(EXTERNAL_SOURCES)

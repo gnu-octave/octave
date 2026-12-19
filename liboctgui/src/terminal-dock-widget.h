@@ -26,7 +26,9 @@
 #if ! defined (octave_terminal_dock_widget_h)
 #define octave_terminal_dock_widget_h 1
 
+#include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 #include "octave-dock-widget.h"
 
@@ -53,6 +55,8 @@ public:
 
   void init_control_d_shortcut_behavior ();
 
+  void clear_command_window ();
+
   // FIXME: The next two functions could be eliminated (or combined)
   // if we had a common interface for the old and new terminal
   // widgets.
@@ -67,26 +71,42 @@ Q_SIGNALS:
 
   void settings_changed ();
 
-  // Note: the following four signals are
-  // currently only used by the new experimental terminal widget.
+  // Note: the following signals are currently only used by the new
+  // experimental terminal widget.
 
   void update_prompt_signal (const QString&);
 
-  void interpreter_output_signal (const QString&, int style = 0);
-
-  void new_command_line_signal (const QString& = QString ());
-
-  void execute_command_signal (const QString&);
+  void interpreter_output_signal (const QByteArray&, int style = 0);
 
   void get_input_from_terminal_signal (const QString& prompt);
   void finished_input_from_terminal_signal (const QString& input);
+  void clear_command_window_signal ();
+
+  // Carry edits and input between the interpreter and the console.
+  void readline_begin_signal (const QString& prompt);
+  void readline_redisplay_signal (const QString& prompt,
+                                  const QString& line, int point);
+  void readline_display_matches_signal (const QStringList& matches, int cols,
+                                        bool horizontal);
+  void readline_end_signal (const QString& final_line, bool interrupted);
+  void readline_post_key_signal (int key);
+  void readline_post_text_signal (const QString& text);
+  void readline_insert_text_signal (const QString& text, int from = 0,
+                                    int length = 0);
+  void readline_end_finished_signal ();
 
   void interpreter_event (const fcn_callback& fcn);
   void interpreter_event (const meth_callback& meth);
 
 public Q_SLOTS:
 
-  void notice_settings ();
+  void notice_settings () override;
+
+protected Q_SLOTS:
+
+  void copyClipboard () override;
+  void pasteClipboard () override;
+  void selectAll () override;
 
 private:
 

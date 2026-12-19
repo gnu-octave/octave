@@ -54,10 +54,15 @@
 ## @end table
 ##
 ## Output @var{r} is a matrix of Pearson's product moment correlation
-## coefficients for each pair of variables.
+## coefficients for each pair of variables.  A variable whose standard
+## deviation is zero or not finite, such as a constant column, has no defined
+## correlation, so its row and column of @var{r}, its diagonal element
+## included, are NaN.  For complex data, @code{@var{r}(j,i)} is the complex
+## conjugate of @code{@var{r}(i,j)}.
 ##
 ## Output @var{p} is a matrix of pair-wise p-values testing for the null
-## hypothesis of a correlation coefficient of zero.
+## hypothesis of a correlation coefficient of zero.  It cannot be computed for
+## complex data.
 ##
 ## Outputs @var{lci} and @var{hci} are matrices containing, respectively, the
 ## lower and higher bounds of the 95% confidence interval of each correlation
@@ -143,22 +148,36 @@ function [r, p, lci, hci] = corrcoef (x, varargin)
   ## Flags for calculation
   pairwise = strcmp (rows, "pairwise");
   calc_pval = nargout > 1;
+  if (calc_pval && iscomplex (x))
+    error ("corrcoef: cannot compute p-values for complex inputs");
+  endif
 
   if (isrow (x))
     x = x(:);
   endif
   [m, n] = size (x);
-  r = eye (n);
+  if (isa (x, "single"))
+    r = eye (n, "single");
+  else
+    r = eye (n);
+  endif
   if (calc_pval)
-    p = eye (n);
+    p = r;
   endif
   if (strcmp (rows, "pairwise"))
     mpw = m * ones (n);
   endif
   for i = 1:n
-    if (! pairwise && any (isnan (x(:,i))))
+    ## A variable whose standard deviation is zero or not finite, such as a
+    ## constant column, has no defined correlation, not even with itself.
+    xi = x(:,i);
+    if (pairwise)
+      xi(isnan (xi)) = [];
+    endif
+    sd = std (xi);
+    if (! (isfinite (sd) && sd > 0))
       r(i,i) = NaN;
-      if (nargout > 1)
+      if (calc_pval)
         p(i,i) = NaN;
       endif
     endif
@@ -182,7 +201,10 @@ function [r, p, lci, hci] = corrcoef (x, varargin)
       ##        here as a subfunction to corr, or see if vectorizing this
       ##        entire code allows direct usage of current cov version.
 
-      r(i,j) = r(j,i) = (cov (xi, xj) ./ (std (xi) .* std (xj)))(2);
+      c = cov (xi, xj) ./ (std (xi) .* std (xj));
+      ## For complex data, r(j,i) is the conjugate of r(i,j).
+      r(i,j) = c(1,2);
+      r(j,i) = c(2,1);
       if (calc_pval)
         df = m - 2;
         stat = sqrt (df) * r(i,j) / sqrt (1 - r(i,j)^2);
@@ -294,11 +316,46 @@ endfunction
 %! x = [1;2;3];
 %! y = [1;1;1];
 %! r = corrcoef (x, y);
-%! assert (r, [1, NaN; NaN, 1]);
+%! assert (r, [1, NaN; NaN, NaN]);
+
+## A constant or non-finite column has NaN correlations, its diagonal element
+## included; values from Matlab R2024a
+%!assert <*69058> (corrcoef ([54, 1; 54, -2; 54, 6; 54, 3]), [NaN, NaN; NaN, 1])
+%!assert <*69058> (corrcoef ([30, 1; Inf, 2; 32, 4; 34, 8]), [NaN, NaN; NaN, 1])
+%!test <*69058>
+%! x = [54, 1; 54, -2; 54, 6; 54, 3];
+%! [r, p] = corrcoef (x);
+%! assert (p, [NaN, NaN; NaN, 1]);
+%! assert (corrcoef (x, "rows", "pairwise"), [NaN, NaN; NaN, 1]);
+%! [r, p, lci, hci] = corrcoef ([30, 1; Inf, 2; 32, 4; 34, 8]);
+%! assert (lci, [NaN, NaN; NaN, 1]);
+%! assert (hci, [NaN, NaN; NaN, 1]);
+## With "pairwise", a column with a NaN still correlates with itself
+%!assert <*69058> ...
+%! (diag (corrcoef ([30, 1; NaN, 2; 32, 4; 34, 8], "rows", "pairwise")), [1; 1])
+
+## For complex data, the off-diagonal elements are conjugates
+%!test <*69058>
+%! r = corrcoef ([30 + 1i, 2; 31 + 2i, 5; 34 + 3i, 4; 37 + 4i, 8]);
+%! assert (r(2,1), 0.780720058358827 + 0.331806024802501i, 1e-14);
+%! assert (r(1,2), conj (r(2,1)));
+
+## Single input gives single outputs
+%!test <*69058>
+%! [r, p, lci, hci] = corrcoef (single ([30, 1; 32, 4; 35, 2; 38, 9]));
+%! assert (class (r), "single");
+%! assert (class (p), "single");
+%! assert (class (lci), "single");
+%! assert (class (hci), "single");
+%! x = single ([30, 1, 5; 32, 4, 1; 35, 2, 7; 38, 9, 2]);
+%! r = corrcoef (x, "rows", "pairwise");
+%! assert (class (r), "single");
 
 %!error <Invalid call> corrcoef ()
 %!error <Invalid call> corrcoef (1, 2, "alpha", 0.05, "rows", "all" , 1)
 %!error <parameter 1 must be a string> corrcoef (1, 2, 3)
+%!error <cannot compute p-values for complex inputs>
+%! [r, p] = corrcoef ([1i; 2; 4]);
 %!error <parameter "alpha" missing value> corrcoef (1, 2, "alpha")
 %!error <"alpha" must be a scalar> corrcoef (1,2, "alpha", "1")
 %!error <"alpha" must be a scalar> corrcoef (1,2, "alpha", ones (2,2))

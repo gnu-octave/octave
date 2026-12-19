@@ -377,8 +377,8 @@ function.  An example of the use of this demonstration function is
 @example
 @group
 addtwomatrices (ones (2, 2), eye (2, 2))
-      @xresult{}  2  1
-          1  2
+   @xresult{}  2  1
+       1  2
 @end group
 @end example
 
@@ -492,7 +492,7 @@ them as individual output arguments.  For example:
 @group
 [b1, b2, b3] = celldemo (@{1, [1, 2], "test"@})
 @xresult{}
-b1 =  1
+b1 = 1
 b2 =
 
    1   2
@@ -932,13 +932,13 @@ remaining arguments are all passed to the function.
 @example
 @group
 funcdemo (@@sin, 1)
-@xresult{} 0.84147
+@xresult{} 0.8415
 funcdemo (@@(x) sin (x), 1)
-@xresult{} 0.84147
+@xresult{} 0.8415
 funcdemo ("sin", 1)
-@xresult{} 0.84147
+@xresult{} 0.8415
 funcdemo (@@atan2, 1, 1)
-@xresult{} 0.78540
+@xresult{} 0.7854
 @end group
 @end example
 
@@ -1108,10 +1108,10 @@ example to work.
 mkoctfile fortrandemo.cc fortransub.f
 [b, s] = fortrandemo (1:3)
 @xresult{}
-  b = 1.00000   0.50000   0.33333
+  b = 1.0000   0.5000   0.3333
   s = There are   3 values in the input vector
 [b, s] = fortrandemo (0:3)
-error: fortrandemo: fortransub: divide by zero
+error: fortransub: divide by zero
 @end group
 @end example
 
@@ -1439,7 +1439,8 @@ then as can be seen by
 @group
 mex_funcdemo ()
 @xresult{} You called function: mex_funcdemo
-    This is the principal function
+   This is the principal function
+
 mexfunc ()
 @xresult{} You called function: mexfunc
 @end group
@@ -1513,7 +1514,7 @@ An example of its use is
 @group
 b = randn (4,1) + 1i * randn (4,1);
 all (b.^2 == mex_pow2demo (b))
-@xresult{} 1
+@xresult{} ans = 1
 @end group
 @end example
 
@@ -1572,7 +1573,7 @@ The output is identical to the oct-file version as well.
 @group
 [b1, b2, b3] = mex_celldemo (@{1, [1, 2], "test"@})
 @xresult{}
-b1 =  1
+b1 = 1
 b2 =
 
    1   2
@@ -1654,10 +1655,12 @@ An example of the behavior of this function within Octave is then
 a(1).f1 = "f11"; a(1).f2 = "f12";
 a(2).f1 = "f21"; a(2).f2 = "f22";
 b = mex_structdemo (a);
-@xresult{}  field f1(0) = f11
-    field f1(1) = f21
-    field f2(0) = f12
-    field f2(1) = f22
+@xresult{}
+field f1(0) = f11
+field f1(1) = f21
+field f2(0) = f12
+field f2(1) = f22
+
 b
 @xresult{} 2x2 struct array containing the fields:
 
@@ -1760,8 +1763,8 @@ If this code is in the file @file{mex_fevaldemo.c}, and is compiled to
 a = mex_fevaldemo ("sin", 1)
 @xresult{} Starting file mex_fevaldemo.mex
    I have 2 inputs and 1 outputs
-   I'm going to call the interpreter function sin
-   a =  0.84147
+   I'm going to call the function sin
+   a = 0.8415
 @end group
 @end example
 
@@ -2044,7 +2047,7 @@ The example above can be carried out using only Java objects:
 @example
 @group
 a = javaObject ("java.lang.Double", 1.001);
-b = javaObject ("java.math.BigDecimal", a);
+b = javaObject ("java.math.BigDecimal", 1.001);
 
 isjava (a)
 @xresult{} ans = 1
@@ -2088,7 +2091,7 @@ from within Octave.  Instead, one has to use the function
 
 @example
 @group
-java.math.BigDecimal.valueOf(1.001);                    # does not work
+java.math.BigDecimal.valueOf (1.001);                   # does not work
 javaMethod ("valueOf", "java.math.BigDecimal", 1.001);  # workaround
 @end group
 @end example
@@ -2234,7 +2237,7 @@ or in Octave:
 
 @example
 @group
-octave> javaMethod ("getProperty", "java.lang.System", "MyProperty");
+octave> javaMethod ("getProperty", "java.lang.System", "MyProperty")
 ans = 12.34
 @end group
 @end example
@@ -2273,16 +2276,18 @@ dobj = javaObject ("java.lang.Double", pi);
 fieldnames (dobj)
 @xresult{}
 @{
-  [1,1] = public static final double java.lang.Double.POSITIVE_INFINITY
-  [1,2] = public static final double java.lang.Double.NEGATIVE_INFINITY
-  [1,3] = public static final double java.lang.Double.NaN
-  [1,4] = public static final double java.lang.Double.MAX_VALUE
-  [1,5] = public static final double java.lang.Double.MIN_NORMAL
-  [1,6] = public static final double java.lang.Double.MIN_VALUE
-  [1,7] = public static final int java.lang.Double.MAX_EXPONENT
-  [1,8] = public static final int java.lang.Double.MIN_EXPONENT
-  [1,9] = public static final int java.lang.Double.SIZE
-  [1,10] = public static final java.lang.Class java.lang.Double.TYPE
+  [1,1] = POSITIVE_INFINITY
+  [1,2] = NEGATIVE_INFINITY
+  [1,3] = NaN
+  [1,4] = MAX_VALUE
+  [1,5] = MIN_NORMAL
+  [1,6] = MIN_VALUE
+  [1,7] = SIZE
+  [1,8] = PRECISION
+  [1,9] = MAX_EXPONENT
+  [1,10] = MIN_EXPONENT
+  [1,11] = BYTES
+  [1,12] = TYPE
 @}
 @end group
 @end example
@@ -2298,9 +2303,9 @@ An example of both styles is shown below.
 @group
 dobj = javaObject ("java.lang.Double", pi);
 dobj.MAX_VALUE
-@xresult{}  1.7977e+308
+@xresult{} 1.7977e+308
 java_get ("java.lang.Float", "MAX_VALUE")
-@xresult{}  3.4028e+38
+@xresult{} 3.4028e+38
 @end group
 @end example
 
@@ -2334,9 +2339,9 @@ below.
 @group
 dobj = javaObject ("java.lang.Double", pi);
 dobj.equals (3)
-@xresult{}  0
+@xresult{} 0
 javaMethod ("equals", dobj, pi)
-@xresult{}  1
+@xresult{} 1
 @end group
 @end example
 

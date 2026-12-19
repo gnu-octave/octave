@@ -28,18 +28,24 @@
 
 #include "octave-config.h"
 
-#include <queue>
 #include <memory>
+#include <mutex>
+#include <queue>
 
 #include "action-container.h"
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
+// GUI threads post actions while the interpreter runs them.
+// M_MUTEX guards every access to M_FIFO.
+// It is held only while the queue itself is manipulated, never while an
+// action runs: an action is free to post further events.
+
 class event_queue : public action_container
 {
 public:
 
-  event_queue () : m_fifo () { }
+  event_queue () : m_mutex (), m_fifo () { }
 
   OCTAVE_DISABLE_COPY_MOVE (event_queue)
 
@@ -50,13 +56,11 @@ public:
 
   void run_first ()
   {
-    if (! empty ())
-      {
-        // No leak on exception!
-        std::unique_ptr<elem> ptr (m_fifo.front ());
-        m_fifo.pop ();
-        ptr->run ();
-      }
+    // No leak on exception!
+    std::unique_ptr<elem> ptr (pop_first ());
+
+    if (ptr)
+      ptr->run ();
   }
 
   // Overload functions from action-container
@@ -66,24 +70,45 @@ public:
 
   void discard_first ()
   {
-    if (! empty ())
-      {
-        elem *ptr = m_fifo.front ();
-        m_fifo.pop ();
-        delete ptr;
-      }
+    std::unique_ptr<elem> ptr (pop_first ());
   }
 
-  std::size_t size () const { return m_fifo.size (); }
+  std::size_t size () const
+  {
+    std::lock_guard<std::mutex> lock (m_mutex);
+
+    return m_fifo.size ();
+  }
 
 protected:
 
   void add_action (elem *new_elem)
   {
+    std::lock_guard<std::mutex> lock (m_mutex);
+
     m_fifo.push (new_elem);
   }
 
+  // Detach the front element, or nullptr if the queue is empty.  Pop and
+  // test have to happen together: between a separate empty () and
+  // front (), another thread may have taken the element.
+
+  elem * pop_first ()
+  {
+    std::lock_guard<std::mutex> lock (m_mutex);
+
+    if (m_fifo.empty ())
+      return nullptr;
+
+    elem *ptr = m_fifo.front ();
+    m_fifo.pop ();
+
+    return ptr;
+  }
+
   //--------
+
+  mutable std::mutex m_mutex;
 
   std::queue<elem *> m_fifo;
 };

@@ -100,12 +100,12 @@
 ## @group
 ## test sind
 ## @xresult{}
-## PASSES 5 out of 5 tests
+## PASSES 10 out of 10 tests
 ##
 ## [n, nmax] = test ("sind")
 ## @xresult{}
-## n =  5
-## nmax =  5
+## n = 10
+## nmax = 10
 ## @end group
 ## @end example
 ##

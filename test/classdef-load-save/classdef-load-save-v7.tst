@@ -676,3 +676,129 @@
 %! unwind_protect_cleanup
 %!   delete (savefile);
 %! end_unwind_protect
+
+## An onCleanup object in a property is saved without its task
+%!testif HAVE_ZLIB
+%! warning ("off", "all", "local");
+%! obj = regular_class ();
+%! obj.a = onCleanup (@() 1);
+%! obj.b = 2;
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'obj');
+%! unwind_protect
+%!   clear obj;
+%!   load (savefile);
+%!   assert (class (obj.a), "onCleanup");
+%!   assert (evalc ("disp (obj.a)"), "onCleanup ()\n");
+%!   assert (obj.b, 2);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## A failed save leaves no file behind, and an existing file as it was.
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-v7', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%!   if (exist ([savefile, ".saving_in_progress"], "file"))
+%!     delete ([savefile, ".saving_in_progress"]);
+%!   endif
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'a');
+%! unwind_protect
+%!   a = 2;
+%!   fail ("save ('-v7', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## A failed save -append, which writes to the file in place, cuts the file
+## back to its size before the save, and removes a file it created.
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'a');
+%! unwind_protect
+%!   nbytes = dir (savefile).bytes;
+%!   fail ("save ('-v7', '-append', savefile, 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (dir (savefile).bytes, nbytes);
+%!   s = load (savefile);
+%!   assert (s, struct ("a", 1));
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+%!testif HAVE_ZLIB
+%! a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! unwind_protect
+%!   fail ("save ('-v7', '-append', savefile, 'a', 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist (savefile, "file"));
+%! unwind_protect_cleanup
+%!   if (exist (savefile, "file"))
+%!     delete (savefile);
+%!   endif
+%! end_unwind_protect
+
+## A failed save -append to a MAT-file with a subsystem data block, which is
+## written anew, leaves the file as it was.
+%!testif HAVE_ZLIB
+%! obj = regular_class ();
+%! obj.a = 1;
+%! b = failing_saveobj_class ();
+%! savefile = tempname ();
+%! save ('-v7', savefile, 'obj');
+%! unwind_protect
+%!   fail ("save ('-v7', '-append', savefile, 'b')",
+%!         "failing_saveobj_class: saveobj failed");
+%!   assert (! exist ([savefile, ".saving_in_progress"], "file"));
+%!   s = load (savefile);
+%!   assert (fieldnames (s), {"obj"});
+%!   assert (s.obj.a, 1);
+%! unwind_protect_cleanup
+%!   delete (savefile);
+%! end_unwind_protect
+
+## save -append to a link to a MAT-file with a subsystem data block, which is
+## written anew, writes the file it points to and leaves the link.
+%!testif HAVE_ZLIB; ! ispc ()
+%! obj1 = regular_class ();
+%! obj1.a = 1;
+%! obj2 = regular_class ();
+%! obj2.a = 2;
+%! target = tempname ();
+%! savefile = tempname ();
+%! save ('-v7', target, 'obj1');
+%! symlink (target, savefile);
+%! unwind_protect
+%!   save ('-v7', '-append', savefile, 'obj2');
+%!   [info, err] = lstat (savefile);
+%!   assert (err, 0);
+%!   assert (S_ISLNK (info.mode));
+%!   s = load (target);
+%!   assert (s.obj1.a, 1);
+%!   assert (s.obj2.a, 2);
+%! unwind_protect_cleanup
+%!   unlink (savefile);
+%!   delete (target);
+%! end_unwind_protect

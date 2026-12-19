@@ -85,7 +85,7 @@ Dynamic builtin function and method definition  {#macros_defun_dld}
 ==============================================
 
 When making use of the [OCT-file interface][OCT], it is desired to define
-functions or methods, than can be loaded dynamically at run time, e.g. those
+functions or methods, than can be loaded dynamically at run time, e.g., those
 are not loaded at Octave startup.
 
 [OCT]: https://www.gnu.org/software/octave/doc/interpreter/Oct_002dFiles.html

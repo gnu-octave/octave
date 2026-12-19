@@ -34,8 +34,11 @@
 #include <cstring>
 
 #include <algorithm>
+#include <chrono>
 #include <queue>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "cmd-edit.h"
 #include "file-ops.h"
@@ -61,8 +64,8 @@
 #include "octave.h"
 #include "oct-map.h"
 #include "oct-hist.h"
-#include "interpreter.h"
-#include "event-manager.h"
+#include "oct-rl-edit.h"
+#include "oct-rl-hist.h"
 #include "ovl.h"
 #include "ov-fcn-handle.h"
 #include "ov-usr-fcn.h"
@@ -71,7 +74,6 @@
 #include "pt-stmt.h"
 #include "sighandlers.h"
 #include "sysdep.h"
-#include "interpreter.h"
 #include "unwind-prot.h"
 #include "utils.h"
 #include "variables.h"
@@ -87,6 +89,601 @@ bool octave_completion_matches_called = false;
 bool Vdrawnow_requested = false;
 
 OCTAVE_BEGIN_NAMESPACE(octave)
+
+namespace
+{
+  enum class gui_readline_status { accepted, interrupted, eof, quit, closed, debugger_wakeup };
+
+  // Readline callbacks have no user-data argument.  Only the interpreter
+  // thread installs these handlers and drives the active edit.
+  struct gui_readline_session_state
+  {
+  public:
+
+    int take_key ()
+    {
+      int key = static_cast<unsigned char> (input.text[byte_index++]);
+      if (byte_index == input.text.size ())
+        {
+          input = {};
+          byte_index = 0;
+        }
+      return key;
+    }
+
+    //--------
+
+    event_manager& evmgr;
+    const std::string& prompt;
+    std::size_t stack_size;
+    std::size_t debugger_depth;
+    bool dispatching = false;
+    bool suspended = false;
+    gui_readline_draft draft {};
+
+    std::string line {};
+    gui_readline_status status = gui_readline_status::accepted;
+    bool done = false;
+    bool handler_installed = false;
+
+    readline_input_event input {};
+    std::size_t byte_index = 0;
+  };
+
+  static thread_local gui_readline_session_state *s_gui_readline_session = nullptr;
+
+  static constexpr int gui_event_interval_ms = 50;
+
+#if defined (USE_READLINE)
+  static constexpr int gui_readline_interrupt_key = 0x03;
+
+  // Keep the interrupted line in the transcript without executing it.
+  static void
+  gui_readline_interrupt (gui_readline_session_state& session)
+  {
+    const char *line = octave_rl_line_buffer ();
+
+    session.done = true;
+    session.status = gui_readline_status::interrupted;
+    session.line = line ? line : "";
+  }
+
+  static void
+  gui_readline_redisplay (void)
+  {
+    if (! s_gui_readline_session)
+      return;
+
+    // During incremental history search Readline displays the query in
+    // place of the Octave prompt and the matching entry in the line buffer.
+    const char *prompt = octave_rl_display_prompt ();
+    const char *line = octave_rl_line_buffer ();
+
+    s_gui_readline_session->evmgr.readline_redisplay
+      (prompt ? prompt : "", line ? line : "", octave_rl_point ());
+  }
+
+  static void
+  gui_readline_prep_term (int)
+  { }
+
+  static void
+  gui_readline_deprep_term (void)
+  { }
+
+  static int
+  gui_readline_key_available ()
+  {
+    if (! s_gui_readline_session)
+      return false;
+
+    const gui_readline_session_state& session = *s_gui_readline_session;
+    using kind = readline_input_event::kind;
+
+    // Optional typeahead may only take key bytes.  If a command is already
+    // waiting for its next key, a paste must also wake it so it can unwind.
+    return (session.input.type == kind::keys
+            || (session.input.type == kind::none
+                && session.evmgr.readline_input_available
+                   (octave_rl_reading_more_input ())));
+  }
+
+  static int
+  gui_readline_getc (FILE *)
+  {
+    gui_readline_session_state *session = s_gui_readline_session;
+
+    if (! session)
+      return EOF;
+
+    using kind = readline_input_event::kind;
+
+    if (session->input.type == kind::deferred_paste)
+      return EOF;
+
+    // Some commands synchronously ask Readline for another byte.  Its
+    // callback frame is live here.  Return control to the driver before
+    // processing signals or calling any interpreter event hook.
+    while (! session->done)
+      {
+        if (octave_interrupt_state > 0 || termination_signal_pending ())
+          {
+            gui_readline_interrupt (*session);
+            return EOF;
+          }
+
+        if (session->input.type == kind::none)
+          session->input = session->evmgr.readline_wait_for_input
+            (gui_event_interval_ms, true);
+
+        switch (session->input.type)
+          {
+          case kind::none:
+            break;
+
+          case kind::quit:
+            session->status = gui_readline_status::quit;
+            session->done = true;
+            return EOF;
+
+          case kind::end_of_input:
+            session->status = gui_readline_status::closed;
+            session->done = true;
+            return EOF;
+
+          case kind::deferred_paste:
+            // A search may be waiting for a quoted character.  EOF would
+            // abandon that search with its match still in the edit buffer.
+            // Supply Ctrl-G.  Even if it is quoted, the outer loop will
+            // cancel the search before inserting the queued paste.
+            return octave_rl_in_history_search () ? octave_rl_ctrl ('G') : EOF;
+
+          case kind::edit_range:
+          case kind::paste:
+            return EOF;  // The outer loop handles these edits.
+
+          case kind::typed_text:
+            if (! octave_rl_in_history_search ())
+              return EOF;  // Likewise, defer a literal UTF-8 insertion.
+            session->input.type = kind::keys;
+            [[fallthrough]];
+
+          case kind::keys:
+            {
+              int key = session->take_key ();
+              if (key == gui_readline_interrupt_key)
+                {
+                  gui_readline_interrupt (*session);
+                  return EOF;
+                }
+              return key;
+            }
+          }
+      }
+
+    return EOF;
+  }
+
+  static void
+  gui_readline_accept_line (char *line)
+  {
+    if (! s_gui_readline_session)
+      {
+        if (line)
+          std::free (line);
+        return;
+      }
+
+    if (s_gui_readline_session->done)
+      {
+        if (line)
+          std::free (line);
+        return;
+      }
+
+    if (s_gui_readline_session->handler_installed)
+      {
+        // Prevent rl_callback_read_char from implicitly starting a
+        // second readline prompt before this session has returned its
+        // accepted line to the interpreter.
+        octave_rl_callback_handler_remove ();
+        s_gui_readline_session->handler_installed = false;
+      }
+
+    if (line == nullptr)
+      {
+        // Ctrl-D on an empty line.
+        s_gui_readline_session->status = gui_readline_status::eof;
+        s_gui_readline_session->done = true;
+      }
+    else
+      {
+        s_gui_readline_session->line.assign (line);
+        std::free (line);
+        s_gui_readline_session->done = true;
+      }
+  }
+
+  static void
+  gui_readline_display_matches (char **matches, int /*num_matches*/,
+                                int /*max_length*/)
+  {
+    if (! s_gui_readline_session || ! matches)
+      return;
+
+    std::vector<std::string> match_list;
+    // matches[0] is the longest common prefix; the rest are the actual
+    // completions and the array is NULL-terminated.
+    for (int i = 1; matches[i]; i++)
+      match_list.emplace_back (matches[i]);
+
+    s_gui_readline_session->evmgr.readline_display_matches (match_list);
+  }
+
+  static gui_readline_draft
+  save_gui_edit ()
+  {
+    octave_rl_cancel_history_search ();
+    octave_rl_callback_sigcleanup ();
+    int pos = octave_where_history ();
+    return {octave_rl_line_buffer (), octave_rl_point (), octave_rl_mark (),
+            pos == octave_history_length () ? -1 : pos};
+  }
+
+  // Suspend only if an event actually opens another prompt.  Ordinary
+  // event ticks leave incremental search, prefix keys and undo intact.
+  static void
+  suspend_edit (gui_readline_session_state& edit)
+  {
+    if (! edit.dispatching)
+      throw interrupt_exception ();  // e.g., input from a completion method
+    if (edit.suspended)
+      return;
+
+    unwind_protect_var cancelling (edit.dispatching, false);
+    edit.draft = save_gui_edit ();
+    octave_rl_callback_handler_remove ();
+    edit.handler_installed = false;
+    edit.suspended = true;
+    edit.evmgr.readline_redisplay (edit.prompt, edit.draft.text, edit.draft.point);
+    edit.evmgr.readline_end (edit.draft.text);
+  }
+
+  static void
+  begin_edit (gui_readline_session_state& edit)
+  {
+    edit.evmgr.readline_begin (edit.prompt);
+    octave_rl_callback_handler_install (edit.prompt.c_str (), gui_readline_accept_line);
+    edit.handler_installed = true;
+    // A resumed edit starts a fresh Readline command and undo list.
+    octave_rl_replace_line (edit.draft.text.c_str (), 1);
+    if (edit.suspended)
+      {
+        octave_rl_restore_position (edit.draft.point, edit.draft.mark);
+        int len = octave_history_length ();
+        octave_history_set_pos (edit.draft.history_pos < 0 ? len : std::min (edit.draft.history_pos, len));
+        edit.suspended = false;
+      }
+    gui_readline_redisplay ();
+  }
+#endif
+}
+
+// Completion can call Octave code (e.g. an overloaded subsref).  A
+// drawnow or wait inside that code must leave events queued until the
+// driver is back between Readline calls.
+bool
+input_system::inside_gui_readline ()
+{
+  return s_gui_readline_session && ! s_gui_readline_session->dispatching;
+}
+
+bool
+input_system::at_suspended_gui_prompt (std::size_t stack_size)
+{
+  const gui_readline_session_state *edit = s_gui_readline_session;
+
+  return edit && edit->suspended && edit->stack_size == stack_size;
+}
+
+// Return false if Readline is still processing a command, for example
+// when a completion method tries to enter the debugger.
+
+bool
+input_system::suspend_gui_readline ()
+{
+#if defined (USE_READLINE)
+  if (inside_gui_readline ())
+    return false;
+
+  if (s_gui_readline_session)
+    suspend_edit (*s_gui_readline_session);
+#endif
+
+  return true;
+}
+
+#if defined (USE_READLINE)
+static std::string
+gui_readline_session (interpreter& interp, const std::string& prompt,
+                      input_prompt purpose, gui_readline_status& status,
+                      gui_command_prompt *commands)
+{
+  event_manager& evmgr = interp.get_event_manager ();
+  tree_evaluator& tw = interp.get_evaluator ();
+  const std::size_t saved_debug_frame = tw.debug_frame ();
+
+  gui_readline_session_state *outer = s_gui_readline_session;
+  gui_readline_session_state session {evmgr, prompt,
+                                      tw.call_stack_size (),
+                                      tw.debugger_depth ()};
+
+  if (outer)
+    suspend_edit (*outer);
+
+  // Save the previous hook values so we can restore them when the
+  // session ends.
+  auto saved_redisplay = octave_rl_get_redisplay_function ();
+  auto saved_prep = octave_rl_get_prep_term_function ();
+  auto saved_deprep = octave_rl_get_deprep_term_function ();
+  auto saved_getc = octave_rl_get_getc_function ();
+  auto saved_display = octave_rl_get_completion_display_matches_hook ();
+  auto saved_event = octave_rl_get_event_hook ();
+
+  // Distinguish Escape from the first byte of a GUI key sequence.
+  auto saved_available
+    = octave_rl_set_input_available_hook (gui_readline_key_available);
+
+  // Restore the readline hooks and active-session pointer no matter how
+  // we leave -- including if octave_rl_callback_read_char throws -- so a
+  // later session never dereferences this stack object.
+  unwind_action restore_readline
+    ([&session, outer, saved_redisplay, saved_prep,
+      saved_deprep, saved_getc, saved_display, saved_event, saved_available] ()
+     {
+       if (session.handler_installed)
+         {
+           // An interrupt or EOF can leave a history search in progress.
+           // Finish it before the next session installs its own prompt.
+           octave_rl_callback_sigcleanup ();
+           octave_rl_callback_handler_remove ();
+         }
+
+       // Input that is still pending belongs to this session.
+       octave_rl_clear_pending_input ();
+       octave_rl_replace_line ("", 1);
+
+       octave_rl_set_redisplay_function (saved_redisplay);
+       octave_rl_set_prep_term_function (saved_prep);
+       octave_rl_set_deprep_term_function (saved_deprep);
+       octave_rl_set_getc_function (saved_getc);
+       octave_rl_set_input_available_hook (saved_available);
+       octave_rl_set_completion_display_matches_hook (saved_display);
+       octave_rl_set_event_hook (saved_event);
+
+       s_gui_readline_session = outer;
+     });
+
+  octave_rl_set_redisplay_function (gui_readline_redisplay);
+  octave_rl_set_prep_term_function (gui_readline_prep_term);
+  octave_rl_set_deprep_term_function (gui_readline_deprep_term);
+  octave_rl_set_getc_function (gui_readline_getc);
+  octave_rl_set_completion_display_matches_hook (gui_readline_display_matches);
+
+  // The driver dispatches interpreter events between Readline calls.
+  octave_rl_set_event_hook (nullptr);
+
+  // Note: readline's "Display all N possibilities? (y or n)" prompt is
+  // already unreachable here.  display_matches () returns as soon as
+  // rl_completion_display_matches_hook is set, before it ever consults
+  // rl_completion_query_items, so the hook installed above receives every
+  // match list regardless of its size.  Any such query has to be
+  // implemented in gui_readline_display_matches instead.
+
+  s_gui_readline_session = &session;
+
+  if (commands && ! commands->history_continuation && commands->draft)
+    {
+      session.draft = std::move (*commands->draft);
+      commands->draft.reset ();
+      session.suspended = true;
+    }
+  begin_edit (session);
+
+  unwind_action finish_readline
+    ([&restore_readline, &evmgr, &session] ()
+     {
+       // A signal can unwind the driver between Readline calls.
+       if (! session.done && ! session.suspended && octave_interrupt_state < 0)
+         gui_readline_interrupt (session);
+
+       restore_readline.run ();
+
+       if (session.suspended)
+         return;
+
+       bool accepted = session.done && session.status == gui_readline_status::accepted;
+       bool interrupted = session.status == gui_readline_status::interrupted;
+       evmgr.readline_end (session.line, accepted, interrupted);
+       if (accepted && evmgr.readline_line_cancelled ())
+         session.status = gui_readline_status::interrupted;
+     });
+
+  using kind = readline_input_event::kind;
+  using clock = std::chrono::steady_clock;
+  auto interval = std::chrono::milliseconds (gui_event_interval_ms);
+  auto next_events = clock::now () + interval;
+  while (! session.done)
+    {
+      octave_quit ();
+      // Finish the bytes of a single Qt key (such as Left) before an event
+      // can suspend the edit and cancel Readline's partial key sequence.
+      bool quit_requested = session.input.type == kind::quit;
+      if (quit_requested || (session.byte_index == 0 && clock::now () >= next_events))
+        {
+          if (quit_requested)
+            session.input = {};
+
+          try
+            {
+              unwind_protect_var dispatch (session.dispatching, true);
+              interp.get_input_system ().run_gui_input_events (quit_requested);
+            }
+          catch (const quit_debug_exception&)
+            {
+              // Quit the callback without unwinding the main parser or
+              // losing a pending continuation line.
+              if (purpose != input_prompt::main)
+                throw;
+
+              interp.recover_from_exception ();
+            }
+
+          if (command_editor::interrupt (false) && tw.in_debug_repl ())
+            session.status = gui_readline_status::debugger_wakeup;
+
+          if (session.status == gui_readline_status::debugger_wakeup)
+            {
+              if (purpose == input_prompt::debugger)
+                throw debugger_prompt_wakeup ();
+
+              // Return an empty line to input() so Octave cleanup code runs.
+              // Only wake a suspended edit belonging to this debugger.
+              if (outer && outer->debugger_depth == session.debugger_depth)
+                outer->status = session.status;
+
+              break;
+            }
+
+          if (session.suspended)
+            {
+              // A nested step may have selected a different debug frame.
+              tw.debug_frame (saved_debug_frame);
+
+              // Resuming an edit bypasses the usual pre-input updates.
+              if (! tw.in_debug_repl ())
+                evmgr.exit_debugger_event ();
+
+              evmgr.set_workspace ();
+              begin_edit (session);
+            }
+
+          if (commands && (! commands->history_continuation || ! *octave_rl_line_buffer ()))
+            {
+              auto submitted = evmgr.take_gui_command (commands->history_continuation);
+              if (! submitted.text.empty ())
+                {
+                  if (! commands->history_continuation)
+                    commands->draft = save_gui_edit ();
+
+                  session.line = std::move (submitted.text);
+                  if (submitted.history_row)
+                    commands->history_continuation = true;
+                  else
+                    commands->command = session.line;
+                  session.done = true;
+                  break;
+                }
+            }
+          next_events = clock::now () + interval;
+        }
+
+      if (session.input.type == kind::none
+          || session.input.type == kind::deferred_paste)
+        {
+          auto remaining = std::chrono::ceil<std::chrono::milliseconds>
+            (next_events - clock::now ());
+          session.input = evmgr.readline_wait_for_input
+            (std::max<long long> (0, remaining.count ()));
+        }
+
+      if (session.input.type == kind::none || session.input.type == kind::quit)
+        continue;
+
+      if (session.input.type == kind::end_of_input)
+        {
+          session.status = gui_readline_status::closed;
+          break;
+        }
+
+      if (session.input.type == kind::typed_text
+          && octave_rl_in_history_search ())
+        session.input.type = kind::keys;
+
+      if (session.input.type == kind::keys)
+        {
+          int key = session.take_key ();
+          if (key == gui_readline_interrupt_key)
+            gui_readline_interrupt (session);
+          else
+            {
+              octave_rl_stuff_char (key);
+              do
+                octave_rl_callback_read_char ();
+              while (! session.done && octave_rl_callback_unfinished ());
+            }
+        }
+      else if (session.input.type == kind::edit_range)
+        {
+          // Mouse positions and selections refer to the displayed line.
+          // Earlier queued input may already have changed it.
+          if (! octave_rl_in_history_search ()
+              && session.input.text == octave_rl_line_buffer ())
+            {
+              int start = session.input.replace_from;
+              octave_rl_callback_sigcleanup ();
+              octave_rl_delete_text (start, start + session.input.replace_length);
+              if (session.input.replace_length)
+                gui_readline_redisplay ();
+              else
+                evmgr.readline_cursor_moved (start);
+            }
+          session.input = {};
+        }
+      else
+        {
+          // A paste edits the pre-search line.  Readline may still refer
+          // to its old line buffer until it has processed the cancellation.
+          if (session.input.type == kind::paste)
+            {
+              octave_rl_cancel_history_search ();
+              if (octave_rl_in_history_search ())
+                error ("could not cancel Readline history search for paste");
+            }
+
+          // Neither this text nor the key after it, such as the newline of
+          // a paste, may complete a pending key sequence, quoted insert, or
+          // numeric argument.
+          octave_rl_callback_sigcleanup ();
+
+          // Keep a pasted newline with its text until the edit is applied.
+          // A physical Ctrl-J remains a keystroke available to kbhit.
+          bool submit = (session.input.type == kind::paste
+                         && ! session.input.replace_from
+                         && ! session.input.replace_length
+                         && session.input.text.ends_with ('\n'));
+          if (submit)
+            session.input.text.pop_back ();
+
+          if (session.input.replace_from || session.input.replace_length)
+            octave_rl_replace_text (session.input.text.c_str (),
+                                    session.input.replace_from,
+                                    session.input.replace_length);
+          else
+            octave_rl_insert_text (session.input.text.c_str ());
+          session.input = {};
+          if (submit)
+            session.input = {kind::keys, "\n"};
+          gui_readline_redisplay ();
+        }
+    }
+
+  finish_readline.run ();
+
+  status = session.status;
+  return session.line;
+}
+#endif
 
 static std::string
 quoting_filename (const std::string& text, int, char quote)
@@ -655,6 +1252,14 @@ std::string
 input_system::interactive_input (const std::string& s, bool& eof,
                                  bool interactive)
 {
+  return interactive_input (s, eof, interactive ? input_prompt::user
+                                                : input_prompt::terminal);
+}
+
+std::string
+input_system::interactive_input (const std::string& s, bool& eof,
+                                 input_prompt purpose)
+{
   Vlast_prompt_time.stamp ();
 
   if (Vdrawnow_requested && m_interpreter.interactive ())
@@ -683,7 +1288,7 @@ input_system::interactive_input (const std::string& s, bool& eof,
         return "\n";
     }
 
-  return gnu_readline (s, eof, interactive);
+  return gnu_readline (s, eof, purpose);
 }
 
 // If the user simply hits return, this will produce an empty matrix.
@@ -781,34 +1386,103 @@ input_system::clear_input_event_hooks ()
   m_input_event_hook_functions.clear ();
 }
 
+gui_command_prompt *&
+input_system::command_prompt ()
+{
+  static thread_local gui_command_prompt *prompt = nullptr;
+  return prompt;
+}
+
 void
 input_system::run_input_event_hooks ()
 {
-  m_input_event_hook_functions.run ();
+  m_input_event_hook_functions.run ({}, ! s_gui_readline_session);
+}
+
+void
+input_system::run_gui_input_events (bool quit_requested)
+{
+  try
+    {
+      octave_quit ();
+      // A normal close can run finish.m.  Keep the edit live if it vetoes,
+      // and let it suspend the edit if it asks a question of its own.
+      if (quit_requested && m_interpreter.get_event_manager ().acknowledge_readline_quit ())
+        m_interpreter.quit (0, false, false);
+      command_editor::run_event_hooks ();
+    }
+  catch (const execution_exception& ee)
+    {
+      m_interpreter.handle_exception (ee);
+    }
+}
+
+void
+input_system::wait_for_gui_ready ()
+{
+  event_manager& evmgr = m_interpreter.get_event_manager ();
+  bool ready;
+  do
+    {
+      ready = evmgr.wait_for_gui_ready (gui_event_interval_ms);
+      // Give startup files the Command Window size known when the GUI
+      // signaled readiness.  The window manager may resize it later.
+      try
+        {
+          run_gui_input_events ();
+        }
+      catch (const interrupt_exception&)
+        {
+          m_interpreter.recover_from_exception ();
+        }
+    }
+  while (! ready);
 }
 
 std::string
-input_system::gnu_readline (const std::string& s, bool& eof, bool interactive)
+input_system::gnu_readline (const std::string& s, bool& eof,
+                            [[maybe_unused]] input_prompt purpose)
 {
   octave_quit ();
 
   eof = false;
-
-  application *app = nullptr;
-  if (interactive && application::is_gui_running ()) 
-    app = application::app ();
-
   std::string retval;
-  if (app && app->experimental_terminal_widget ())
+#if defined (USE_READLINE)
+  if (purpose == input_prompt::main || purpose == input_prompt::debugger
+      || (purpose == input_prompt::user && m_interpreter.experimental_terminal_widget ()
+          && application::is_gui_running ()))
     {
-      // With the experimental terminal widget, use signals to write to output
-      // and to read from input instead of using readline to avoid deadlocks
-      // between the GUI thread and readline.
-      event_manager& evmgr = m_interpreter.get_event_manager ();
-
-      retval = evmgr.get_input_from_terminal (s);
+      auto *commands = (purpose == input_prompt::main || purpose == input_prompt::debugger)
+                       ? std::exchange (command_prompt (), nullptr) : nullptr;
+      for (;;)
+        {
+          gui_readline_status status;
+          retval = gui_readline_session (m_interpreter, s, purpose, status, commands);
+          if (status == gui_readline_status::closed)
+            m_interpreter.quit (0, true);
+          octave_quit ();
+          if (status == gui_readline_status::interrupted)
+            throw interrupt_exception ();
+          if (status == gui_readline_status::quit)
+            {
+              // A close received inside getc must unwind Readline first.
+              if (m_interpreter.get_event_manager ().acknowledge_readline_quit ())
+                m_interpreter.quit (0, false, false);
+            }
+          else if (status == gui_readline_status::eof && purpose == input_prompt::main)
+            m_interpreter.quit (0);
+          else
+            {
+              eof = status == gui_readline_status::eof;
+              if (commands && commands->history_continuation)
+                command_prompt () = commands;
+              break;
+            }
+          // A vetoed quit resumes this reader, including a pending PS2.
+        }
     }
   else
+#endif
     retval = command_editor::readline (s, eof);
 
   if (! eof && retval.empty ())
@@ -818,7 +1492,7 @@ input_system::gnu_readline (const std::string& s, bool& eof, bool interactive)
 }
 
 std::string
-base_reader::octave_gets (const std::string& prompt, bool& eof)
+base_reader::octave_gets (const std::string& prompt, bool& eof, input_prompt purpose)
 {
   octave_quit ();
 
@@ -833,6 +1507,9 @@ base_reader::octave_gets (const std::string& prompt, bool& eof)
 
   event_manager& evmgr = m_interpreter.get_event_manager ();
 
+  if (purpose == input_prompt::terminal && tw.in_debug_repl ()
+      && m_interpreter.experimental_terminal_widget () && application::is_gui_running ())
+    purpose = input_prompt::debugger;
   if (m_interpreter.interactive ())
     {
       if (! tw.in_debug_repl ())
@@ -855,7 +1532,9 @@ base_reader::octave_gets (const std::string& prompt, bool& eof)
 
   octave_diary << prompt;
 
-  retval = input_sys.interactive_input (prompt, eof);
+  auto *commands = ((purpose == input_prompt::main || purpose == input_prompt::debugger)
+                    ? input_system::command_prompt () : nullptr);
+  retval = input_sys.interactive_input (prompt, eof, purpose);
 
   // There is no need to update the load_path cache if there is no
   // user input.
@@ -899,6 +1578,11 @@ base_reader::octave_gets (const std::string& prompt, bool& eof)
   if (m_interpreter.interactive ())
     evmgr.post_input_event ();
 
+  // The REPL evaluates a submitted source as one complete program.  Its
+  // interactive parser has no line to consume for this turn.
+  if (commands && ! commands->command.empty ())
+    return "\n";
+
   return retval;
 }
 
@@ -906,8 +1590,8 @@ class terminal_reader : public base_reader
 {
 public:
 
-  terminal_reader (interpreter& interp)
-    : base_reader (interp), m_eof (false), m_input_queue ()
+  terminal_reader (interpreter& interp, input_prompt purpose)
+    : base_reader (interp), m_purpose (purpose), m_eof (false), m_input_queue ()
   { }
 
   std::string get_input (const std::string& prompt, bool& eof);
@@ -918,6 +1602,7 @@ public:
 
 private:
 
+  input_prompt m_purpose;
   bool m_eof;
   std::queue<std::string> m_input_queue;
 
@@ -974,8 +1659,8 @@ private:
   static const std::string s_in_src;
 };
 
-input_reader::input_reader (interpreter& interp)
-  : m_rep (new terminal_reader (interp))
+input_reader::input_reader (interpreter& interp, input_prompt purpose)
+  : m_rep (new terminal_reader (interp, purpose))
 { }
 
 input_reader::input_reader (interpreter& interp, FILE *file)
@@ -1009,9 +1694,15 @@ terminal_reader::get_input (const std::string& prompt, bool& eof)
 
   eof = false;
 
-  if (m_input_queue.empty ())
+  if (! m_input_queue.empty ())
     {
-      std::string input = octave_gets (prompt, m_eof);
+      // A buffered paste can supply the first line of a new command.
+      // Any subsequent GUI read in this parse is a continuation.
+      input_system::command_prompt () = nullptr;
+    }
+  else
+    {
+      std::string input = octave_gets (prompt, m_eof, m_purpose);
 
       std::size_t len = input.size ();
 

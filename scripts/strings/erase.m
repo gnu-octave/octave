@@ -37,16 +37,22 @@
 ## ## string, single pattern
 ## erase ("Hello World!", " World")
 ##     @xresult{} "Hello!"
+## @end group
 ##
+## @group
 ## ## cellstr, single pattern
 ## erase (@{"Hello", "World!"@}, "World")
 ##     @xresult{} @{"Hello", "!"@}
+## @end group
 ##
+## @group
 ## ## string, multiple patterns
 ## erase ("The Octave interpreter is fabulous", ...
 ##        @{"interpreter ", "The "@})
 ##     @xresult{} "Octave is fabulous"
+## @end group
 ##
+## @group
 ## ## cellstr, multiple patterns
 ## erase (@{"The ", "Octave interpreter ", "is fabulous"@}, ...
 ##        @{"interpreter ", "The "@})

@@ -45,7 +45,30 @@ function print_usage (name)
       error ("Octave:invalid-context", "print_usage: invalid function\n");
     endif
     fullname = evalin ("caller", 'mfilename ("fullpath")');
-    if (strcmp (fullname(end-length (name)+1:end), name))
+    ## A classdef file is named after its class, not after the methods
+    ## defined in it, so ask for the method or the constructor by name.
+    [fdir, fname] = fileparts (fullname);
+    fdirs = strsplit (fdir, {"/", "\\"});
+    in_private = strcmp (fdirs{end}, "private");
+    if (strncmp (fdirs{end}, "@", 1))
+      fdirs(end) = [];
+    endif
+    clsname = fname;
+    while (! isempty (fdirs) && strncmp (fdirs{end}, "+", 1))
+      clsname = [fdirs{end}(2:end) "." clsname];
+      fdirs(end) = [];
+    endwhile
+    if (! isempty (fname) && ! in_private
+        && ! isempty (meta.class.fromName (clsname)))
+      fullname = [clsname "." name];
+      ## A constructor without help text of its own shows the class help.
+      if (strcmp (name, fname))
+        text = get_help_text (fullname);
+        if (strncmp (text, "undocumented constructor: ", 26))
+          fullname = clsname;
+        endif
+      endif
+    elseif (strcmp (fullname(end-length (name)+1:end), name))
       fullname = [fullname ".m"];
     endif
   elseif (! ischar (name))

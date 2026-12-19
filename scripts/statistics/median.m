@@ -418,7 +418,7 @@ function m = median (x, varargin)
   else
     ## dense: use nth_element for O(n) selection
     if (omitnan)
-      ## Ignore any NaN's in data. 
+      ## Ignore any NaN's in data.
       ## Each operating vector might have a different number of non-NaN data points.
       if (isvector (x))
         ## Checks above ensure either dim1 or dim2 vector

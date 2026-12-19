@@ -119,10 +119,7 @@ public:
 
   std::string find_private_fcn (const std::string& dir,
                                 const std::string& fcn,
-                                const std::string& pack_name = "")
-  {
-    return get_package (pack_name).find_private_fcn (dir, fcn);
-  }
+                                const std::string& pack_name = "");
 
   std::string find_fcn_file (const std::string& fcn,
                              const std::string& pack_name = "")

@@ -34,6 +34,7 @@
 #include "ovl.h"
 #include "ov.h"
 #include "ov-fcn-handle.h"
+#include "unwind-prot.h"
 #include "variables.h"
 
 OCTAVE_BEGIN_NAMESPACE(octave)
@@ -51,6 +52,16 @@ public:
   virtual bool is_valid () const { return false; }
 
   virtual void eval (const octave_value_list&) { }
+
+private:
+
+  friend class hook_function;
+
+  // True while "hook_function::eval" is running this hook.  If the hook
+  // opens a nested GUI prompt (input, keyboard, etc...), that prompt
+  // runs the input event hooks again; "eval (args, false)" then skips
+  // this hook instead of re-entering it, and the other hooks still run.
+  bool m_running = false;
 };
 
 class hook_function
@@ -76,9 +87,13 @@ public:
 
   bool is_valid () const { return m_rep->is_valid (); }
 
-  void eval (const octave_value_list& initial_args)
+  void eval (const octave_value_list& initial_args, bool allow_reentry = true)
   {
-    m_rep->eval (initial_args);
+    if (allow_reentry || ! m_rep->m_running)
+      {
+        unwind_protect_var active (m_rep->m_running, true);
+        m_rep->eval (initial_args);
+      }
   }
 
 private:
@@ -187,7 +202,8 @@ public:
 
   void erase (iterator p) { m_fcn_map.erase (p); }
 
-  void run (const octave_value_list& initial_args = octave_value_list ())
+  void run (const octave_value_list& initial_args = octave_value_list (),
+            bool allow_reentry = true)
   {
     auto p = m_fcn_map.begin ();
 
@@ -196,12 +212,13 @@ public:
         std::string hook_fcn_id = p->first;
         hook_function hook_fcn = p->second;
 
-        auto q = p++;
-
         if (hook_fcn.is_valid ())
-          hook_fcn.eval (initial_args);
+          hook_fcn.eval (initial_args, allow_reentry);
         else
-          m_fcn_map.erase (q);
+          m_fcn_map.erase (p);
+
+        // The callback or a nested prompt may have removed any entry.
+        p = m_fcn_map.upper_bound (hook_fcn_id);
       }
   }
 

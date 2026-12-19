@@ -64,6 +64,45 @@
 ## The @ form applies only to a class which really is in an @ directory.
 %!error <not found> help ("@PlainCls/zorkify")
 
+## which finds the file of a member written in any of the ways that help
+## accepts, so that help can print it (bug #68965).
+%!assert <*68965> (which ("PlainCls/zorkify"), which ("PlainCls"))
+%!assert <*68965> (which ("PlainCls>zorkify"), which ("PlainCls"))
+%!assert <*68965> (which ("PlainCls/zcount"), which ("PlainCls"))
+%!assert <*68965> (which ("pk.NsCls/m1"), which ("pk.NsCls"))
+%!assert <*68965> (which ("pk.NsCls>pcount"), which ("pk.NsCls"))
+%!assert <*68965> (which ("oldC.om"), which ("@oldC/om"))
+%!assert <*68965> (which ("oldC/om"), which ("@oldC/om"))
+%!assert <*68965> (which ("oldC>om"), which ("@oldC/om"))
+%!assert <*68965> (which ("AtCls.ameth"),
+%!                 file_in_loadpath (fullfile ("@AtCls", "ameth.m")))
+%!assert <*68965> (which ("subfun>helper"), which ("subfun"))
+%!assert <*68965> (which ("subfun>nosuchlocalfunction"), "")
+%!assert <*68965> (which ("subfun/helper"), "")
+
+## which also finds a method defined in the classdef file of an @ directory
+## through the @ form, as Matlab does, and reports that file.  help does not,
+## as in Matlab.
+%!assert (which ("@AtCls/inmeth"),
+%!        file_in_loadpath (fullfile ("@AtCls", "AtCls.m")))
+%!assert (which ("@AtCls/nosuchmethod"), "")
+%!error <not found> help ("@AtCls/inmeth")
+
+## @CLASS/CLASS names a classdef class stored in @CLASS, and only such a class.
+%!assert (which ("@AtCls/AtCls"),
+%!        file_in_loadpath (fullfile ("@AtCls", "AtCls.m")))
+%!assert (! isempty (strfind (help ("@AtCls/AtCls"), "deltaword")))
+%!assert (which ("@PlainCls/PlainCls"), "")
+%!error <not found> help ("@PlainCls/PlainCls")
+
+## help prints the file a member comes from, however the member is written.
+%!test <*68965>
+%! str = evalc ("help oldC.om");
+%! assert (! isempty (strfind (str, "is a function from the file")));
+%!test <*68965>
+%! str = evalc ("help subfun>helper");
+%! assert (! isempty (strfind (str, "is a function from the file")));
+
 ## Asking for help on a member must leave the class working.  A name of the
 ## form CLASS>MEMBER used to reparse the class file and discard every method
 ## the class had.
@@ -77,3 +116,34 @@
 %! assert (zorkify (PlainCls ()), 0);
 %! fail ('help ("PlainCls>nosuchmember")');
 %! assert (zorkify (PlainCls ()), 0);
+
+## A method in a file of its own keeps that file once its class is loaded,
+## both before and after the method is first called (bug #68965).
+%!test <*68965>
+%! file = file_in_loadpath (fullfile ("@AtCls", "ameth.m"));
+%! obj = AtCls ();
+%! assert (which ("AtCls.ameth"), file);
+%! assert (which ("@AtCls/ameth"), file);
+%! assert (! isempty (strfind (evalc ("help AtCls.ameth"), file)));
+%! assert (ameth (obj), 1);
+%! assert (which ("AtCls.ameth"), file);
+
+## Neither form depends on whether the class is loaded.  The @ form names only
+## a class stored in an @ directory.
+%!test
+%! obj = AtCls ();
+%! assert (which ("@AtCls/inmeth"),
+%!         file_in_loadpath (fullfile ("@AtCls", "AtCls.m")));
+%! obj = PlainCls ();
+%! assert (which ("@PlainCls/zorkify"), "");
+
+## Asking for help on @CLASS/CLASS must leave a loaded class working.  For a
+## class which declares no method in a file of its own, this used to read the
+## classdef file again and discard every method the class had.
+%!test
+%! obj = AtInline ();
+%! assert (imeth (obj), 4);
+%! assert (! isempty (strfind (help ("@AtInline/AtInline"), "tangoword")));
+%! assert (imeth (AtInline ()), 4);
+%! assert (which ("@AtInline/AtInline"),
+%!         file_in_loadpath (fullfile ("@AtInline", "AtInline.m")));

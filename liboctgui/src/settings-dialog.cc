@@ -74,8 +74,10 @@
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
-settings_dialog::settings_dialog (QWidget *p, const QString& desired_tab)
-  : QDialog (p), Ui::settings_dialog ()
+settings_dialog::settings_dialog (QWidget *p, const QString& desired_tab,
+                                  bool experimental_terminal_widget)
+  : QDialog (p), Ui::settings_dialog (),
+    m_experimental_terminal_widget (experimental_terminal_widget)
 {
   setupUi (this);
 
@@ -382,6 +384,9 @@ settings_dialog::read_settings (bool first)
   terminal_cursorUseForegroundColor->setChecked (settings.bool_value (cs_cursor_use_fgcol));
   terminal_focus_command->setChecked (settings.bool_value (cs_focus_cmd));
   terminal_print_dbg_location->setChecked (settings.bool_value (cs_dbg_location));
+  terminal_wrap_lines->setChecked (settings.bool_value (cs_wrap_lines));
+  // Only the QScintilla command window can stop wrapping.
+  terminal_wrap_lines->setVisible (m_experimental_terminal_widget);
 
   QString cursor_type = settings.string_value (cs_cursor);
 
@@ -403,22 +408,12 @@ settings_dialog::read_settings (bool first)
 
   if (first)
     read_terminal_colors ();
+
+  bool second_mode = settings.bool_value (cs_color_mode);
+  if (m_terminal_color_mode->isChecked () == second_mode)
+    update_terminal_colors ();
   else
-    {
-      QCheckBox *cb_color_mode
-        = terminal_colors_box->findChild<QCheckBox *> (cs_color_mode.settings_key ());
-      bool sec_color_mode = settings.bool_value (cs_color_mode);
-      if (cb_color_mode->isChecked () == sec_color_mode)
-        {
-          // color mode does not change, update colors manually
-          update_terminal_colors ();
-        }
-      else
-        {
-          // toggling check-state calls related slot updating colors
-          cb_color_mode->setChecked (sec_color_mode);
-        }
-    }
+    m_terminal_color_mode->setChecked (second_mode);  // Also updates colors.
 
   // file browser
   if (first)
@@ -1358,6 +1353,7 @@ settings_dialog::write_changed_settings ()
   settings.setValue (cs_cursor_use_fgcol.settings_key (), terminal_cursorUseForegroundColor->isChecked ());
   settings.setValue (cs_focus_cmd.settings_key (), terminal_focus_command->isChecked ());
   settings.setValue (cs_dbg_location.settings_key (), terminal_print_dbg_location->isChecked ());
+  settings.setValue (cs_wrap_lines.settings_key (), terminal_wrap_lines->isChecked ());
   settings.setValue (cs_hist_buffer.settings_key (), terminal_history_buffer->value ());
   write_terminal_colors ();
 
@@ -1365,7 +1361,10 @@ settings_dialog::write_changed_settings ()
   QString cursor_type;
   unsigned int cursor_int = terminal_cursorType->currentIndex ();
   if ((cursor_int > 0) && (cursor_int < cs_cursor_types.size ()))
-    cursor_type = QString (cs_cursor_types[cursor_int].data ());
+    {
+      const std::string_view name = cs_cursor_types[cursor_int];
+      cursor_type = QString::fromUtf8 (name.data (), name.size ());
+    }
   else
     cursor_type = cs_cursor.def ().toString ();
 
@@ -1596,117 +1595,130 @@ settings_dialog::write_workspace_colors ()
 void
 settings_dialog::read_terminal_colors ()
 {
-  gui_settings settings;
+  QGridLayout *grid = new QGridLayout (terminal_colors_box);
+  m_terminal_color_mode = new QCheckBox (tr (settings_color_modes.toStdString ().data ()));
+  m_terminal_color_mode->setToolTip (tr (settings_color_modes_tooltip.toStdString ().data ()));
+  m_terminal_color_mode->setObjectName (cs_color_mode.settings_key ());
+  grid->addWidget (m_terminal_color_mode, 0, 0);
 
-  QGridLayout *style_grid = new QGridLayout ();
-  QVector<QLabel *> description (cs_colors_count);
-  QVector<color_picker *> color (cs_colors_count);
+  QPushButton *reload = new QPushButton (tr (settings_reload_colors.toStdString ().data ()));
+  reload->setToolTip (tr (settings_reload_colors_tooltip.toStdString ().data ()));
+  grid->addWidget (reload, 1, 0);
 
-  int mode = settings.int_value (cs_color_mode);
-
-  QCheckBox *cb_color_mode = new QCheckBox (tr (settings_color_modes.toStdString ().data ()));
-  cb_color_mode->setToolTip (tr (settings_color_modes_tooltip.toStdString ().data ()));
-  cb_color_mode->setChecked (mode == 1);
-  cb_color_mode->setObjectName (cs_color_mode.settings_key ());
-  style_grid->addWidget (cb_color_mode, 0, 0);
-
-  QPushButton *pb_reload_default_colors = new QPushButton (tr (settings_reload_colors.toStdString ().data ()));
-  pb_reload_default_colors->setToolTip (tr (settings_reload_colors_tooltip.toStdString ().data ()));
-  style_grid->addWidget (pb_reload_default_colors, 1, 0);
-
-  int column = 1;               // column 0 is for the color mode checkbox
-  const int color_columns = 2;  // place colors in so many columns
-  int row = 0;
-  for (unsigned int i = 0; i < cs_colors_count; i++)
+  auto add_color = [grid] (int row, int column, const QString& name, const gui_pref& pref)
     {
-      description[i] = new QLabel ("    "
-                                   + tr (cs_color_names.at (i).toStdString ().data ()));
-      description[i]->setAlignment (Qt::AlignRight);
-      QColor setting_color = settings.color_value (cs_colors[i], mode);
-      color[i] = new color_picker (setting_color);
-      color[i]->setObjectName (cs_colors[i].settings_key ());
-      color[i]->setMinimumSize (30, 10);
-      style_grid->addWidget (description[i], row, 2*column);
-      style_grid->addWidget (color[i], row, 2*column+1);
-      if (++column > color_columns)
+      QString text = tr (name.toUtf8 ().constData ());
+      QLabel *clabel = new QLabel (text);
+      clabel->setContentsMargins (2 * clabel->fontMetrics ().averageCharWidth (), 0, 0, 0);
+      color_picker *color = new color_picker ();
+      color->setObjectName (pref.settings_key ());
+      color->setAccessibleName (text);
+      color->setMinimumSize (30, 10);
+      grid->addWidget (clabel, row, column, Qt::AlignRight);
+      grid->addWidget (color, row, column + 1);
+      return color;
+    };
+
+  // Keep the two-column layout for the legacy terminal.  For QScintilla
+  // put the shared colors on the left and the text colors on the right.
+  int columns = m_experimental_terminal_widget ? 1 : 2;
+  for (unsigned int i = 0; i < cs_colors_count; i++)
+    m_terminal_colors[i] = add_color (i / columns, 1 + 2 * (i % columns),
+                                      cs_color_names.at (i), cs_colors[i]);
+
+  if (m_experimental_terminal_widget)
+    {
+      for (int i = 0; i < cs_text_colors_count; i++)
         {
-          style_grid->setColumnStretch (3*column, 10);
-          row++;
-          column = 1;
+          color_picker *color = add_color (i, 3, cs_text_color_names.at (i), cs_text_colors[0][i]);
+          QCheckBox *automatic = new QCheckBox (tr ("Automatic"));
+          automatic->setAccessibleName (tr ("%1 automatic").arg (color->accessibleName ()));
+          automatic->setToolTip (i == cs_prompt ? tr ("Blend the foreground and background colors")
+                                 : i == cs_error ? tr ("Blend red with the foreground color")
+                                 : tr ("Use the foreground color"));
+          grid->addWidget (automatic, i, 5);
+          m_terminal_text_colors[i] = color;
+          m_terminal_auto_colors[i] = automatic;
+
+          connect (color, &color_picker::color_selected, automatic,
+                   [automatic] () { automatic->setChecked (false); });
+          connect (automatic, &QCheckBox::clicked,
+                   this, &settings_dialog::update_automatic_terminal_colors);
         }
+
+      // Preview changes to the foreground and background before Apply.
+      for (int i : {0, 1})
+        connect (m_terminal_colors[i], &color_picker::color_selected,
+                 this, &settings_dialog::update_automatic_terminal_colors);
     }
 
-  // place grid with elements into the tab
-  terminal_colors_box->setLayout (style_grid);
-
-  // update colors depending on second theme selection
-  connect (cb_color_mode,
-#if defined (HAVE_QCHECKBOX_CHECKSTATECHANGED)
-           &QCheckBox::checkStateChanged,
-#else
-           &QCheckBox::stateChanged,
-#endif
+  grid->setColumnStretch (6, 1);
+  connect (m_terminal_color_mode, &QCheckBox::toggled,
            this, &settings_dialog::update_terminal_colors);
-  connect (pb_reload_default_colors, &QPushButton::clicked,
+  connect (reload, &QPushButton::clicked,
            [this] () { update_terminal_colors (settings_reload_default_colors_flag); });
+}
+
+void
+settings_dialog::update_automatic_terminal_colors ()
+{
+  QColor fg = m_terminal_colors[0]->color ();
+  QColor bg = m_terminal_colors[1]->color ();
+  for (int i = 0; i < cs_text_colors_count; i++)
+    if (m_terminal_auto_colors[i]->isChecked ())
+      {
+        auto role = static_cast<cs_text_color> (i);
+        m_terminal_text_colors[i]->set_color (cs_default_text_color (role, fg, bg));
+      }
 }
 
 void
 settings_dialog::update_terminal_colors (int def)
 {
-  QCheckBox *cb_color_mode
-    = terminal_colors_box->findChild<QCheckBox *> (cs_color_mode.settings_key ());
-
-  int m = 0;
-  if (cb_color_mode && cb_color_mode->isChecked ())
-    m = 1;
-
   gui_settings settings;
-
-  color_picker *c_picker;
+  int mode = m_terminal_color_mode->isChecked ();
+  bool reload = def == settings_reload_default_colors_flag;
 
   for (unsigned int i = 0; i < cs_colors_count; i++)
+    m_terminal_colors[i]->set_color (reload
+                                     ? settings.get_color_value (cs_colors[i].def (), mode)
+                                     : settings.color_value (cs_colors[i], mode));
+
+  if (m_experimental_terminal_widget)
     {
-      c_picker = terminal_colors_box->findChild<color_picker *> (cs_colors[i].settings_key ());
-      if (c_picker)
+      for (int i = 0; i < cs_text_colors_count; i++)
         {
-          if (def != settings_reload_default_colors_flag)
-            {
-              // Get current value from settings or the default
-              c_picker->set_color (settings.color_value (cs_colors[i], m));
-            }
-          else
-            {
-              // Get the default value
-              c_picker->set_color (settings.get_color_value (cs_colors[i].def (), m));
-            }
+          QColor color = reload ? QColor () : settings.color_value (cs_text_colors[mode][i]);
+          m_terminal_auto_colors[i]->setChecked (! color.isValid ());
+          if (color.isValid ())
+            m_terminal_text_colors[i]->set_color (color);
         }
+      update_automatic_terminal_colors ();
     }
 }
 
 void
 settings_dialog::write_terminal_colors ()
 {
-  QCheckBox *cb_color_mode
-    = terminal_colors_box->findChild<QCheckBox *> (cs_color_mode.settings_key ());
-
-  int mode = 0;
-  if (cb_color_mode && cb_color_mode->isChecked ())
-    mode = 1;
-
   gui_settings settings;
+  int mode = m_terminal_color_mode->isChecked ();
 
-  color_picker *color;
+  for (unsigned int i = 0; i < cs_colors_count; i++)
+    settings.set_color_value (cs_colors[i], m_terminal_colors[i]->color (), mode);
 
-  for (int i = 0; i < cs_color_names.size (); i++)
-    {
-      color = terminal_colors_box->findChild<color_picker *> (cs_colors[i].settings_key ());
-      if (color)
-        settings.set_color_value (cs_colors[i], color->color (), mode);
-    }
+  if (m_experimental_terminal_widget)
+    for (int i = 0; i < cs_text_colors_count; i++)
+      {
+        // Save only explicit overrides so automatic colors keep tracking
+        // the foreground and background across sessions.
+        QString key = cs_text_colors[mode][i].settings_key ();
+        if (m_terminal_auto_colors[i]->isChecked ())
+          settings.remove (key);
+        else
+          settings.setValue (key, m_terminal_text_colors[i]->color ());
+      }
 
   settings.setValue (cs_color_mode.settings_key (), mode);
-
   settings.sync ();
 }
 

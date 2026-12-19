@@ -32,6 +32,7 @@
 #include <list>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "cmd-edit.h"
 #include "file-ops.h"
@@ -246,6 +247,60 @@ debugger::server_loop ()
   return exit_status;
 }
 
+// Only a successful interactive parse may release a History block's remaining
+// rows as top-level input.  On Ctrl-C or a parse error, drop the pending rows.
+class gui_command_read
+{
+public:
+  gui_command_read (gui_command_prompt& prompt, bool enabled, event_manager& events)
+    : m_prompt (prompt), m_events (events),
+      m_saved (std::exchange (input_system::command_prompt (), enabled ? &prompt : nullptr))
+  {
+    m_prompt.command.clear ();
+  }
+
+  OCTAVE_DISABLE_COPY_MOVE (gui_command_read)
+
+  ~gui_command_read ()
+  {
+    input_system::command_prompt () = m_saved;
+    if (m_prompt.history_continuation)
+      {
+        m_events.discard_gui_history_rows ();
+        m_prompt.history_continuation = false;
+      }
+  }
+
+  void finish ()
+  {
+    input_system::command_prompt () = nullptr;
+    m_prompt.history_continuation = false;
+  }
+
+private:
+  gui_command_prompt& m_prompt;
+  event_manager& m_events;
+  gui_command_prompt *m_saved;
+};
+
+// Parse all of a submitted selection before allowing any statement to run.
+// The string parser returns one command at a time and diagnoses errors at EOF.
+static std::shared_ptr<tree_statement_list>
+parse_gui_command (const std::string& text, interpreter& interp)
+{
+  parser p (text, interp);
+  auto statements = std::make_shared<tree_statement_list> ();
+  do
+    {
+      p.reset ();
+      p.run ();
+      if (auto part = p.statement_list ())
+        statements->splice (statements->end (), *part);
+    }
+  while (! p.at_end_of_input ());
+  return statements;
+}
+
 void
 debugger::repl (const std::string& prompt_arg)
 {
@@ -330,7 +385,12 @@ debugger::repl (const std::string& prompt_arg)
 
   std::string stopped_in_msg = buf.str ();
 
-  if (m_interpreter.server_mode ())
+  bool gui_readline_debug_repl
+    = (m_interpreter.server_mode ()
+       && m_interpreter.experimental_terminal_widget ()
+       && application::is_gui_running ());
+
+  if (m_interpreter.server_mode () && ! gui_readline_debug_repl)
     {
       if (! stopped_in_msg.empty ())
         octave_stdout << stopped_in_msg << std::endl;
@@ -350,6 +410,17 @@ debugger::repl (const std::string& prompt_arg)
     }
   else
     {
+      if (gui_readline_debug_repl)
+        {
+          // Popping the queue below runs the events that are left in it.
+          // Afterwards, do not let an interrupt that was meant for this
+          // prompt end a later one.
+          frame.add ([] () { command_editor::interrupt (false); });
+
+          evmgr.push_event_queue ();
+          frame.add (&event_manager::pop_event_queue, &evmgr);
+        }
+
       if (! stopped_in_msg.empty ())
         std::cerr << stopped_in_msg << std::endl;
 
@@ -399,6 +470,7 @@ debugger::repl (const std::string& prompt_arg)
 
       error_system& es = m_interpreter.get_error_system ();
 
+      gui_command_prompt commands;
       while (m_in_debug_repl)
         {
           if (m_execution_mode == EX_CONTINUE || tw.dbstep_flag ())
@@ -409,6 +481,7 @@ debugger::repl (const std::string& prompt_arg)
 
           try
             {
+              gui_command_read read (commands, gui_readline_debug_repl, evmgr);
               debug_parser.reset ();
 
 #if defined (OCTAVE_ENABLE_COMMAND_LINE_PUSH_PARSER)
@@ -444,6 +517,8 @@ debugger::repl (const std::string& prompt_arg)
               int retval = debug_parser.run ();
 
 #endif
+              if (retval == 0)
+                read.finish ();
               if (command_editor::interrupt (false))
                 {
                   // Break regardless of m_execution_mode value.
@@ -457,7 +532,8 @@ debugger::repl (const std::string& prompt_arg)
                   if (retval == 0)
                     {
                       std::shared_ptr<tree_statement_list> stmt_list
-                        = debug_parser.statement_list ();
+                        = (commands.command.empty () ? debug_parser.statement_list ()
+                           : parse_gui_command (commands.command, m_interpreter));
 
                       if (stmt_list)
                         stmt_list->accept (tw);
@@ -480,12 +556,16 @@ debugger::repl (const std::string& prompt_arg)
                   octave_quit ();
                 }
             }
+          catch (const debugger_prompt_wakeup&)
+            {
+              quitting_debugger ();
+              break;
+            }
           catch (const execution_exception& ee)
             {
               es.save_exception (ee);
               es.display_exception (ee);
 
-              // Ignore errors when in debugging mode;
               m_interpreter.recover_from_exception ();
             }
           catch (const quit_debug_exception& qde)
@@ -736,6 +816,10 @@ tree_evaluator::repl ()
   // also end up here when reading from a pipe or when stdin is
   // connected to a file by the magic of input redirection.
 
+  application *app = m_interpreter.get_app_context ();
+  bool gui_terminal = (app && app->options ().gui ()
+                       && m_interpreter.experimental_terminal_widget ());
+  unwind_protect_var server (m_server_mode, gui_terminal || m_server_mode);
   int exit_status = 0;
 
   // FIXME: should this choice be a command-line option?  Note that we
@@ -755,27 +839,19 @@ tree_evaluator::repl ()
 
   std::shared_ptr<base_parser> repl_parser;
 
-  if (m_interpreter.interactive ())
+  if (gui_terminal || (m_interpreter.interactive () && use_command_line_push_parser))
     {
-      if (use_command_line_push_parser)
-        {
-          push_parser *pp
-            = new push_parser (m_interpreter,
-                               new input_reader (m_interpreter));
-
-          repl_parser = std::shared_ptr<base_parser> (pp);
-        }
-      else
-        {
-          parser *pp = new parser (new lexer (m_interpreter));
-          repl_parser = std::shared_ptr<base_parser> (pp);
-        }
+      input_prompt purpose = (gui_terminal ? input_prompt::main
+                                          : input_prompt::terminal);
+      repl_parser = std::make_shared<push_parser>
+        (m_interpreter, new input_reader (m_interpreter, purpose));
     }
+  else if (m_interpreter.interactive ())
+    repl_parser = std::make_shared<parser> (new lexer (m_interpreter));
   else
-    {
-      parser *pp = new parser (new lexer (stdin, m_interpreter));
-      repl_parser = std::shared_ptr<base_parser> (pp);
-    }
+    repl_parser = std::make_shared<parser> (new lexer (stdin, m_interpreter));
+
+  gui_command_prompt commands;
 
   do
     {
@@ -791,12 +867,15 @@ tree_evaluator::repl ()
               reset_debug_state ();
             }
 
+          gui_command_read read (commands, gui_terminal, m_interpreter.get_event_manager ());
           exit_status = repl_parser->run ();
 
           if (exit_status == 0)
             {
+              read.finish ();
               std::shared_ptr<tree_statement_list>
-                stmt_list = repl_parser->statement_list ();
+                stmt_list = (commands.command.empty () ? repl_parser->statement_list ()
+                             : parse_gui_command (commands.command, m_interpreter));
 
               if (stmt_list)
                 {
@@ -1393,6 +1472,16 @@ tree_evaluator::reset_debug_state (bool mode)
 void
 tree_evaluator::enter_debugger (const std::string& prompt)
 {
+  // Suspend the edit before the debugger prints the current location.
+  // This is safe between Readline calls, when we dispatch callbacks.
+  if (! input_system::suspend_gui_readline ())
+    {
+      // Calling warning () here could itself enter the debugger.
+      message ("warning",
+               "cannot enter the debugger during a GUI Readline command");
+      return;
+    }
+
   unwind_protect frame;
 
   frame.add (command_history::ignore_entries,
@@ -1443,6 +1532,9 @@ tree_evaluator::enter_debugger (const std::string& prompt)
                delete m_debugger_stack.top ();
                m_debugger_stack.pop ();
                reset_debug_state ();
+               // A step resumes execution between debugger prompts.
+               if (m_debugger_stack.empty () && ! m_dbstep_flag)
+                 m_interpreter.get_event_manager ().exit_debugger_event ();
              });
 
   dbgr->repl (prompt);
@@ -2258,7 +2350,8 @@ Examples:
 
 @example
 @group
-@var{x} = [ 1 2 3; 4 5 6 ];
+@var{x} = [ 1 2 3;
+      4 5 6 ];
 @var{x}(1,end)
  @xresult{} 3
 @var{x}(end,1)
@@ -2427,6 +2520,37 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
 
   octave_value label_value = label->evaluate (*this);
 
+  // An enumeration member matches its own name, as text of any size, and
+  // a member of a class derived from a built-in class matches its value.  So
+  // a member, as the value or as a label, is compared with eq rather than
+  // with is_equal, which first requires equal sizes.  The eq of an
+  // enumeration class is false for any value it cannot equal.
+
+  auto is_enum_member = [] (const octave_value& v)
+  {
+    return v.is_classdef_object () && to_cdef (v).is_enum_member ();
+  };
+
+  bool enum_member = is_enum_member (val);
+
+  auto matches = [&val, enum_member, &is_enum_member]
+                 (const octave_value& lbl)
+  {
+    // A cell array inside a cell array label holds no names.
+
+    if (enum_member)
+      return (! lbl.iscell ()
+              && binary_op (octave_value::op_eq, val, lbl).is_true ());
+
+    // A member as a label matches a single value or a name.
+
+    if (is_enum_member (lbl))
+      return ((val.numel () == 1 || (val.is_string () && val.rows () == 1))
+              && binary_op (octave_value::op_eq, val, lbl).is_true ());
+
+    return val.is_equal (lbl);
+  };
+
   if (label_value.is_defined ())
     {
       if (label_value.iscell ())
@@ -2437,7 +2561,7 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
             {
               for (octave_idx_type j = 0; j < cell.columns (); j++)
                 {
-                  bool match = val.is_equal (cell(i,j));
+                  bool match = matches (cell(i,j));
 
                   if (match)
                     return true;
@@ -2445,7 +2569,7 @@ tree_evaluator::switch_case_label_matches (tree_switch_case *expr,
             }
         }
       else
-        return val.is_equal (label_value);
+        return matches (label_value);
     }
 
   return false;
@@ -2518,6 +2642,16 @@ void
 tree_evaluator::pop_stack_frame ()
 {
   m_call_stack.pop ();
+
+  // End a step when a callback returns to the suspended prompt, before
+  // another callback runs.  Compare stack sizes because evalin and dbup
+  // can select the prompt's frame while the callback is still on the stack.
+  if (m_dbstep_flag
+      && input_system::at_suspended_gui_prompt (m_call_stack.size ()))
+    {
+      m_dbstep_flag = 0;
+      reset_debug_state ();
+    }
 }
 
 std::shared_ptr<stack_frame>
@@ -5511,9 +5645,9 @@ single space).  For example:
 @group
 string_fill_char ("X");
 [ "these"; "are"; "strings" ]
-    @xresult{}  "theseXX"
-        "areXXXX"
-        "strings"
+  @xresult{} "theseXX"
+     "areXXXX"
+     "strings"
 @end group
 @end example
 

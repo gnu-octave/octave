@@ -27,9 +27,13 @@
 ## @deftypefn {} {[@var{aa}, @var{bb}, @var{q}, @var{z}] =} qzhess (@var{A}, @var{B})
 ## Compute the Hessenberg-triangular decomposition of the matrix pencil
 ## @code{(@var{A}, @var{B})}, returning
-## @code{@var{aa} = @var{q} * @var{A} * @var{z}},
-## @code{@var{bb} = @var{q} * @var{B} * @var{z}}, with @var{q} and @var{z}
-## orthogonal.
+## @example
+## @group
+## @var{aa} = @var{q} * @var{A} * @var{z}
+## @var{bb} = @var{q} * @var{B} * @var{z}
+## @end group
+## @end example
+## with @var{q} and @var{z} orthogonal.
 ##
 ## For example:
 ##
@@ -37,18 +41,18 @@
 ## @group
 ## [aa, bb, q, z] = qzhess ([1, 2; 3, 4], [5, 6; 7, 8])
 ##   @xresult{} aa =
-##       -3.02244  -4.41741
-##        0.92998   0.69749
+##        -3.0224  -4.4174
+##         0.9299   0.6974
 ##   @xresult{} bb =
-##       -8.60233  -9.99730
-##        0.00000  -0.23250
+##        -8.6023  -9.9973
+##         0.0000  -0.2325
 ##   @xresult{} q =
-##       -0.58124  -0.81373
-##       -0.81373   0.58124
+##        -0.5812  -0.8137
+##        -0.8137   0.5812
 ##   @xresult{} z =
 ##      Diagonal Matrix
-##        1   0
-##        0   1
+##         1   0
+##         0   1
 ## @end group
 ## @end example
 ##

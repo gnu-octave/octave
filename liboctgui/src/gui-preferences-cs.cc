@@ -31,6 +31,7 @@
 
 #include "gui-preferences-cs.h"
 #include "gui-settings.h"
+#include "gui-utils.h"
 
 // Console preferences
 
@@ -67,8 +68,43 @@ gui_pref cs_colors[2*cs_colors_count] =
   {"terminal/color_c" + settings_color_modes_ext[1], QVariant ()}  // default colors in light mode
 };
 
+gui_pref cs_text_colors[2][cs_text_colors_count] =
+{
+  {
+    {"terminal/color_input" + settings_color_modes_ext[0], QVariant ()},
+    {"terminal/color_output" + settings_color_modes_ext[0], QVariant ()},
+    {"terminal/color_prompt" + settings_color_modes_ext[0], QVariant ()},
+    {"terminal/color_error" + settings_color_modes_ext[0], QVariant ()}
+  },
+  {
+    {"terminal/color_input" + settings_color_modes_ext[1], QVariant ()},
+    {"terminal/color_output" + settings_color_modes_ext[1], QVariant ()},
+    {"terminal/color_prompt" + settings_color_modes_ext[1], QVariant ()},
+    {"terminal/color_error" + settings_color_modes_ext[1], QVariant ()}
+  }
+};
+
+QColor
+cs_default_text_color (cs_text_color role, const QColor& fg, const QColor& bg)
+{
+  switch (role)
+    {
+    case cs_prompt:
+      return octave::interpolate_color (fg, bg, 0.8, 0.4);
+
+    case cs_error:
+      return octave::interpolate_color (Qt::red, fg, 1.0, 0.4);
+
+    default:
+      return fg;
+    }
+}
+
 gui_pref
 cs_focus_cmd ("terminal/focus_after_command", QVariant (false));
 
 gui_pref
 cs_dbg_location ("terminal/print_debug_location", QVariant (false));
+
+gui_pref
+cs_wrap_lines ("terminal/wrap_lines", QVariant (true));

@@ -261,6 +261,7 @@ function E = mape (F, A, varargin)
       if (omitnan)
         nanAF = isnan (AF);
         AF(nanAF) = [];
+        A(nanAF) = [];
         if (weighted)
           W(nanAF) = [];
           n = sum (W);
@@ -330,6 +331,7 @@ function E = mape (F, A, varargin)
       if (omitnan)
         nanAF = isnan (AF);
         AF(nanAF) = 0;
+        A(nanAF) = 1;  # omitted pair adds 0/1 and is not a zero of A
         if (weighted)
           W(nanAF) = 0;
           n = sum (W, dim);
@@ -420,6 +422,7 @@ function E = mape (F, A, varargin)
         if (omitnan)
           nanAF = isnan (AF);
           AF(nanAF) = 0;
+          A(nanAF) = 1;  # omitted pair adds 0/1 and is not a zero of A
           if (weighted)
             W(nanAF) = 0;
             n = sum (W, dim);
@@ -509,6 +512,7 @@ function E = mape (F, A, varargin)
           if (omitnan)
             nanAF = isnan (AF);
             AF(nanAF) = [];
+            A(nanAF) = [];
             if (weighted)
               W(nanAF) = [];
               n = sum (W);
@@ -577,6 +581,7 @@ function E = mape (F, A, varargin)
           if (omitnan)
             nanAF = isnan (AF);
             AF(nanAF) = 0;
+            A(nanAF) = 1;  # omitted pair adds 0/1 and is not a zero of A
             if (weighted)
               W(nanAF) = 0;
               n = sum (W, dim);
@@ -813,6 +818,26 @@ endfunction
 %! assert (E1, [35.8333; Inf], 1e-4);
 %! assert (mape (F, A, [2, 3], 'Weights', W), E1w);
 %! assert (mape (F, A, [2, 3]), E1);
+
+## Test "omitnan": a missing pair is left out of A, of the count, and of
+## "omitzero"; values from Matlab R2024a
+%!assert <*69056> (mape ([27, NaN], [30, NaN], 'omitnan'), 10, 1e-12)
+%!assert <*69056> (mape ([27, NaN], [30, NaN], 2, 'omitnan'), 10, 1e-12)
+%!assert <*69056> (mape ([27, 5], [30, NaN], 'omitnan'), 10, 1e-12)
+%!assert <*69056> ...
+%! (mape ([1, NaN, 21], [2, 0, 20], "omitnan", "omitzero"), 27.5, 1e-12)
+%!test <*69056>
+%! F = [27, 30; 24, NaN];
+%! A = [30, 27; 28, 25];
+%! E = 11.7989417989418;
+%! assert (mape (F, A, 'all', 'omitnan'), E, 1e-12);
+%! assert (mape (F, A, [1, 2], 'omitnan'), E, 1e-12);
+%! A(1,2) = 0;
+%! assert (mape (F, A, 'all', 'omitnan', 'omitzero'), 12.1428571428571, 1e-12);
+%!test <*69056>
+%! F = cat (3, [27, NaN], [24, 30]);
+%! A = cat (3, [30, NaN], [28, 27]);
+%! assert (mape (F, A, [2, 3], 'omitnan'), 11.7989417989418, 1e-12);
 
 
 ## Test input validation

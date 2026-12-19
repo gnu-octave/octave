@@ -329,7 +329,7 @@ test must_be_zero verbose
 ***** xtest error ("This code generates an error")
 !!!!! known failure
 This code generates an error
-PASSES 3 out of 4 tests (1 expected failure)
+PASSES 3 out of 4 tests (1 known failure)
 @end group
 @end example
 

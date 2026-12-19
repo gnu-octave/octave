@@ -29,16 +29,18 @@
 
 #include <clocale>
 
+#include <atomic>
 #include <iostream>
+#include <list>
 #include <set>
 #include <source_location>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "blas-proto.h"
 #include "cmd-edit.h"
 #include "cmd-hist.h"
-#include "file-ops.h"
 #include "file-ops.h"
 #include "file-stat.h"
 #include "fpucw-wrappers.h"
@@ -67,10 +69,10 @@
 #include "octave.h"
 #include "oct-hist.h"
 #include "oct-map.h"
-#include "oct-mutex.h"
 #include "ovl.h"
 #include "ov.h"
 #include "ov-classdef.h"
+#include "pager.h"
 #include "parse.h"
 #include "pt-classdef.h"
 #include "pt-eval.h"
@@ -550,15 +552,11 @@ interpreter::interpreter (application *app_context)
       if (! options.no_window_system ())
         m_display_info.initialize ();
 
-      // Is input coming from a terminal?  If so, we are probably
-      // interactive.
-
-      // If stdin is not a tty, then we are reading commands from a
-      // pipe or a redirected file.
-      bool stdin_is_tty = octave_isatty_wrapper (fileno (stdin));
-
-      m_interactive = (! is_octave_program && stdin_is_tty
-                       && octave_isatty_wrapper (fileno (stdout)));
+      // The GUI terminal supplies its own input and output streams.
+      bool gui_terminal = options.gui () && options.experimental_terminal_widget ();
+      bool terminal_streams = (octave_isatty_wrapper (fileno (stdin))
+                               && octave_isatty_wrapper (fileno (stdout)));
+      m_interactive = ! is_octave_program && (gui_terminal || terminal_streams);
 
       // Don't force interactive if we're already interactive (bug #60696).
       bool forced_interactive = options.forced_interactive ();
@@ -576,6 +574,9 @@ interpreter::interpreter (application *app_context)
       if ((! m_interactive || forced_interactive)
           && ! options.forced_line_editing ())
         line_editing = false;
+
+      if (options.experimental_terminal_widget ())
+        line_editing = true;
 
       m_traditional = options.traditional ();
 
@@ -837,6 +838,17 @@ interpreter::execute ()
     {
       initialize ();
 
+      bool gui_terminal = (experimental_terminal_widget () && m_app_context->options ().gui ()
+                           && ! m_app_context->is_octave_program ());
+      if (gui_terminal)
+        {
+          // Startup files can read keys or enter the debugger before the REPL.
+          // Readline must not wait on stdin to blink a matching parenthesis.
+          command_editor::blink_matching_paren (false);
+          m_event_manager.start_gui (true);
+          m_input_system.wait_for_gui_ready ();
+        }
+
       execute_startup_files ();
 
       if (m_app_context)
@@ -877,31 +889,36 @@ interpreter::execute ()
                 }
             }
 
+          // Command-line code resolves relative names before the GUI applies
+          // the working directory for the interactive session.
+          if (gui_terminal)
+            {
+              try
+                {
+                  std::string dir = m_event_manager.gui_startup_directory ();
+                  if (! dir.empty ())
+                    chdir (dir);
+                }
+              catch (const interrupt_exception&)
+                {
+                  recover_from_exception ();
+                }
+              catch (const execution_exception& ee)
+                {
+                  handle_exception (ee);
+                }
+            }
+
           if (options.forced_interactive ())
             command_editor::blink_matching_paren (false);
 
           if (options.server ())
             exit_status = server_loop ();
-          else if (options.experimental_terminal_widget ())
+          else if (options.experimental_terminal_widget () && ! options.gui ())
             {
-              if (options.gui ())
-                {
-                  m_event_manager.start_gui (true);
-
-                  exit_status = server_loop ();
-                }
-              else
-                {
-                  // Use an object so that the thread started for the
-                  // reader will be cleaned up no matter how we exit
-                  // this function.
-
-                  cli_input_reader reader (*this);
-
-                  reader.start ();
-
-                  exit_status = server_loop ();
-                }
+              cli_input_reader reader (*this);
+              reader.start ();
+              exit_status = server_loop ();
             }
           else
             exit_status = main_loop ();
@@ -973,6 +990,11 @@ interpreter::shutdown ()
 
   m_initialized = false;
 
+  bool gui_terminal = (experimental_terminal_widget ()
+                       && m_app_context->options ().gui ());
+  if (gui_terminal)
+    octave_interrupt_state = 0;
+
   // Avoid unconditionally resolving close.m while shutting down.  An
   // embedding application or user may have modified the load path.
 
@@ -983,6 +1005,15 @@ interpreter::shutdown ()
   // OCTAVE_SAFE_CALL, so we don't need that here.
 
   execute_atexit_fcns ();
+
+  // Exit hooks may read from the GUI.  Disarm its shutdown interrupt
+  // before clearing interpreter state.
+  if (gui_terminal)
+    {
+      m_event_manager.readline_shutdown_input ();
+      // No new shutdown interrupt can be requested after input closes.
+      octave_interrupt_state = 0;
+    }
 
   // Clear all functions and variables while the event manager is
   // still processing events and notify the event manager.  This way,
@@ -1084,10 +1115,20 @@ interpreter::execute_atexit_fcns ()
   // Prevent atexit functions from adding new functions to the list.
   m_executing_atexit = true;
 
-  while (! m_atexit_fcns.empty ())
+  bool gui_terminal = (experimental_terminal_widget ()
+                       && m_app_context->options ().gui ());
+  for (;;)
     {
-      std::string fcn = m_atexit_fcns.front ();
+      // A forced GUI exit can interrupt a command, a figure close callback
+      // or an exit hook.  Clear its interrupt before the first hook and
+      // after each hook, including the last.
+      if (gui_terminal)
+        octave_interrupt_state = 0;
 
+      if (m_atexit_fcns.empty ())
+        break;
+
+      std::string fcn = m_atexit_fcns.front ();
       m_atexit_fcns.pop_front ();
 
       OCTAVE_SAFE_CALL (feval, (fcn, octave_value_list (), 0));
@@ -1618,6 +1659,16 @@ interpreter::feval (const std::string& name,
                     const octave_value_list& args,
                     int nargout)
 {
+  if (name.find ('.') != std::string::npos)
+    {
+      octave_value_list retval;
+
+      if (! call_dotted_name (name, args, nargout, false, retval))
+        error ("feval: function '%s' not found", name.c_str ());
+
+      return retval;
+    }
+
   octave_value fcn = m_symbol_table.find_function (name, args);
 
   if (fcn.is_undefined ())
@@ -1707,6 +1758,121 @@ interpreter::feval (const octave_value_list& args,
   octave_value_list tmp_args = args.slice (1, args.length () - 1, true);
 
   return feval (f_arg, tmp_args, nargout);
+}
+
+//! Call the function named by a name that contains '.' with arguments.
+//!
+//! The name is resolved as an index expression would resolve it: as a
+//! function or class in a namespace, or as a method of a class in or out
+//! of a namespace, which the class itself looks up, so that only a static
+//! method it may run is called.  Namespace elements are evaluated until a
+//! function or a class is found.
+//!
+//! @param name The name, with at least one '.'.
+//! @param args The arguments to the function.
+//! @param nargout The number of output arguments expected.
+//! @param allow_object If true, the name may also be @c obj.method, where
+//!        @c obj is a classdef object in the current scope.
+//! @param retval The list of output values, if the name was resolved.
+//! @return false if the name names no such function, true otherwise.
+
+bool
+interpreter::call_dotted_name (const std::string& name,
+                               const octave_value_list& args, int nargout,
+                               bool allow_object, octave_value_list& retval)
+{
+  std::vector<std::string> idx_elts;
+
+  std::size_t beg = 0;
+
+  while (true)
+    {
+      std::size_t end = name.find ('.', beg);
+
+      idx_elts.push_back (name.substr (beg, end-beg));
+
+      if (end == std::string::npos)
+        break;
+
+      beg = end+1;
+    }
+
+  std::size_t n_elts = idx_elts.size ();
+
+  // An object may only appear as the first element, and it must be
+  // followed directly by a method name.
+
+  bool have_object = false;
+  octave_value partial_expr_val;
+
+  if (allow_object)
+    {
+      partial_expr_val = varval (idx_elts[0]);
+
+      if (partial_expr_val.is_defined ())
+        {
+          if (! partial_expr_val.is_classdef_object () || n_elts != 2)
+            return false;
+
+          have_object = true;
+        }
+    }
+
+  if (! have_object)
+    partial_expr_val = m_symbol_table.find_function (idx_elts[0], ovl ());
+
+  for (std::size_t i = 1; i < n_elts; i++)
+    {
+      std::list<octave_value_list> arg_list;
+      arg_list.push_back (ovl (idx_elts[i]));
+
+      if (partial_expr_val.is_package ())
+        {
+          try
+            {
+              // Silently ignore extra output values.
+
+              octave_value_list tmp_list
+                = partial_expr_val.subsref (".", arg_list, 0);
+
+              partial_expr_val
+                = tmp_list.empty () ? octave_value () : tmp_list(0);
+
+              if (partial_expr_val.is_cs_list ())
+                return false;
+            }
+          catch (const index_exception&)
+            {
+              return false;
+            }
+        }
+      else if (have_object || partial_expr_val.is_classdef_meta ())
+        {
+          // The object or class must be the next to last element.
+          // The last one should be a method, but the classdef or
+          // classdef_meta subsref function sorts that out.
+
+          if (i != n_elts-1)
+            return false;
+
+          arg_list.push_back (args);
+
+          retval = partial_expr_val.subsref (".(", arg_list, nargout);
+
+          return true;
+        }
+      else
+        return false;
+    }
+
+  // A function in a namespace.
+
+  if (! partial_expr_val.is_function ())
+    return false;
+
+  retval = feval (partial_expr_val, args, nargout);
+
+  return true;
 }
 
 std::string
@@ -2009,7 +2175,10 @@ interpreter::resume ()
   // not in debug mode?
 
   if (m_evaluator.in_debug_repl ())
-    m_evaluator.dbcont ();
+    {
+      m_evaluator.dbcont ();
+      command_editor::interrupt (true);
+    }
 }
 
 octave_value
@@ -2173,7 +2342,13 @@ interpreter::quit (int exit_status, bool force, bool confirm)
 
           if (symbol_exist ("finish.m", "file"))
             {
+              // A closing GUI may interrupt a foreground command while it
+              // runs.  Let finish.m complete even if the GUI closes meanwhile.
+              unwind_action notify_finished
+                ([this] ()
+                 { m_event_manager.executing_finish_script (m_executing_finish_script); });
               unwind_protect_var upv1 (m_executing_finish_script, true);
+              m_event_manager.executing_finish_script (true);
               unwind_protect_var upv2 (m_cancel_quit);
 
               evalin ("base", "finish", 0);

@@ -30,9 +30,11 @@
 
 #include "octave-config.h"
 
+#include <cstddef>
 #include <cstdio>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -55,6 +57,26 @@ class octave_value;
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 class interpreter;
+
+enum class input_prompt { terminal, user, main, debugger };
+
+struct gui_readline_draft
+{
+  std::string text;
+  int point = 0;
+  int mark = 0;
+  int history_pos = -1;
+};
+
+// Each REPL, including a nested debugger, owns its unfinished edit.
+struct gui_command_prompt
+{
+  bool history_continuation = false;
+  std::optional<gui_readline_draft> draft;
+  std::string command;
+};
+
+struct debugger_prompt_wakeup { };
 
 class input_system
 {
@@ -169,6 +191,9 @@ public:
   std::string interactive_input (const std::string& s, bool& eof,
                                  bool interactive = false);
 
+  std::string interactive_input (const std::string& s, bool& eof,
+                                 input_prompt prompt);
+
   octave_value_list
   get_user_input (const octave_value_list& args, int nargout);
 
@@ -181,6 +206,19 @@ public:
   void clear_input_event_hooks ();
 
   void run_input_event_hooks ();
+
+  // Accessed only on the interpreter thread.  A primary prompt claims the
+  // command slot.  A History row keeps it available for its continuations.
+  static gui_command_prompt *& command_prompt ();
+
+  static bool inside_gui_readline ();
+
+  static bool at_suspended_gui_prompt (std::size_t stack_size);
+
+  static bool suspend_gui_readline ();
+
+  void run_gui_input_events (bool quit_requested = false);
+  void wait_for_gui_ready ();
 
 private:
 
@@ -218,7 +256,7 @@ private:
   bool m_initialized;
 
   std::string gnu_readline (const std::string& s, bool& eof,
-                            bool interactive = false);
+                            input_prompt prompt);
 };
 
 class base_reader
@@ -239,7 +277,7 @@ public:
 
   virtual std::string input_source () const { return s_in_src; }
 
-  std::string octave_gets (const std::string& prompt, bool& eof);
+  std::string octave_gets (const std::string& prompt, bool& eof, input_prompt purpose);
 
   virtual bool input_from_terminal () const { return false; }
 
@@ -262,7 +300,7 @@ public:
 
   input_reader () = delete;
 
-  input_reader (interpreter& interp);
+  input_reader (interpreter& interp, input_prompt purpose = input_prompt::terminal);
 
   input_reader (interpreter& interp, FILE *file);
 

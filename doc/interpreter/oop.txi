@@ -157,7 +157,7 @@ For a polynomial class it makes sense to have a method to compute its roots.
 @end group
 @end example
 
-We can check for the existence of the @code{roots}-method by calling:
+We can check for the existence of the @code{roots} method by calling:
 
 @example
 @group
@@ -634,9 +634,9 @@ In traditional Octave programming this would be performed as follows.
 
 @example
 @group
->> x = [some data vector];
->> n = [some coefficient vector];
->> y = filter (n, 1, x);
+x = [some data vector];
+n = [some coefficient vector];
+y = filter (n, 1, x);
 @end group
 @end example
 
@@ -700,9 +700,9 @@ f.polynomial = 0.33333 + 0.33333 * X + 0.33333 * X ^ 2
 octave:2> class (f)
 ans = FIRfilter
 octave:3> isa (f, "FIRfilter")
-ans =  1
+ans = 1
 octave:4> isa (f, "polynomial")
-ans =  1
+ans = 1
 octave:5> struct (f)
 ans =
 
@@ -732,11 +732,11 @@ octave:3> x = ones (5,1);
 octave:4> y = f(x)
 y =
 
-   0.33333
-   0.66667
-   1.00000
-   1.00000
-   1.00000
+   0.3333
+   0.6667
+   1.0000
+   1.0000
+   1.0000
 @end group
 @end example
 
@@ -814,6 +814,7 @@ compatible to @sc{matlab}.  An overview of what is missing can be found at
 * Methods::
 * Inheritance::
 * Value Classes vs.@: Handle Classes::
+* Enumerations::
 @end menu
 
 @node Creating a classdef Class
@@ -852,8 +853,9 @@ constructor:
 
 @example
 @group
->> p = polynomial2 ([1, 0, 1])
-@xresult{} p =
+p = polynomial2 ([1, 0, 1])
+@xresult{}
+p =
 
  1 + X ^ 2
 @end group
@@ -864,7 +866,8 @@ constructor:
 
 All class properties must be defined within @code{properties} blocks.  The
 definition of a default value for a property is optional and can be omitted.
-The default initial value for each class property is @code{[]}.
+The default initial value of a property declared without a class or a size is
+@code{[]}.
 
 A @code{properties} block can have additional attributes to specify access
 rights or to define constants:
@@ -900,7 +903,10 @@ The properties can be accessed from everywhere.
 
 @item private
 The properties can only be accessed from class methods.  Subclasses of that
-class cannot access them.
+class cannot access them.  If @code{GetAccess} is private and @code{SetAccess}
+is private or immutable, a subclass may declare a property of the same name;
+an object then keeps a value for each, and the methods of each class reach
+their own property.
 
 @item protected
 The properties can only be accessed from class methods and from subclasses
@@ -924,6 +930,32 @@ initialized once within the @code{properties} block.
 
 By default, in the example @var{prop4}, properties are not constant and have
 public read and write access.
+
+A property may declare a size, a class and validation functions, in that
+order, after its name:
+
+@example
+@group
+classdef some_class
+  properties
+    location (1,3) double @{mustBeReal, mustBeFinite@}
+    label @{mustBeMember(label, @{'High', 'Medium', 'Low'@})@} = 'Low'
+    owner containers.Map
+  endproperties
+endclassdef
+@end group
+@end example
+
+@noindent
+Whenever the property is assigned, the value is converted to the class, given
+the size, and passed to each validation function in turn, and an error names
+the property and its class if any of them fails.  A scalar fills a fixed size,
+a vector takes the orientation of a vector size, and @code{:} in a size stands
+for any length.  In a call to a validation function, the name of the property
+stands for the value.  A property declared with a class or a size but without
+a default value starts with one made from them: with no size an empty array of
+the class, and otherwise an array of that size of zeros, of the first member
+of an enumeration class, or of the default object of the class.
 
 @DOCSTRING(properties)
 
@@ -977,10 +1009,10 @@ the first argument to that method or by calling the object followed by a dot
 
 @example
 @group
->> obj = some_class ();
-New instance created.
->> disp (obj);   # both are
->> obj.disp ();  # equal
+obj = some_class ();
+@print{} New instance created.
+disp (obj);   # both are
+obj.disp ();  # equal
 @end group
 @end example
 
@@ -1012,12 +1044,12 @@ first argument even if called using an object of @code{some_class}.
 
 @example
 @group
->> some_class.circumference (3)
-@xresult{} ans =  18.850
->> obj = some_class ();
-New instance created.
->> obj.circumference (3)
-@xresult{} ans =  18.850
+some_class.circumference (3)
+@xresult{} ans = 18.850
+obj = some_class ();
+@print{} New instance created.
+obj.circumference (3)
+@xresult{} ans = 18.850
 @end group
 @end example
 
@@ -1070,14 +1102,14 @@ object:
 
 @example
 @group
->> a = value_class ();
->> a.prop1 = 1;
->> b = a;
->> b.prop1 = 2;
->> b.prop1
-@xresult{} ans =  2
->> a.prop1
-@xresult{} ans =  1
+a = value_class ();
+a.prop1 = 1;
+b = a;
+b.prop1 = 2;
+b.prop1
+@xresult{} ans = 2
+a.prop1
+@xresult{} ans = 1
 @end group
 @end example
 
@@ -1086,17 +1118,17 @@ changes properties back to the object manually:
 
 @example
 @group
->> a = value_class ();
->> a.prop1 = 1;
->> a.set_prop1 (3);
+a = value_class ();
+a.prop1 = 1;
+a.set_prop1 (3);
 @xresult{} ans =
 
-<object value_class>
+     value_class with properties:
 
->> ans.prop1
-@xresult{} ans =  3
->> a.prop1
-@xresult{} ans =  1
+         prop1: 3
+
+a.prop1
+@xresult{} ans = 1
 @end group
 @end example
 
@@ -1124,14 +1156,14 @@ very same object of class @code{handle_class}:
 
 @example
 @group
->> a = handle_class ();
->> a.prop1 = 1;
->> b = a;
->> b.prop1 = 2;
->> b.prop1
-@xresult{} ans =  2
->> a.prop1
-@xresult{} ans =  2
+a = handle_class ();
+a.prop1 = 1;
+b = a;
+b.prop1 = 2;
+b.prop1
+@xresult{} ans = 2
+a.prop1
+@xresult{} ans = 2
 @end group
 @end example
 
@@ -1140,8 +1172,152 @@ persistently:
 
 @example
 @group
->> a.set_prop1 (3);
->> a.prop1
-@xresult{} ans =  3
+a.set_prop1 (3);
+a.prop1
+@xresult{} ans = 3
 @end group
 @end example
+
+@node Enumerations
+@subsection Enumerations
+
+An enumeration class defines a fixed set of named objects, its @dfn{members},
+in an @code{enumeration} block:
+
+@example
+@group
+classdef Color
+  enumeration
+    Red
+    Green
+    Blue
+  endenumeration
+endclassdef
+@end group
+@end example
+
+@noindent
+@code{Color.Red} is the member @code{Red}, and every use of it is the same
+member.  A member may also be written with arguments, which the constructor of
+the class receives when the member is created on its first use:
+
+@example
+@group
+classdef Rgb
+  properties
+    R
+    G
+    B
+  endproperties
+
+  methods
+    function obj = Rgb (r, g, b)
+      obj.R = r;
+      obj.G = g;
+      obj.B = b;
+    endfunction
+  endmethods
+
+  enumeration
+    Red (255, 0, 0)
+    Green (0, 255, 0)
+  endenumeration
+endclassdef
+@end group
+@end example
+
+All members are created together, the first time any of them is used.  The
+properties of a member of a value class cannot be changed.  A member of a
+handle class is a single object, so a change to one of its properties is seen
+through every reference to that member.  Calling the class creates no new
+object: it converts the name of a member, or a cell array of names, to the
+members, so @code{Color ("Green")} is @code{Color.Green}, and so is the text
+@qcode{"Green"} in a concatenation with members, as in
+@code{[Color.Red, "Green"]}.  A member of the class converts to itself.  An
+array of members grows with the first member of the class.
+
+A member equals itself, and its own name given as text, with @code{==},
+@code{!=}, @code{isequal}, @code{ismember}, and the @code{strcmp} family of
+functions.  A @code{switch} statement compares a member, given either as the
+value or as a @code{case} label, with @code{==}, so a member matches itself and
+its name.  @code{char} and @code{cellstr} return the names of members.
+
+The set functions @code{union}, @code{intersect}, @code{setdiff}, and
+@code{setxor} accept arrays of members.  Unless the class derives from a
+built-in class, as described below, they return the members in the order in
+which the class defines them, or in the order of their arguments with the
+@qcode{"stable"} option.  Given text as well, they return names.
+
+Unless the class derives from a built-in class, arithmetic operators are not
+defined for members.  Members of a value class have no ordering operators
+either, while members of a handle class are ordered as any handle objects are.
+The colon operator is not defined for members of any enumeration class.
+
+Unless the class derives from a built-in class, @code{sort}, @code{unique},
+and @code{sortrows} order members in the order in which the class defines
+them, which for a handle class is also the order in which @code{<} compares
+them, while @code{issorted} is not defined for them.
+
+An enumeration class may derive from a numeric class or from @code{logical}.
+Each member then has one real value of that class: the argument of the member,
+converted by the built-in class, or the value that the constructor passes to the
+built-in class:
+
+@example
+@group
+classdef Level < int32
+  enumeration
+    Low (1)
+    High (10)
+  endenumeration
+endclassdef
+
+classdef Doubled < int32
+  methods
+    function obj = Doubled (x)
+      obj@@int32 (2 * x);
+    endfunction
+  endmethods
+
+  enumeration
+    One (1)
+    Two (2)
+  endenumeration
+endclassdef
+@end group
+@end example
+
+@noindent
+Such a class cannot have properties, and it cannot derive from more than one
+built-in class.  Only an enumeration class can derive from a built-in class.  A
+name whose value equals that of a member defined before it is another name for
+that member; NaN counts as the value of a member whose value is NaN.
+A method of the class cannot call a method of the built-in class as in
+@code{plus@@int32 (a, b)}; it calls the function on the values instead, as in
+@code{plus (int32 (a), int32 (b))}.
+
+A member is an object of its class, as @code{class} and @code{isobject} report,
+e.g., @code{isa (Level.High, "int32")} is true.  In most other uses it behaves
+as its value.  Conversion functions such as @code{double} and @code{int32}
+return the value.  Operators and functions that the class does not define, such
+as @code{+}, @code{<}, @code{mod}, @code{sum}, or @code{max}, work on the values
+using the values of the built-in class, so @code{Level.High + 1} is
+@code{int32 (11)}.  A member can be used as an index, and the bit functions and
+@code{num2str} use these values, as do the numeric conversions of
+@code{sprintf}, while its @code{%s} conversion prints the name that @code{char}
+returns.  A function that tests the class name of its argument, rather than its
+type, may reject a member, and a MEX file receives a member as an object.
+
+Members remain members in concatenation, indexing, @code{sort}, @code{unique},
+@code{mode}, and @code{num2cell}, and so does the median of an odd number of
+members; they sort by value.  A member equals a number with its value and text
+with its name, with @code{==}, @code{isequal}, @code{ismember}, and in a
+@code{switch} statement.  Calling the class converts a number to the member
+with that value, after the built-in class has converted it, so
+@code{Level (10)} is @code{Level.High}; concatenation and indexed assignment
+convert numbers in the same way.  The set functions return members sorted by
+value.
+
+@DOCSTRING(enumeration)
+
+@DOCSTRING(isenum)

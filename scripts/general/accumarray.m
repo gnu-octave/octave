@@ -77,7 +77,7 @@
 ## @group
 ## @var{x} = [91, 92, 90, 92, 90, 89, 91, 89, 90, 100, 100, 100];
 ## [@var{u}, ~, @var{j}] = unique (@var{x});
-## [accumarray(@var{j}', 1), @var{u}']
+## [accumarray(@var{j}, 1), @var{u}']
 ##   @xresult{}  2    89
 ##       3    90
 ##       2    91

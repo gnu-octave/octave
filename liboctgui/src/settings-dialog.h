@@ -33,6 +33,7 @@
 #include <QRadioButton>
 
 #include "color-picker.h"
+#include "gui-preferences-cs.h"
 #include "gui-preferences-ed.h"
 #include "ui-settings-dialog.h"
 
@@ -48,8 +49,8 @@ class settings_dialog : public QDialog, private Ui::settings_dialog
 
 public:
 
-  explicit settings_dialog (QWidget *parent,
-                            const QString& desired_tab = QString ());
+  settings_dialog (QWidget *parent, const QString& desired_tab,
+                   bool experimental_terminal_widget);
 
   ~settings_dialog () = default;
 
@@ -101,6 +102,7 @@ private:
   void write_workspace_colors ();
 
   void read_terminal_colors ();
+  void update_automatic_terminal_colors ();
   void write_terminal_colors ();
 
   void read_varedit_colors ();
@@ -123,6 +125,12 @@ private:
 
   QCheckBox *m_ws_enable_colors;
   QCheckBox *m_ws_hide_tool_tips;
+
+  const bool m_experimental_terminal_widget;
+  QCheckBox *m_terminal_color_mode;
+  color_picker *m_terminal_colors[cs_colors_count] {};
+  color_picker *m_terminal_text_colors[cs_text_colors_count] {};
+  QCheckBox *m_terminal_auto_colors[cs_text_colors_count] {};
 };
 
 OCTAVE_END_NAMESPACE(octave)

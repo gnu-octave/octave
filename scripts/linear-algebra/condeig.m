@@ -58,8 +58,8 @@
 ## a = [1, 2; 3, 4];
 ## c = condeig (a)
 ##   @xresult{} c =
-##        1.0150
-##        1.0150
+##         1.0150
+##         1.0150
 ## @end group
 ## @end example
 ## @seealso{eig, cond, balance}

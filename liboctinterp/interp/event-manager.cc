@@ -27,10 +27,13 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
 #include <iostream>
+#include <utility>
 
 #include "builtin-defun-decls.h"
 #include "cmd-edit.h"
+#include "input.h"
 #include "cmd-hist.h"
 #include "defun.h"
 #include "event-manager.h"
@@ -64,6 +67,13 @@ interpreter_events::display_exception (const execution_exception& ee,
 
   ee.display (std::cerr);
 }
+
+// Only the interpreter thread accesses the submitted commands.  A nested
+// debugger gets its own queue along with its posted interpreter events.
+struct event_manager::gui_event_queue : public event_queue
+{
+  std::list<gui_terminal_command> commands;
+};
 
 event_manager::event_manager (interpreter& interp)
   : m_event_queue_mutex (new mutex ()), m_gui_event_queue (),
@@ -111,6 +121,9 @@ event_manager::enable ()
 void
 event_manager::process_events (bool disable_flag)
 {
+  if (input_system::inside_gui_readline ())
+    return;
+
   if (enabled ())
     {
       if (disable_flag)
@@ -138,9 +151,41 @@ event_manager::discard_events ()
 }
 
 void
+event_manager::queue_gui_command (std::string text, bool history_row)
+{
+  m_gui_event_queue.top ()->commands.push_back ({std::move (text), history_row});
+}
+
+gui_terminal_command
+event_manager::take_gui_command (bool history_only)
+{
+  auto& commands = m_gui_event_queue.top ()->commands;
+  auto it = commands.begin ();
+  if (history_only)
+    it = std::find_if (it, commands.end (), [] (const auto& cmd) { return cmd.history_row; });
+
+  if (it == commands.end ())
+    return {};
+
+  auto command = std::move (*it);
+  commands.erase (it);
+  return command;
+}
+
+void
+event_manager::discard_gui_history_rows ()
+{
+  auto& commands = m_gui_event_queue.top ()->commands;
+  commands.remove_if ([] (const auto& cmd) { return cmd.history_row; });
+}
+
+void
 event_manager::push_event_queue ()
 {
-  std::shared_ptr<event_queue> evq (new event_queue ());
+  auto evq = std::make_shared<gui_event_queue> ();
+
+  autolock guard (*m_event_queue_mutex);
+
   m_gui_event_queue.push (evq);
 }
 
@@ -156,17 +201,41 @@ event_manager::pop_event_queue ()
   // debug session just after a dbcont command was added but before it
   // executed and brought us here, for example.
 
-  std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-  m_gui_event_queue.pop ();
+  // Keep a reference while popping: dropping the last one runs whatever
+  // is left in that queue, which must not happen under the mutex.  This
+  // runs on the interpreter thread, which is where those leftovers
+  // belong -- see the note above post_event.
+  std::shared_ptr<gui_event_queue> evq;
+
+  {
+    autolock guard (*m_event_queue_mutex);
+
+    evq = m_gui_event_queue.top ();
+    m_gui_event_queue.pop ();
+    auto& outer = m_gui_event_queue.top ()->commands;
+    outer.splice (outer.end (), evq->commands);
+  }
 }
+
+// The GUI posts events while the interpreter runs them.
+// Both overloads below select the queue and add to it
+// under m_event_queue_mutex, and neither takes a reference to the queue:
+// pop_event_queue () must not be able to slip in between, because the
+// last shared_ptr to a popped queue runs whatever is left in it from
+// ~event_queue (), and those callbacks belong on the interpreter thread.
+//
+// The mutex is only ever held across the stack lookup and the add; the
+// queue is separately synchronized inside, so this cannot block on an
+// event that is currently running.
 
 void
 event_manager::post_event (const fcn_callback& fcn)
 {
   if (enabled ())
     {
-      std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-      evq->add (fcn);
+      autolock guard (*m_event_queue_mutex);
+
+      m_gui_event_queue.top ()->add (fcn);
     }
 }
 
@@ -175,8 +244,10 @@ event_manager::post_event (const meth_callback& meth)
 {
   if (enabled ())
     {
-      std::shared_ptr<event_queue> evq = m_gui_event_queue.top ();
-      evq->add (std::bind (meth, std::ref (m_interpreter)));
+      autolock guard (*m_event_queue_mutex);
+
+      m_gui_event_queue.top ()->add (std::bind (meth,
+                                                std::ref (m_interpreter)));
     }
 }
 
@@ -197,6 +268,19 @@ event_manager::set_history ()
 {
   if (enabled ())
     m_instance->set_history (command_history::list ());
+}
+
+void
+event_manager::append_history (const std::string& hist_entry)
+{
+  if (enabled ())
+    {
+      if (command_history::histcontrol ().find ("erasedups")
+          != std::string::npos)
+        m_instance->set_history (command_history::list ());
+      else
+        m_instance->append_history (hist_entry);
+    }
 }
 
 // FIXME: Should the following function be __event_manager_desktop__

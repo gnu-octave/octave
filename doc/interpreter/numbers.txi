@@ -544,9 +544,12 @@ for example:
 @example
 @group
 sngl = single (rand (2, 2))
-     @xresult{} sngl =
-        0.37569   0.92982
-        0.11962   0.50876
+@xresult{}
+sngl =
+
+   0.833834   0.295789
+   0.020281   0.019804
+
 class (sngl)
     @xresult{} single
 @end group
@@ -587,11 +590,14 @@ integers.
 @example
 @group
 float = rand (2, 2)
-     @xresult{} float = 0.37569   0.92982
-                0.11962   0.50876
+@xresult{} float =
+      0.094158   0.787302
+      0.847554   0.924424
+
 integer = int32 (float)
-     @xresult{} integer = 0  1
-                  0  1
+@xresult{} integer =
+      0  1
+      1  1
 @end group
 @end example
 
@@ -819,7 +825,7 @@ single (1) + 1
 
 @group
 min (single (1), 0)
-   @xresult{} 0
+  @xresult{} 0
 @end group
 @end example
 
@@ -845,14 +851,14 @@ conversion is function-dependent:
 @example
 @group
 a = det (int8 ([1 2; 3 4]))
-    @xresult{} a = -2
+  @xresult{} a = -2
 class (a)
-    @xresult{} double
+  @xresult{} double
 @end group
 
 @group
 a = eig (int8 ([1 2; 3 4]))
-    @xresult{} error: eig: wrong type argument 'int8 matrix'
+  @xresult{} error: eig: wrong type argument 'int8 matrix'
 @end group
 @end example
 
@@ -862,15 +868,15 @@ convert them to the wider bitwidth, and other cases throw an error:
 @example
 @group
 a = min (int8 (100), int16 (200))
-    @xresult{} 100
+  @xresult{} 100
 class (a)
-    @xresult{} int16
+  @xresult{} int16
 @end group
 
 @group
 int8 (100) + int16 (200)
-   @xresult{} error: binary operator '+' not implemented
-   for 'int8 scalar' by 'int16 scalar' operations
+  @xresult{} error: binary operator '+' not implemented
+            for 'int8 scalar' by 'int16 scalar' operations
 @end group
 @end example
 
@@ -881,7 +887,7 @@ are of the same bitwidth.
 @example
 @group
 min (int16 (100), uint16 (200))
-   @xresult{} error: min: cannot compute min (int16 scalar, uint16 scalar)
+  @xresult{} error: min: cannot compute min (int16 scalar, uint16 scalar)
 @end group
 @end example
 
@@ -894,6 +900,8 @@ x = ones (2, 2);
 x(1, 1) = single (2)
    @xresult{} x = 2   1
           1   1
+class (x)
+   @xresult{} double
 @end group
 @end example
 

@@ -98,7 +98,7 @@
 ## @xresult{} p = [ 0.0680, 0, 4.2444, 0 ]
 ## ## Fit data to polynomial using all terms up to x^3
 ## p = polyfit (x, y, 3)
-## @xresult{} p = [ -4.9608e-17, 1.0000e+00, -1.6906e-15, 5.0000e+00 ]
+## @xresult{} p = [ -7.4412e-16, 1.0000e+00, -1.3525e-14, 5.0000e+00 ]
 ## @end group
 ## @end example
 ##

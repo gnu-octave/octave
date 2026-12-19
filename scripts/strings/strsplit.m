@@ -55,54 +55,66 @@
 ## Examples with simple delimiters:
 ##
 ## @example
+## @group
 ## strsplit ("a b c")
 ##       @xresult{}
-##           @{
-##             [1,1] = a
-##             [1,2] = b
-##             [1,3] = c
-##           @}
+##          @{
+##            [1,1] = a
+##            [1,2] = b
+##            [1,3] = c
+##          @}
+## @end group
 ##
+## @group
 ## strsplit ("a,b,c", ",")
 ##       @xresult{}
-##           @{
-##             [1,1] = a
-##             [1,2] = b
-##             [1,3] = c
-##           @}
+##          @{
+##            [1,1] = a
+##            [1,2] = b
+##            [1,3] = c
+##          @}
+## @end group
 ##
+## @group
 ## strsplit ("a foo b,bar c", @{" ", ",", "foo", "bar"@})
 ##       @xresult{}
-##           @{
-##             [1,1] = a
-##             [1,2] = b
-##             [1,3] = c
-##           @}
+##          @{
+##            [1,1] = a
+##            [1,2] = b
+##            [1,3] = c
+##          @}
+## @end group
 ##
+## @group
 ## strsplit ("a,,b, c", @{",", " "@}, "collapsedelimiters", false)
 ##       @xresult{}
-##           @{
-##             [1,1] = a
-##             [1,2] =
-##             [1,3] = b
-##             [1,4] =
-##             [1,5] = c
-##           @}
-##
+##          @{
+##            [1,1] = a
+##            [1,2] =
+##            [1,3] = b
+##            [1,4] =
+##            [1,5] = c
+##          @}
+## @end group
 ## @end example
 ##
 ## Examples with @nospell{regularexpression} delimiters:
 ##
+## @c FIXME: Texinfo 7.2 is not rendering space formatting in @smallexample
+## @c        blocks correctly (spaces are deleted).
 ## @smallexample
+## @group
 ## strsplit ("a foo b,bar c", ',|\s|foo|bar', ...
 ##           "delimitertype", "regularexpression")
-##       @xresult{}
+##       @result{}
 ##           @{
 ##             [1,1] = a
 ##             [1,2] = b
 ##             [1,3] = c
 ##           @}
+## @end group
 ##
+## @group
 ## strsplit ("a,,b, c", '[, ]', "collapsedelimiters", false, ...
 ##           "delimitertype", "regularexpression")
 ##       @xresult{}
@@ -113,7 +125,9 @@
 ##             [1,4] =
 ##             [1,5] = c
 ##           @}
+## @end group
 ##
+## @group
 ## strsplit ("a,\t,b, c", @{',', '\s'@}, "delimitertype", "regularexpression")
 ##       @xresult{}
 ##           @{
@@ -121,7 +135,9 @@
 ##             [1,2] = b
 ##             [1,3] = c
 ##           @}
+## @end group
 ##
+## @group
 ## strsplit ("a,\t,b, c", @{',', ' ', '\t'@}, "collapsedelimiters", false)
 ##       @xresult{}
 ##           @{
@@ -132,6 +148,7 @@
 ##             [1,5] =
 ##             [1,6] = c
 ##           @}
+## @end group
 ## @end smallexample
 ##
 ## @seealso{ostrsplit, strjoin, strtok, regexp}

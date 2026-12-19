@@ -1263,140 +1263,24 @@ simple_fcn_handle::has_function_cache () const
 octave_value_list
 simple_fcn_handle::call (int nargout, const octave_value_list& args)
 {
-  // FIXME: if m_name has a '.' in the name, lookup first component.  If
-  // it is a classdef meta object, then build TYPE and IDX arguments and
-  // make a subsref call using them.
-
   interpreter& interp = __get_interpreter__ ();
 
   octave_value fcn_to_call;
 
-  // The following code is similar to part of
-  // tree_evaluator::visit_index_expression but simpler because it
-  // handles a more restricted case.
-
   symbol_table& symtab = interp.get_symbol_table ();
 
-  std::size_t pos = m_name.find ('.');
-
-  if (pos != std::string::npos)
+  if (m_name.find ('.') != std::string::npos)
     {
-      // FIXME: check to see which of these cases actually work in
-      // Octave and Matlab.  For the last two, assume handle is
-      // created before object is defined as an object.
-      //
-      // We can have one of
-      //
-      //   pkg-list . fcn  (args)
-      //   pkg-list . cls . meth (args)
-      //   class-name . method  (args)
-      //   class-name . static-method  (args)
-      //   object . method  (args)
-      //   object . static-method  (args)
+      // The first element was not known to be defined as an object in
+      // the scope where the handle was created, so an object in the
+      // current scope is accepted.
 
-      // Evaluate package elements until we find a function,
-      // classdef object, or classdef_meta object that is not a
-      // package.  An object may only appear as the first element,
-      // then it must be followed directly by a function name.
+      octave_value_list retval;
 
-      std::size_t beg = 0;
-      std::size_t end = pos;
-
-      std::vector<std::string> idx_elts;
-
-      while (true)
-        {
-          end = m_name.find ('.', beg);
-
-          idx_elts.push_back (m_name.substr (beg, end-beg));
-
-          if (end == std::string::npos)
-            break;
-
-          beg = end+1;
-        }
-
-      std::size_t n_elts = idx_elts.size ();
-
-      bool have_object = false;
-      octave_value partial_expr_val;
-
-      // Lazy evaluation.  The first element was not known to be defined
-      // as an object in the scope where the handle was created.  See if
-      // there is a definition in the current scope.
-
-      partial_expr_val = interp.varval (idx_elts[0]);
-
-      if (partial_expr_val.is_defined ())
-        {
-          if (! partial_expr_val.is_classdef_object () || n_elts != 2)
-            err_invalid_fcn_handle (m_name);
-
-          have_object = true;
-        }
-      else
-        partial_expr_val = symtab.find_function (idx_elts[0], ovl ());
-
-      std::string type;
-      std::list<octave_value_list> arg_list;
-
-      for (std::size_t i = 1; i < n_elts; i++)
-        {
-          if (partial_expr_val.is_package ())
-            {
-              if (have_object)
-                err_invalid_fcn_handle (m_name);
-
-              type = ".";
-              arg_list.push_back (ovl (idx_elts[i]));
-
-              try
-                {
-                  // Silently ignore extra output values.
-
-                  octave_value_list tmp_list
-                    = partial_expr_val.subsref (type, arg_list, 0);
-
-                  partial_expr_val
-                    = tmp_list.length () ? tmp_list(0) : octave_value ();
-
-                  if (partial_expr_val.is_cs_list ())
-                    err_invalid_fcn_handle (m_name);
-
-                  arg_list.clear ();
-                }
-              catch (const index_exception&)
-                {
-                  err_invalid_fcn_handle (m_name);
-                }
-            }
-          else if (have_object || partial_expr_val.is_classdef_meta ())
-            {
-              // Object or class name must be the next to the last
-              // element (it was the previous one, so if this is the
-              // final element, it should be a classdef method,
-              // but we'll let the classdef or classdef_meta subsref
-              // function sort that out.
-
-              if (i != n_elts-1)
-                err_invalid_fcn_handle (m_name);
-
-              type = ".(";
-              arg_list.push_back (ovl (idx_elts[i]));
-              arg_list.push_back (args);
-
-              return partial_expr_val.subsref (type, arg_list, nargout);
-            }
-          else
-            err_invalid_fcn_handle (m_name);
-        }
-
-      // If we get here, we must have a function to call.
-
-      if (! partial_expr_val.is_function ())
+      if (! interp.call_dotted_name (m_name, args, nargout, true, retval))
         err_invalid_fcn_handle (m_name);
 
-      fcn_to_call = partial_expr_val;
+      return retval;
     }
   else
     {

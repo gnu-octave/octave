@@ -40,7 +40,7 @@
 ## peaks()
 ## p = campos ()
 ##   @xresult{} p =
-##       -27.394  -35.701   64.079
+##        -27.394  -35.701   64.079
 ## @end group
 ## @end example
 ##
@@ -51,7 +51,7 @@
 ## campos (p + [0 0 10])
 ## campos ()
 ##   @xresult{} ans =
-##       -27.394  -35.701   74.079
+##        -27.394  -35.701   74.079
 ## @end group
 ## @end example
 ##
@@ -71,7 +71,7 @@
 ## campos ("auto")
 ## campos ()
 ##   @xresult{} ans =
-##       -27.394  -35.701   64.079
+##        -27.394  -35.701   64.079
 ## close (hf)
 ## @end group
 ## @end example

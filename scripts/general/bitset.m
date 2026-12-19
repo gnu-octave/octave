@@ -37,10 +37,10 @@
 ## @example
 ## @group
 ## x = bitset (1, 3:5)
-##   @xresult{} x =
+##   @xresult{} x = [ 5, 9, 17 ]
+## @end group
 ##
-##    5    9   17
-##
+## @group
 ## dec2bin (x)
 ##   @xresult{}
 ##      00101
@@ -54,9 +54,7 @@
 ## @example
 ## @group
 ## x = bitset ([15 14], 1, [0 1])
-##   @xresult{} x =
-##
-##    14    15
+##   @xresult{} x = [ 14, 15 ]
 ## @end group
 ## @end example
 ## @seealso{bitand, bitor, bitxor, bitget, bitcmp, bitshift, intmax, flintmax}

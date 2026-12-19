@@ -27,6 +27,8 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QClipboard>
 #include <QCompleter>
@@ -174,7 +176,7 @@ history_dock_widget::ctxMenu (const QPoint& xpos)
 void
 history_dock_widget::handle_double_click (QModelIndex modelIndex)
 {
-  Q_EMIT command_double_clicked (modelIndex.data ().toString ());
+  Q_EMIT run_history ({modelIndex.data ().toString ()});
 }
 
 void
@@ -202,9 +204,15 @@ history_dock_widget::handle_contextmenu_evaluate (bool)
 {
   QItemSelectionModel *selectionModel = m_history_list_view->selectionModel ();
   QModelIndexList rows = selectionModel->selectedRows ();
+  // A selection model can return rows in the order they were selected.
+  std::sort (rows.begin (), rows.end (),
+             [] (const QModelIndex& a, const QModelIndex& b) { return a.row () < b.row (); });
+  QStringList lines;
   for (const auto& it : rows)
     if (it.isValid ())
-      Q_EMIT command_double_clicked (it.data ().toString ());
+      lines.append (it.data ().toString ());
+  if (! lines.isEmpty ())
+    Q_EMIT run_history (lines);
 }
 
 void

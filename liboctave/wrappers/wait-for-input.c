@@ -41,6 +41,12 @@
 int
 octave_wait_for_input (int fid)
 {
+  return octave_wait_for_input_with_timeout (fid, -1);
+}
+
+int
+octave_wait_for_input_with_timeout (int fid, int timeout_ms)
+{
   int retval = -1;
 
 #if defined (HAVE_SELECT)
@@ -51,10 +57,18 @@ octave_wait_for_input (int fid)
       FD_ZERO (&set);
       FD_SET (fid, &set);
 
-      retval = select (FD_SETSIZE, &set, 0, 0, 0);
+      struct timeval timeout;
+      if (timeout_ms >= 0)
+        {
+          timeout.tv_sec = timeout_ms / 1000;
+          timeout.tv_usec = (timeout_ms % 1000) * 1000;
+        }
+
+      retval = select (FD_SETSIZE, &set, 0, 0, timeout_ms < 0 ? 0 : &timeout);
     }
 #else
   octave_unused_parameter (fid);
+  octave_unused_parameter (timeout_ms);
 
   retval = 1;
 #endif

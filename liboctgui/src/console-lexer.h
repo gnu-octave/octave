@@ -31,6 +31,8 @@
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
+// Keep QsciLexer's default SCLEX_CONTAINER.  The console styles its own
+// text, including temporary input method edits.
 class console_lexer : public QsciLexer
 {
   Q_OBJECT
@@ -41,12 +43,11 @@ public:
   {
     Default = 0,
     Error = 100,
-    Prompt = 101
+    Prompt = 101,
+    Input = 102
   };
 
   virtual const char * language () const;
-
-  virtual const char * lexer () const;
 
   virtual QString description (int style) const;
 

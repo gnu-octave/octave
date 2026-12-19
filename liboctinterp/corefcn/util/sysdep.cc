@@ -27,6 +27,9 @@
 #  include "config.h"
 #endif
 
+#include <cerrno>
+#include <cstdio>
+
 #include <iostream>
 #include <string>
 
@@ -58,36 +61,34 @@
 #  include <omp.h>
 #endif
 
-#include "cmd-edit.h"
 #include "file-ops.h"
+#include "file-stat.h"
 #include "mach-info.h"
 #include "mappers.h"
 #include "oct-env.h"
 #include "oct-sysinfo.h"
+#include "quit.h"
 #include "uniconv-wrappers.h"
 #include "unistd-wrappers.h"
+#include "unwind-prot.h"
+#include "wait-for-input.h"
 
 #include "builtin-defun-decls.h"
 #include "Cell.h"
+#include "cmd-edit.h"
 #include "defun.h"
 #include "error.h"
 #include "errwarn.h"
 #include "input.h"
 #include "interpreter-private.h"
+#include "interpreter.h"
 #include "octave.h"
 #include "ov.h"
 #include "ovl.h"
 #include "pager.h"
 #include "parse.h"
-#include "sighandlers.h"
 #include "sysdep.h"
-#include "interpreter.h"
 #include "utils.h"
-#include "file-stat.h"
-
-#if ! defined (STDIN_FILENO)
-#  define STDIN_FILENO 1
-#endif
 
 #if defined (__MINGW32__) || defined (_MSC_VER)
 
@@ -484,13 +485,15 @@ raw_mode (bool on, bool wait)
 {
   static bool curr_on = false;
 
-  int tty_fd = STDIN_FILENO;
-  if (! octave_isatty_wrapper (tty_fd))
+  int tty_fd = octave_stdin_fileno ();
+  if (on && ! octave_isatty_wrapper (tty_fd))
     {
       interpreter& interp = __get_interpreter__ ();
 
       if (interp.interactive () && ! application::forced_interactive ())
         error ("stdin is not a tty!");
+
+      return;
     }
 
   if (on == curr_on)
@@ -780,6 +783,28 @@ pclose (FILE *f)
 int
 kbhit (bool wait)
 {
+  interpreter& interp = __get_interpreter__ ();
+
+  if (interp.experimental_terminal_widget () && application::is_gui_running ())
+    {
+      // Keys typed in the GUI command window do not go to stdin.
+      event_manager& evmgr = interp.get_event_manager ();
+
+      int key = -1;
+
+      do
+        {
+          octave_quit ();
+
+          // Wake up regularly to check for an interrupt.
+          key = evmgr.readline_read_key (wait ? 100 : 0);
+        }
+      while (wait && key < 0);
+
+      // As in a terminal, Enter is read as a newline.
+      return key == '\r' ? '\n' : key;
+    }
+
 #if defined (HAVE__KBHIT) && defined (HAVE__GETCH)
   // This essentially means we are on a Windows system.
 
@@ -793,33 +818,54 @@ kbhit (bool wait)
   else
     c = (! _kbhit ()) ? eof : _getch ();
 
-#else
-  raw_mode (true, wait);
-
-  // Get current handler.
-  interrupt_handler saved_interrupt_handler
-    = ignore_interrupts ();
-
-  // Restore it, disabling system call restarts (if possible) so the
-  // read can be interrupted.
-
-  set_interrupt_handler (saved_interrupt_handler, false);
-
-  int c = std::cin.get ();
-
-  if (std::cin.fail () || std::cin.eof ())
-    {
-      std::cin.clear ();
-      clearerr (stdin);
-    }
-
-  // Restore it, enabling system call restarts (if possible).
-  set_interrupt_handler (saved_interrupt_handler, true);
-
-  raw_mode (false, true);
-#endif
-
   return c;
+#else
+  // SIGINT is handled by a separate thread and won't interrupt a
+  // blocking read.  Keep the terminal in nonblocking mode for the
+  // entire wait, and leave any typeahead for the next prompt.
+  raw_mode (true, false);
+  unwind_action restore_terminal (raw_mode, false, false);
+
+  int tty_fd = octave_stdin_fileno ();
+
+  while (true)
+    {
+      octave_quit ();
+
+      // Check for bytes already buffered by stdio before waiting for input.
+      int c = std::cin.get ();
+
+      if (std::cin.good ())
+        return c;
+
+      // An empty nonblocking terminal read looks like EOF.  Don't
+      // retry a real input error or EOF on redirected stdin.
+      bool retry = (wait && std::cin.eof () && ! std::ferror (stdin)
+                    && octave_isatty_wrapper (tty_fd));
+
+      std::cin.clear ();
+      std::clearerr (stdin);
+
+      if (! retry)
+        return c;
+
+      int status;
+
+      do
+        {
+          octave_quit ();
+          status = octave_wait_for_input_with_timeout (tty_fd, 100);
+        }
+      while (status == 0 || (status < 0 && errno == EINTR));
+
+      if (status < 0)
+        return c;
+
+      // If Ctrl-C and more input arrived together, give the signal
+      // watcher a chance to report the interrupt before taking a key.
+      sleep (0.001);
+    }
+#endif
 }
 
 std::string
@@ -873,7 +919,12 @@ interchangeably.
 {
   bool skip_redisplay = true;
 
-  command_editor::clear_screen (skip_redisplay);
+  interpreter& interp = __get_interpreter__ ();
+
+  if (interp.experimental_terminal_widget () && application::is_gui_running ())
+    interp.get_event_manager ().clear_command_window ();
+  else
+    command_editor::clear_screen (skip_redisplay);
 
   return ovl ();
 }
@@ -1519,9 +1570,9 @@ Examples:
 @example
 @group
 tilde_expand ("~joeuser/bin")
-     @xresult{} "/home/joeuser/bin"
+  @xresult{} "/home/joeuser/bin"
 tilde_expand ("~/bin")
-     @xresult{} "/home/jwe/bin"
+  @xresult{} "/home/jwe/bin"
 @end group
 @end example
 @end deftypefn */)

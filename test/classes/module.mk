@@ -120,6 +120,10 @@ class_SizeTester_TEST_FILES = \
   %reldir%/@SizeTester/numel.m \
   %reldir%/@SizeTester/size.m
 
+class_CharTester_TEST_FILES = \
+  %reldir%/@CharTester/CharTester.m \
+  %reldir%/@CharTester/char.m
+
 classes_TEST_FILES = \
   $(class_Blork_TEST_FILES) \
   $(class_Cork_TEST_FILES) \
@@ -133,6 +137,7 @@ classes_TEST_FILES = \
   $(class_CPrecedenceTester2_TEST_FILES) \
   $(class_CPrecedenceTester3_TEST_FILES) \
   $(class_SizeTester_TEST_FILES) \
+  $(class_CharTester_TEST_FILES) \
   %reldir%/classes.tst
 
 TEST_FILES += $(classes_TEST_FILES)

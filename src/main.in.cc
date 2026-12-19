@@ -78,9 +78,9 @@
 #include "shared-fcns.h"
 
 #if defined (HAVE_OCTAVE_QT_GUI) && ! defined (OCTAVE_USE_WINDOWS_API)
-static bool fork_and_exec = true;
+static constexpr bool can_fork = true;
 #else
-static bool fork_and_exec = false;
+static constexpr bool can_fork = false;
 #endif
 
 // If we fork and exec, we'll need the following signal handling code to
@@ -231,6 +231,7 @@ main (int argc, char **argv)
   int retval = 0;
 
   int idx_gui = -1;
+  int terminal_widget_option = 0;
   bool server = false;
   bool start_gui = false;
   bool gui_libs = true;
@@ -319,8 +320,8 @@ main (int argc, char **argv)
           break;
 
         case EXPERIMENTAL_TERMINAL_WIDGET_OPTION:
-          // If we see this option, then we don't fork and exec.
-          fork_and_exec = false;
+        case LEGACY_TERMINAL_OPTION:
+          terminal_widget_option = optc;
           new_argv[k++] = argv[old_optind];
           break;
 
@@ -461,9 +462,10 @@ main (int argc, char **argv)
   octave_block_async_signals ();
   octave_block_signal_by_name ("SIGTSTP");
 
-  if (fork_and_exec && gui_libs && start_gui)
+  if (can_fork && gui_libs && start_gui
+      && ! use_new_terminal_widget (terminal_widget_option, start_gui))
     {
-      // Fork and exec when starting the GUI so that we will call
+      // Fork and exec when starting the legacy terminal so that we will call
       // setsid to give up the controlling terminal (if any) and so that
       // the GUI process will be in a separate process group.
       //

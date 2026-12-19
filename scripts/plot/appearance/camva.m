@@ -39,7 +39,7 @@
 ## hf = figure();
 ## sphere (36)
 ## a = camva ()
-##   @xresult{} a =  10.340
+##   @xresult{} a = 10.340
 ## @end group
 ## @end example
 ##
@@ -62,8 +62,7 @@
 ## camva ("mode")
 ##   @xresult{} auto
 ## camva ()
-##   @xresult{} ans =  10.340
-## close (hf)
+##   @xresult{} ans = 10.340
 ## @end group
 ## @end example
 ##

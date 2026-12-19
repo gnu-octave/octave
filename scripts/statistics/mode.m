@@ -35,6 +35,9 @@
 ## dimension and returns the value with the highest frequency.  If two, or
 ## more, values have the same frequency @code{mode} returns the smallest.
 ##
+## @var{x} must be a numeric or logical array.  For logical @var{x}, @var{m}
+## and the elements of @var{c} are logical.
+##
 ## The optional input @var{dim} specifies the dimension to operate on and must
 ## be a positive integer.  Specifying any singleton dimension of @var{x},
 ## including any dimension exceeding @code{ndims (@var{x})}, will return
@@ -65,8 +68,8 @@ function [m, f, c] = mode (x, dim)
     print_usage ();
   endif
 
-  if (! (isnumeric (x)))
-    error ("mode: X must be a numeric array");
+  if (! (isnumeric (x) || islogical (x)))
+    error ("mode: X must be a numeric or logical array");
   endif
 
   do_perm = false;
@@ -80,13 +83,16 @@ function [m, f, c] = mode (x, dim)
 
     ## Return immediately for an empty matrix.
     if (empty_x)
-      ## Empty x produces NaN for m, 0 for f, , but m, f and c
-      ## shape depends on size of x.
+      ## Empty x produces NaN (false for logical x) for m, 0 for f, but m, f
+      ## and c shape depends on size of x.
       if (nd == 2 && all (sz == 0))
         f = 0; # f always a double even if x is single.
         if (isa (x, "single"))
           m = NaN ("single");
           c = {(NaN (0, 1, "single"))};
+        elseif (islogical (x))
+          m = false;
+          c = {(false (0, 1))};
         else
           m = NaN;
           c = {(NaN (0, 1))};
@@ -98,6 +104,9 @@ function [m, f, c] = mode (x, dim)
         if (isa (x, "single"))
           m = NaN (sz, "single");
           c(:) = NaN (1, 0, "single");
+        elseif (islogical (x))
+          m = false (sz);
+          c(:) = false (1, 0);
         else
           m = NaN (sz);
           c(:) = NaN (1, 0);
@@ -126,6 +135,9 @@ function [m, f, c] = mode (x, dim)
         if (isa (x, "single"))
           m = NaN (sz, "single");
           c(:) = NaN (1, 0, "single");
+        elseif (islogical (x))
+          m = false (sz);
+          c(:) = false (1, 0);
         else
           m = NaN (sz);
           c(:) = NaN (1, 0);
@@ -163,6 +175,9 @@ function [m, f, c] = mode (x, dim)
         if (isa (x, "single"))
           m = NaN (sz, "single");
           c(:) = NaN (1, 0, "single");
+        elseif (islogical (x))
+          m = false (sz);
+          c(:) = false (1, 0);
         else
           m = NaN (sz);
           c(:) = NaN (1, 0);
@@ -217,6 +232,7 @@ function [m, f, c] = mode (x, dim)
 
         ## Collapse dimensions to be processsed into single column.
         x = reshape (x, sx);
+        sz = sx;
       endif
 
     else
@@ -231,6 +247,9 @@ function [m, f, c] = mode (x, dim)
       if (isa (x, "single"))
         m = single (NaN);
         c = {(NaN (1, 0, "single"))};
+      elseif (islogical (x))
+        m = false;
+        c = {(false (1, 0))};
       else
         m = NaN;
         c = {(NaN (1, 0))};
@@ -280,6 +299,11 @@ function [m, f, c] = mode (x, dim)
   c = cell (sx);
   if (issparse (x))
     m = sparse (sx(1), sx(2));
+    if (islogical (x))
+      m = logical (m);
+    endif
+  elseif (islogical (x))
+    m = false (sx);
   else
     m = zeros (sx, class (x));
   endif
@@ -612,11 +636,66 @@ endfunction
 %! assert (mode (x, [2, 3]), [1; 1; 1]);
 %! assert (mode (x, [1, 2, 3]), 1);
 %! assert (mode (x, "all"), 1);
+%!test <*69050>
+%! x = reshape ([0, 0, 6, 6, 2, 2, 0, 6], [2, 2, 2]);
+%! [m, f, c] = mode (x, [2, 3]);
+%! assert (m, [0; 6]);
+%! assert (f, [2; 2]);
+%! assert (c, {0; 6});
+%!test <*69050>
+%! x = reshape (mod ((1:120) .^ 2, 7), [3, 4, 5, 2]);
+%! y = reshape (permute (x, [1, 3, 2, 4]), [15, 4, 2]);
+%! assert (mode (x, [1, 3]), reshape (mode (y), [1, 4, 1, 2]));
+%! y = reshape (permute (x, [2, 4, 1, 3]), [8, 3, 5]);
+%! assert (mode (x, [2, 4]), reshape (mode (y), [3, 1, 5]));
+%! y = reshape (permute (x, [2, 3, 4, 1]), [40, 3]);
+%! assert (mode (x, [2, 3, 4]), mode (y).');
+
+## Test logical input
+%!test <*69050>
+%! [m, f, c] = mode (logical ([1, 1, 0, 0, 1]));
+%! assert (m, true);
+%! assert (f, 3);
+%! assert (c, {true});
+%!assert <*69050> (mode (logical ([1, 0; 1, 0; 0, 0])), logical ([1, 0]))
+%!assert <*69050> (mode (logical ([1, 1, 0; 0, 0, 1]), "all"), false)
+%!test <*69050>
+%! x = logical (cat (3, [1, 0; 1, 0], [1, 1; 0, 0]));
+%! assert (mode (x, [2, 3]), logical ([1; 0]));
+%!test <*69050>
+%! [m, f, c] = mode (logical ([]));
+%! assert (m, false);
+%! assert (f, 0);
+%! assert (c, {(false (0, 1))});
+%!test <*69050>
+%! [m, f, c] = mode (false (0, 3));
+%! assert (m, false (1, 3));
+%! assert (f, zeros (1, 3));
+%! assert (c, repmat ({(false (1, 0))}, 1, 3));
+%!test <*69050>
+%! [m, f, c] = mode (false (0, 3), 2);
+%! assert (m, false (0, 1));
+%! assert (f, zeros (0, 1));
+%! assert (c, cell (0, 1));
+%!test <*69050>
+%! [m, f, c] = mode (false (0, 3), [1, 2]);
+%! assert (m, false);
+%! assert (f, 0);
+%! assert (c, {(false (1, 0))});
+%!test <*69050>
+%! [m, f, c] = mode (false (0, 3), "all");
+%! assert (m, false);
+%! assert (f, 0);
+%! assert (c, {(false (1, 0))});
+%!test <*69050>
+%! [m, f, c] = mode (sparse (logical ([1, 0; 1, 0; 0, 1])));
+%! assert (m, sparse (logical ([1, 0])));
+%! assert (f, sparse ([2, 2]));
+%! assert (c, {(sparse (true)), (sparse (false))});
 
 ## Test input validation
 %!error <Invalid call> mode ()
-%!error <mode: X must be a numeric array> mode ({1 2 3})
-%!error <mode: X must be a numeric array> mode ([true; false])
+%!error <mode: X must be a numeric or logical array> mode ({1 2 3})
 %!error <mode: DIM must be a positive integer> mode (1, 1.5)
 %!error <mode: DIM must be a positive integer> mode (1, 0)
 %!error <mode: VECDIM must be a vector of non-repeating positive integers> ...

@@ -60,6 +60,17 @@ cdef_object_rep::release (const cdef_object& obj)
   if (m_count - 1 > static_count ())
     {
       --m_count;
+
+      // An enumeration member that only its class may still hold can leave
+      // the class with no reference but its own.  Taking and releasing a
+      // reference to the class makes the class check, and possibly destroy
+      // itself and this member, so nothing may use the object afterwards.
+
+      if (is_enum_member ())
+        {
+          cdef_class cls = get_class ();
+        }
+
       return;
     }
 
@@ -211,14 +222,14 @@ cdef_object::map_value (bool warn, bool for_save) const
               for (octave_idx_type i = 0; i < a_obj.numel (); i++)
                 cvalue (i) = prop_val.second.get_value (a_obj(i), false);
 
-              retval.setfield (prop_val.second.get_name (), cvalue);
+              retval.setfield (prop_val.first.second, cvalue);
             }
           else
             {
               Cell cvalue (dim_vector (1, 1),
                            prop_val.second.get_value (*this, false));
 
-              retval.setfield (prop_val.second.get_name (), cvalue);
+              retval.setfield (prop_val.first.second, cvalue);
             }
         }
     }
@@ -396,6 +407,27 @@ cdef_object_array::transpose () const
   return permute (perm_vec);
 }
 
+// The property NAME of an object of class CLS.  The code of a superclass
+// reaches its own private property, which CLS keeps under its qualified name,
+// even where CLS has another property of the same name, as in Matlab.
+
+static cdef_property
+find_object_property (cdef_class& cls, const std::string& name)
+{
+  cdef_property prop = cls.find_property (name);
+
+  if (cls.has_qualified_name (name))
+    {
+      cdef_class ctx = get_class_context ();
+
+      if (ctx.ok () && ctx != cls
+          && cls.is_qualified_name (ctx.get_name (), name))
+        prop = ctx.find_property (name);
+    }
+
+  return prop;
+}
+
 // Dot syntax reaches a property before a method of the same name, unless the
 // property is private to a class that this context cannot see into, as in
 // Matlab.
@@ -403,7 +435,7 @@ cdef_object_array::transpose () const
 static cdef_property
 find_dot_property (cdef_class& cls, const std::string& name)
 {
-  cdef_property prop = cls.find_property (name);
+  cdef_property prop = find_object_property (cls, name);
 
   if (prop.ok () && cls.find_method (name).ok ())
     {
@@ -1069,7 +1101,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
       {
         std::string name = (idx.front ())(0).string_value ();
 
-        cdef_property prop = cls.find_property (name);
+        cdef_property prop = find_object_property (cls, name);
 
         if (! prop.ok ())
           error ("subsasgn: unknown property: %s", name.c_str ());
@@ -1125,7 +1157,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
             // Do so only for one level of indexing with neither the value nor
             // the right-hand side an object, so that no code can run and see
             // the property empty, and only when storing the result cannot
-            // fail.
+            // fail, which a declared class, size or validator can make it.
             octave_value get_fcn = prop.get ("GetMethod");
             octave_value set_fcn = prop.get ("SetMethod");
             octave_value set_access = prop.get ("SetAccess");
@@ -1136,6 +1168,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
                  && ! val.isobject () && ! val.isjava ()
                  && ! rhs.isobject () && ! rhs.isjava ()
                  && ! prop.get ("Dependent").bool_value ()
+                 && ! prop.has_validation ()
                  && ! get_fcn.is_function () && ! get_fcn.is_function_handle ()
                  && ! set_fcn.is_function () && ! set_fcn.is_function_handle ()
                  && prop.check_set_access ()
@@ -1147,7 +1180,9 @@ cdef_object_scalar::subsasgn (const std::string& type,
 
             if (take_value)
               {
-                put (name, octave_value ());
+                std::string vname = prop.value_name (obj);
+
+                put (vname, octave_value ());
 
                 try
                   {
@@ -1156,7 +1191,7 @@ cdef_object_scalar::subsasgn (const std::string& type,
                   }
                 catch (...)
                   {
-                    put (name, val);
+                    put (vname, val);
                     throw;
                   }
               }

@@ -637,7 +637,7 @@ function m = robust_mean_sum (x, dim, n, w = [])
   ## If result is finite, we are done.
   ## If result contains Inf, we must investigate (could be overflow).
   ## If result contains only NaN or Inf, we must investigate.
-  ## NaN can occur from overflow if summation algorithm internally 
+  ## NaN can occur from overflow if summation algorithm internally
   ## computes Inf - Inf
   if (! any (isfinite (m(:))))
     ## Possible causes:
@@ -998,6 +998,14 @@ endfunction
 %! assert (mean (x), sparse ([1/3, 1/3, 1/3]));
 %! assert (mean (x, 2), sparse ([1/3; 1/3; 1/3]));
 %! assert (mean (x, 3), x);
+
+## The mean of logical input is computed in double, also with "native",
+## where Matlab sums logically and returns 0.5 for a column of true values
+%!assert <*69057> (mean (logical ([0, 1; 1, 1]), "native"), [0.5, 1])
+
+## A small term between large terms of opposite sign is kept by the
+## compensated summation, where Matlab returns 0
+%!assert <*69057> (mean ([1e16, 1, -1e16], "all"), 1/3)
 
 ## Test input validation
 %!error <Invalid call> mean ()

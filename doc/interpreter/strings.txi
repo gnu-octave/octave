@@ -146,12 +146,12 @@ example,
 @example
 @group
 'I can''t escape'
-    @xresult{} I can't escape
+   @xresult{} I can't escape
 @end group
 @end example
 
 In scripts the two different string types can be distinguished if necessary
-by using @code{is_dq_string} and @code{is_sq_string}.
+by using @w{@code{is_dq_string}} and @w{@code{is_sq_string}}.
 
 @DOCSTRING(is_dq_string)
 
@@ -230,11 +230,10 @@ all blank characters with underscores.
 
 @example
 @group
-quote = ...
-  "First things first, but not necessarily in that order";
+quote = "First things first, but not necessarily in that order";
 quote( quote == " " ) = "_"
-@xresult{} quote =
-    First_things_first,_but_not_necessarily_in_that_order
+@xresult{}
+quote =  First_things_first,_but_not_necessarily_in_that_order
 @end group
 @end example
 
@@ -436,8 +435,8 @@ element by element as the following example shows:
 @group
 GNU = "GNU's Not UNIX";
 spaces = (GNU == " ")
-     @xresult{} spaces =
-       0   0   0   0   0   1   0   0   0   1   0   0   0   0
+  @xresult{} spaces =
+       0  0  0  0  0  1  0  0  0  1  0  0  0  0
 @end group
 @end example
 
@@ -572,7 +571,7 @@ corresponding character in the string array.  For example:
 @example
 @group
 isalpha ("!Q@@WERT^Y&")
-     @xresult{} [ 0, 1, 0, 1, 1, 1, 1, 0, 1, 0 ]
+     @xresult{} [ 0  1  0  1  1  1  1  0  1  0 ]
 @end group
 @end example
 

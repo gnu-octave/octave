@@ -892,6 +892,11 @@ efficient, and avoids the security risk of using @code{eval} on unknown data.
 %!assert (str2double ("1.000444"), 1.000444)
 %!assert (str2double ("1e999"), Inf)
 %!assert (str2double ("-1e999"), -Inf)
+%!assert <*69086> (str2double ("1e-5000"), 0)
+%!assert <*69086> (1 / str2double ("-1e-5000"), -Inf)
+%!assert <*69086> (str2double ("1e-5000 + 2i"), 2i)
+%!assert <*69086> (str2double (["0." repmat("0", 1, 400) "1"]), 0)
+%!assert (str2double (["1" repmat("0", 1, 400) "e-1"]), Inf)
 */
 
 DEFUN (__native2unicode__, args, ,
@@ -1066,6 +1071,7 @@ __unicode_length__ ("aäbc")
 @end group
 @end example
 
+@seealso{unicode_idx}
 @end deftypefn */)
 {
   if (args.length () != 1)
@@ -1171,6 +1177,7 @@ Example Code
 @group
 joined_string = [newline "line1" newline "line2"]
 @xresult{}
+joined_string =
 line1
 line2
 @end group
@@ -1213,19 +1220,20 @@ used to break the lines in the output string.  For example:
 @smallexample
 @group
 list_in_columns (@{"abc", "def", "ghijkl", "mnop", "qrs", "tuv"@}, 20)
-     @xresult{} abc     mnop
-        def     qrs
-        ghijkl  tuv
+@xresult{}
+ans = abc     mnop
+      def     qrs
+      ghijkl  tuv
 
 whos ans
-     @xresult{}
-     Variables in the current scope:
+@xresult{}
+variables in scope: top scope
 
-       Attr Name        Size                     Bytes  Class
-       ==== ====        ====                     =====  =====
-            ans         1x37                        37  char
+  Attr   Name        Size                     Bytes  Class
+  ====   ====        ====                     =====  =====
+         ans         1x37                        37  char
 
-     Total is 37 elements using 37 bytes
+Total is 37 elements using 37 bytes
 @end group
 @end smallexample
 

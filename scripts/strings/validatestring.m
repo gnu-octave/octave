@@ -55,8 +55,8 @@
 ## @xresult{} "red"
 ##
 ## validatestring ("b", @{"red", "green", "blue", "black"@})
-## @xresult{} error: validatestring: multiple unique matches were found for 'b':
-##    blue, black
+## @xresult{} error: validatestring: 'b' matches multiple possible values:
+##    'blue', 'black'
 ## @end group
 ## @end smallexample
 ##

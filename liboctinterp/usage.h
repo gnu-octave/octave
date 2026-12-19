@@ -37,7 +37,7 @@
 // Usage message for terse output.
 static const char *usage_string =
   "octave [-GHVWefghiqvx] [--echo-commands] [--eval CODE]\n\
-       [--experimental-terminal-widget] [--gui] [--help] [--interactive]\n\
+       [--gui] [--help] [--interactive] [--legacy-terminal]\n\
        [--line-editing] [--no-gui] [--no-history] [--no-init-all]\n\
        [--no-init-path] [--no-init-site] [--no-init-user]\n\
        [--no-line-editing] [--no-startup-tests] [--no-window-system]\n\
@@ -61,11 +61,10 @@ Options:\n\
 "\
   --echo-commands, -x     Echo commands as they are executed.\n\
   --eval, -e CODE         Evaluate CODE.  Exit when done unless --persist.\n\
-  --experimental-terminal-widget\n\
-                          Use new experimental terminal widget in the GUI.\n\
   --gui, -g               Start the graphical user interface.\n\
   --help, -h,             Print short help message and exit.\n\
   --interactive, -i       Force interactive behavior.\n\
+  --legacy-terminal       Use the legacy terminal widget in the GUI.\n\
   --line-editing          Force readline use for command-line editing.\n\
   --no-gui, -G            Disable the graphical user interface.\n\
   --no-history, -H        Don't save commands to the history list\n\

@@ -28,6 +28,7 @@
 #endif
 
 #include <cmath>
+#include <initializer_list>
 
 #include <type_traits>
 
@@ -3411,14 +3412,21 @@ colon_op (const octave_value& base, const octave_value& increment_arg,
 
       symbol_table& symtab = interp.get_symbol_table ();
 
-      octave_value fcn = symtab.find_function ("colon", tmp1);
+      // Only a colon method of the class that dispatch selects defines the
+      // colon operator for objects: the built-in colon function would call
+      // this function again.
 
-      if (fcn.is_defined ())
-        {
-          octave_value_list tmp2 = interp.feval (fcn, tmp1, 1);
+      std::string dispatch_type = get_dispatch_type (tmp1);
 
-          return tmp2(0);
-        }
+      octave_value fcn = symtab.find_method ("colon", dispatch_type);
+
+      if (fcn.is_undefined ())
+        error ("colon method not defined for class %s",
+               dispatch_type.c_str ());
+
+      octave_value_list tmp2 = interp.feval (fcn, tmp1, 1);
+
+      return tmp2(0);
     }
 
   octave_value increment
@@ -3721,15 +3729,16 @@ The following example shows how to extract the first two columns of a matrix
 @example
 @group
 val = magic (3)
-    @xresult{} val = [ 8   1   6
-               3   5   7
-               4   9   2 ]
+   @xresult{} val =
+         8   1   6
+         3   5   7
+         4   9   2
 idx.type = "()";
 idx.subs = @{":", 1:2@};
 subsref (val, idx)
-     @xresult{} [ 8   1
-          3   5
-          4   9 ]
+     @xresult{}  8   1
+         3   5
+         4   9
 @end group
 @end example
 
@@ -3780,9 +3789,10 @@ val = magic (3);
 idx.type = "()";
 idx.subs = @{":", 1:2@};
 val = subsasgn (val, idx, 0)
-     @xresult{}  [ 0   0   6
-           0   0   7
-           0   0   2 ]
+   @xresult{} val =
+         0   0   6
+         0   0   7
+         0   0   2
 @end group
 @end example
 

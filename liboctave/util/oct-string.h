@@ -138,6 +138,15 @@ OCTAVE_API bool
 strncmpi (const T& str_a, const typename T::value_type *str_b,
           const typename T::size_type n);
 
+//! Parse a double from the range `[first, last)`.
+//!
+//! Return a pointer to the first unconsumed character, or `first` if no
+//! number matched.  Underflow yields signed zero and overflow yields
+//! signed infinity.
+
+extern OCTAVE_API const char *
+parse_double (const char *first, const char *last, double& value);
+
 extern OCTAVE_API Complex
 str2double (const std::string& str_arg);
 

@@ -32,6 +32,7 @@
 #include <string>
 
 #include "byte-swap.h"
+#include "dMatrix.h"
 #include "data-conv.h"
 #include "file-ops.h"
 #include "glob-match.h"
@@ -343,6 +344,15 @@ read_binary_data (std::istream& is, bool swap,
               error ("load: no definition for classdef '%s' available",
                      class_nm.c_str ());
 
+            // Members of an enumeration class load by their names, or as a
+            // struct if the class no longer has one of them.
+
+            if (cls.is_enumeration ())
+              {
+                tc = octave_classdef::load_enum_binary (is, swap, fmt, cls);
+                return retval;
+              }
+
             bool skip_constructor = ! cls.get ("ConstructOnLoad").bool_value ();
             tc = cls.construct (octave_value_list (), skip_constructor);
           }
@@ -357,6 +367,14 @@ read_binary_data (std::istream& is, bool swap,
 
   if (! tc.load_binary (is, swap, fmt))
     error ("load: trouble reading binary file '%s'", filename.c_str ());
+
+  // Earlier versions saved a Java object without its data.  Load it as [].
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:load:java-unsupported",
+                       "load: a Java object was saved without its data, loading [] instead");
+      tc = Matrix ();
+    }
 
   return retval;
 }
@@ -401,6 +419,16 @@ save_binary_data (std::ostream& os, const octave_value& tc,
                   const std::string& name, const std::string& doc,
                   bool mark_global, bool save_as_floats)
 {
+  // A Java object cannot be saved.  A variable holding one is skipped before
+  // getting here, so this one is held by a struct, cell, or object.
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      return save_binary_data (os, Matrix (), name, doc, mark_global,
+                               save_as_floats);
+    }
+
   // The IDs of objects appended to a binary file start at its size, so
   // there are none left for a file of 4 GiB or more.  Refuse before writing
   // anything.

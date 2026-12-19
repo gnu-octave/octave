@@ -36,9 +36,9 @@
 %! assert (s2 >= s2);
 
 %!test
-%! tic ();
+%! id = tic ();
 %! pause (2);
-%! assert (toc () > 0);
+%! assert (toc (id) > 0);
 
 %!test
 %! pause (0);

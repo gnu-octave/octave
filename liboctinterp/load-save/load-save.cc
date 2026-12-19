@@ -28,6 +28,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -54,6 +55,7 @@
 #include "quit.h"
 #include "str-vec.h"
 #include "strftime-wrapper.h"
+#include "unistd-wrappers.h"
 
 #include "Cell.h"
 #include "cmd-edit.h"
@@ -549,6 +551,25 @@ load_save_system::parse_save_options (const string_vector& argv,
   bool do_tabs = false;
   bool no_compression = false;
 
+  // The format given last wins, and only a single precision format saves in
+  // single precision.  Warn when a format option overrides another given in
+  // ARGV.  A default format overridden by the command line is dropped without
+  // a warning.
+  std::string format_option;
+
+  auto set_format = [&] (format_type type, const std::string& option,
+                         bool as_floats)
+  {
+    if (! format_option.empty ())
+      warning (R"(save: "%s" overrides "%s")", option.c_str (),
+               format_option.c_str ());
+
+    format_option = option;
+
+    fmt.set_type (type);
+    save_as_floats = as_floats;
+  };
+
   for (int i = 0; i < argc; i++)
     {
       if (argv[i] == "-append")
@@ -557,7 +578,7 @@ load_save_system::parse_save_options (const string_vector& argv,
         }
       else if (argv[i] == "-ascii" || argv[i] == "-a")
         {
-          fmt.set_type (MAT_ASCII);
+          set_format (MAT_ASCII, argv[i], false);
         }
       else if (argv[i] == "-double")
         {
@@ -569,16 +590,16 @@ load_save_system::parse_save_options (const string_vector& argv,
         }
       else if (argv[i] == "-text" || argv[i] == "-t")
         {
-          fmt.set_type (TEXT);
+          set_format (TEXT, argv[i], false);
         }
       else if (argv[i] == "-binary" || argv[i] == "-b")
         {
-          fmt.set_type (BINARY);
+          set_format (BINARY, argv[i], false);
         }
       else if (argv[i] == "-hdf5" || argv[i] == "-h")
         {
 #if defined (HAVE_HDF5)
-          fmt.set_type (HDF5);
+          set_format (HDF5, argv[i], false);
 #else
           err_disabled_feature ("save", "HDF5");
 #endif
@@ -591,7 +612,7 @@ load_save_system::parse_save_options (const string_vector& argv,
                || argv[i] == "-mat7-binary")
         {
 #if defined (HAVE_ZLIB)
-          fmt.set_type (MAT7_BINARY);
+          set_format (MAT7_BINARY, argv[i], false);
 #else
           err_disabled_feature ("save", "Matlab v7 format (zlib)");
 #endif
@@ -604,23 +625,21 @@ load_save_system::parse_save_options (const string_vector& argv,
                || argv[i] == "-v6" || argv[i] == "-V6" || argv[i] == "-6"
                || argv[i] == "-mat-binary")
         {
-          fmt.set_type (MAT5_BINARY);
+          set_format (MAT5_BINARY, argv[i], false);
         }
       else if (argv[i] == "-v4" || argv[i] == "-V4" || argv[i] == "-4"
                || argv[i] == "-mat4-binary")
         {
-          fmt.set_type (MAT_BINARY);
+          set_format (MAT_BINARY, argv[i], false);
         }
       else if (argv[i] == "-float-binary" || argv[i] == "-f")
         {
-          fmt.set_type (BINARY);
-          save_as_floats = true;
+          set_format (BINARY, argv[i], true);
         }
       else if (argv[i] == "-float-hdf5")
         {
 #if defined (HAVE_HDF5)
-          fmt.set_type (HDF5);
-          save_as_floats = true;
+          set_format (HDF5, argv[i], true);
 #else
           err_disabled_feature ("save", "HDF5");
 #endif
@@ -790,9 +809,10 @@ load_save_system::save_vars (const string_vector& argv, int argv_idx,
     {
       subsystem_handler *sh = get_subsystem_handler ();
 
-      // Objects saved now need a new subsystem.  Otherwise, the subsystem of
-      // a MAT-file that save -append adds to is written back as it was.
-      if (! m_mcos_object_save_cache.empty ())
+      // Objects, or members of an enumeration class, saved now need a new
+      // subsystem.  Otherwise, the subsystem of a MAT-file that save -append
+      // adds to is written back as it was.
+      if (! m_mcos_object_save_cache.empty () || sh->has_enum_metadata ())
         sh->serialize_to_cell_array ();
       // serialized data needs to be saved first to calculate nbytes during save
 
@@ -1058,6 +1078,15 @@ load_save_system::do_save (std::ostream& os, const octave_value& tc,
                            bool global, const load_save_format& fmt,
                            bool save_as_floats)
 {
+  // A Java object cannot be saved.  Like Matlab, skip a variable that cannot
+  // be saved.
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: skipping %s: unable to save Java objects", name.c_str ());
+      return;
+    }
+
   switch (fmt.type ())
     {
     case TEXT:
@@ -1527,6 +1556,65 @@ load_save_system::load (const octave_value_list& args, int nargout)
   return retval;
 }
 
+// Cut the file FNAME back to SIZE bytes, unless it has that size already.
+// Return false if that fails.
+
+static bool
+truncate_file (const std::string& fname, off_t size)
+{
+  sys::file_stat fs (fname);
+
+  if (fs.exists () && fs.size () == size)
+    return true;
+
+  std::FILE *fid = sys::fopen (fname, "r+b");
+
+  if (! fid)
+    return false;
+
+  bool ok = (octave_ftruncate_wrapper (fileno (fid), size) == 0);
+  std::fclose (fid);
+
+  return ok;
+}
+
+// The file that a save to NAME writes: NAME, or if NAME is a symbolic link,
+// the file that the link points to, through any further links, whether that
+// file exists or not.  Links are followed at most 40 times, as Linux does.
+
+static std::string
+save_file_name (const std::string& name)
+{
+  constexpr int MAX_LINKS = 40;
+
+  std::string fname = name;
+
+  for (int n = 0; n < MAX_LINKS; n++)
+    {
+      sys::file_stat fs (fname, false);
+
+      std::string target;
+
+      if (! fs.is_lnk () || sys::readlink (fname, target) != 0)
+        break;
+
+      // A relative target is relative to the directory of the link.
+
+      if (! sys::env::absolute_pathname (target))
+        {
+          std::size_t pos
+            = fname.find_last_of (sys::file_ops::dir_sep_chars ());
+
+          if (pos != std::string::npos)
+            target = fname.substr (0, pos + 1) + target;
+        }
+
+      fname = target;
+    }
+
+  return fname;
+}
+
 octave_value_list
 load_save_system::save (const octave_value_list& args, int nargout)
 {
@@ -1551,9 +1639,6 @@ load_save_system::save (const octave_value_list& args, int nargout)
 
   if (i == argc)
     print_usage ();
-
-  if (save_as_floats && format.type () == TEXT)
-    error ("save: cannot specify both -text and -float-binary");
 
   octave_value_list retval;
 
@@ -1598,6 +1683,12 @@ load_save_system::save (const octave_value_list& args, int nargout)
 
       std::string desiredname = sys::file_ops::tilde_expand (argv[i]);
 
+      // A save to a symbolic link writes the file that the link points to and
+      // leaves the link, as Matlab does: the temporary file below then sits
+      // beside that file, and the rename replaces the file, not the link.
+
+      desiredname = save_file_name (desiredname);
+
       octave::unwind_action clear_append_data (
         [this] ()
         {
@@ -1612,6 +1703,44 @@ load_save_system::save (const octave_value_list& args, int nargout)
 
       bool new_file = ! append || ! append_prefix.empty ();
       std::string fname = desiredname + (new_file ? ".saving_in_progress" : "");
+
+      // If the save fails once its file is open, leave the file as it was:
+      // remove the temporary file, or cut a file appended to in place back to
+      // its size before the save, and remove it if the save created it.  The
+      // action is set after each open below, and the streams are closed
+      // before it runs.
+
+      bool existed = false;
+      off_t size_before = 0;
+
+      if (! new_file)
+        {
+          sys::file_stat fs (fname);
+          existed = fs.exists ();
+          size_before = (existed ? fs.size () : 0);
+        }
+
+      // A file the save created is removed by its resolved name: FNAME may be
+      // a link to a file that did not exist, and the link must stay.
+
+      auto restore = [fname, existed, size_before] ()
+        {
+          bool ok;
+
+          if (existed)
+            ok = truncate_file (fname, size_before);
+          else
+            {
+              std::string created = sys::canonicalize_file_name (fname);
+              ok = (sys::unlink (created.empty () ? fname : created) == 0);
+            }
+
+          if (! ok)
+            warning ("save: unable to restore '%s' after the failed save",
+                     fname.c_str ());
+        };
+
+      unwind_action_safe restore_file;
 
       i++;
 
@@ -1665,6 +1794,8 @@ load_save_system::save (const octave_value_list& args, int nargout)
           if (hdf5_file.file_id == -1)
             err_file_open ("save", fname);
 
+          restore_file.set (restore);
+
           save_vars (argv, i, argc, hdf5_file, format, save_as_floats,
                      write_header_info);
 
@@ -1683,12 +1814,17 @@ load_save_system::save (const octave_value_list& args, int nargout)
               if (! file)
                 err_file_open ("save", fname);
 
+              restore_file.set (restore);
+
               bool write_header_info = ! file.tellp ();
 
               save_vars (argv, i, argc, file, format, save_as_floats,
                          write_header_info);
 
               file.close ();
+
+              if (! file)
+                error ("save: error writing to file '%s'", fname.c_str ());
             }
           else
 #endif
@@ -1698,6 +1834,8 @@ load_save_system::save (const octave_value_list& args, int nargout)
               if (! file)
                 err_file_open ("save", fname);
 
+              restore_file.set (restore);
+
               file.write (append_prefix.data (), append_prefix.size ());
 
               bool write_header_info = ! file.tellp ();
@@ -1706,6 +1844,9 @@ load_save_system::save (const octave_value_list& args, int nargout)
                          write_header_info);
 
               file.close ();
+
+              if (! file)
+                error ("save: error writing to file '%s'", fname.c_str ());
             }
         }
 
@@ -1713,7 +1854,10 @@ load_save_system::save (const octave_value_list& args, int nargout)
       // out of memory, etc., then we can say that writing to the
       // temporary file was successful.  So now we try to rename it to
       // the actual file that was specified, unless we wrote to that file
-      // directly in append mode.
+      // directly in append mode.  If the rename fails, the temporary file
+      // holds the only complete copy of the data, so it is kept.
+
+      restore_file.discard ();
 
       if (new_file)
         {
@@ -1725,6 +1869,38 @@ load_save_system::save (const octave_value_list& args, int nargout)
     }
 
   return retval;
+}
+
+// The largest ID of a classdef object in the text data read from IS, or zero.
+// Only the start of each line is read, so a long line takes no memory.
+
+static uint64_t
+max_text_object_id (std::istream& is)
+{
+  static const std::string tag = "# id: ";
+
+  uint64_t max_id = 0;
+
+  while (is.peek () != std::istream::traits_type::eof ())
+    {
+      std::size_t n = 0;
+
+      while (n < tag.size () && is.peek () == tag[n])
+        {
+          is.get ();
+          n++;
+        }
+
+      uint64_t id;
+
+      if (n == tag.size () && is >> id)
+        max_id = std::max (max_id, id);
+
+      is.clear (is.rdstate () & ~std::ios::failbit);
+      is.ignore (std::numeric_limits<std::streamsize>::max (), '\n');
+    }
+
+  return max_id;
 }
 
 // Read what save -append needs from the existing file FNAME in format FMT.
@@ -1740,7 +1916,12 @@ load_save_system::read_append_data (const std::string& fname,
 {
   std::string prefix;
 
-  if (! sys::file_exists (fname, false))
+  // Only a regular file holds data saved before.  Reading a device or a pipe
+  // may never end: /dev/full reads as NUL bytes without end and no newline.
+
+  sys::file_stat fs (fname);
+
+  if (! fs.is_reg ())
     return prefix;
 
   std::ifstream file = sys::ifstream (fname.c_str (),
@@ -1750,15 +1931,22 @@ load_save_system::read_append_data (const std::string& fname,
 
   if (fmt.type () == TEXT)
     {
-      std::string line;
-      while (std::getline (file, line))
+      // A text file saved with -zip is read through zlib, as load reads it.
+
+      uint64_t id;
+
+#if defined (HAVE_ZLIB)
+      if (check_gzip_magic (fname))
         {
-          if (line.rfind ("# id: ", 0) == 0)
-            {
-              uint64_t id = std::strtoull (line.c_str () + 6, nullptr, 10);
-              m_mcos_object_id_offset = std::max (m_mcos_object_id_offset, id);
-            }
+          gzifstream gzfile (fname.c_str (), std::ios::in | std::ios::binary);
+
+          id = max_text_object_id (gzfile);
         }
+      else
+#endif
+        id = max_text_object_id (file);
+
+      m_mcos_object_id_offset = std::max (m_mcos_object_id_offset, id);
     }
   else if (fmt.type () == BINARY)
     {
@@ -2299,12 +2487,186 @@ csvwrite, dlmwrite, fwrite}
 %! assert (x, double (single ([1, 1+eps()])));
 %! assert (y, single ([1, 1+eps()]));
 
+## A format option after "-float-binary" or "-float-hdf5" saves in double
+## precision and warns
+%!warning <"-v6" overrides "-float-binary">
+%! a = 3;
+%! b = {0.5, 1+eps()};
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-v6", fname, "a", "b");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, 3);
+%! assert (s.b, {0.5, 1+eps()});
+
+%!testif HAVE_ZLIB
+%! a = [1, 2, 3];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   fail ('save ("-f", "-v7", fname, "a")', "warning",
+%!         '"-v7" overrides "-f"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 2, 3]);
+
+%!warning <"-v4" overrides "-float-binary">
+%! a = [3, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-v4", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [3, 1+eps()]);
+
+%!warning <"-ascii" overrides "-float-binary">
+%! a = [1, 2; 3, 4];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-ascii", fname, "a");
+%!   b = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (b, [1, 2; 3, 4]);
+
+%!warning <"-text" overrides "-float-binary">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-text", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!warning <"-binary" overrides "-float-binary">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-binary", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!testif HAVE_HDF5
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   fail ('save ("-float-binary", "-hdf5", fname, "a")', "warning",
+%!         '"-hdf5" overrides "-float-binary"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+%!testif HAVE_HDF5
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   fail ('save ("-float-hdf5", "-v6", fname, "a")', "warning",
+%!         '"-v6" overrides "-float-hdf5"');
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+## The format given last wins, and each format option warns that it overrides
+## the one before it
+%!warning <"-float-binary" overrides "-v6">
+%! a = [1, 1+eps()];
+%! fname = tempname ();
+%! unwind_protect
+%!   save ("-float-binary", "-v6", "-float-binary", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, double (single ([1, 1+eps()])));
+%!warning <"-v6" overrides "-text">
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-float-binary", "-text", "-v6", fname, "a");
+%!   s = load ("-v6", fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+%!warning <"-v6" overrides "-text">
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! unwind_protect
+%!   save ("-text", "-v6", fname, "a");
+%!   s = load ("-v6", fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (s.a, [1, 1+eps()]);
+
+## A format option on the command line overrides a single precision default
+## without a warning
+%!testif HAVE_ZLIB
+%! a = [1, 1+eps()];
+%! fname = [tempname(), ".mat"];
+%! save_default_options ("-float-binary", "local");
+%! lastwarn ("");
+%! unwind_protect
+%!   save ("-v7", fname, "a");
+%!   s = load (fname);
+%! unwind_protect_cleanup
+%!   delete (fname);
+%! end_unwind_protect
+%! assert (lastwarn (), "");
+%! assert (s.a, [1, 1+eps()]);
+
 ## Test input validation
 %!testif HAVE_ZLIB <*59225>
 %! fname = tempname ();
 %! x = 1;
 %! fail ('save ("-append", "-zip", "-binary", fname, "x")',
 %!       "-append and -zip options .* with a text format");
+
+## A save to a symbolic link writes the file it points to, through further
+## links and relative ones, creates that file if it does not exist, and leaves
+## every link.
+%!testif ; ! ispc ()
+%! d = tempname ();
+%! mkdir (d);
+%! mkdir (fullfile (d, "sub"));
+%! unwind_protect
+%!   x = 1;
+%!   save ("-text", fullfile (d, "sub", "t.txt"), "x");
+%!   symlink (fullfile ("sub", "t.txt"), fullfile (d, "l1.txt"));
+%!   symlink ("l1.txt", fullfile (d, "l2.txt"));
+%!   symlink ("new.txt", fullfile (d, "dangling.txt"));
+%!   x = 2;
+%!   save ("-text", fullfile (d, "l2.txt"), "x");
+%!   save ("-binary", fullfile (d, "dangling.txt"), "x");
+%!   for name = {"l1.txt", "l2.txt", "dangling.txt"}
+%!     [info, err] = lstat (fullfile (d, name{1}));
+%!     assert (err, 0);
+%!     assert (S_ISLNK (info.mode));
+%!   endfor
+%!   s = load (fullfile (d, "sub", "t.txt"));
+%!   assert (s.x, 2);
+%!   s = load (fullfile (d, "new.txt"));
+%!   assert (s.x, 2);
+%! unwind_protect_cleanup
+%!   confirm_recursive_rmdir (false, "local");
+%!   rmdir (d, "s");
+%! end_unwind_protect
 */
 
 DEFMETHOD (crash_dumps_octave_core, interp, args, nargout,

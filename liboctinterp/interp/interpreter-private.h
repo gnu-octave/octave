@@ -53,6 +53,30 @@ class output_system;
 class tree_evaluator;
 class type_info;
 
+class quit_debug_exception
+{
+public:
+
+  quit_debug_exception (bool all = false)
+    : m_all (all)
+  { }
+
+  quit_debug_exception (const quit_debug_exception&) = default;
+
+  quit_debug_exception& operator = (const quit_debug_exception&) = default;
+
+  ~quit_debug_exception () = default;
+
+  bool all () const
+  {
+    return m_all;
+  }
+
+private:
+
+  bool m_all;
+};
+
 extern OCTINTERP_API interpreter& __get_interpreter__ ();
 
 extern OCTINTERP_API dynamic_loader& __get_dynamic_loader__ ();

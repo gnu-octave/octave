@@ -81,14 +81,14 @@ jobs:
           Components: main restricted universe multiverse
           Architectures: arm64 ${{ matrix.arch }}
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           Types: deb
           URIs: http://security.ports.ubuntu.com/ubuntu-ports/
           Suites: noble-security
           Components: main restricted universe multiverse
           Architectures: arm64 ${{ matrix.arch }}
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           EOF
               ;;
             "ubuntu-24.04")
@@ -99,28 +99,28 @@ jobs:
           Components: main restricted universe multiverse
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           Types: deb
           URIs: http://security.ubuntu.com/ubuntu/
           Suites: noble-security
           Components: main restricted universe multiverse
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           Types: deb
           URIs: http://ports.ubuntu.com/ubuntu-ports/
           Suites: noble noble-updates noble-backports
           Components: main restricted universe multiverse
           Architectures: ${{ matrix.arch }}
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           Types: deb
           URIs: http://security.ports.ubuntu.com/ubuntu-ports/
           Suites: noble-security
           Components: main restricted universe multiverse
           Architectures: ${{ matrix.arch }}
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          
+
           EOF
               ;;
           esac

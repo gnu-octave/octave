@@ -68,7 +68,7 @@ nodist_%canon_reldir%_liboperators_la_SOURCES := $(BUILT_OPERATORS_SOURCES)
 liboctave_liboctave_la_LIBADD += %reldir%/liboperators.la
 
 nodist_octinclude_HEADERS += $(BUILT_OPERATORS_INC)
-  
+
 ## Special rules for sources which must be built before rest of compilation.
 
 ## Build .mk files from scripts which are included as Automake fragments.

@@ -27,6 +27,7 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 
@@ -741,8 +742,16 @@ public:
   {
     set_header_fields (options.HeaderFields);
 
-    SETOPT (CURLOPT_TIMEOUT_MS, options.Timeout);
-    SETOPT (CURLOPT_CONNECTTIMEOUT_MS, options.Timeout);
+    // The timeout limits the wait for the connection and, once connected, any
+    // stretch of time in which no data arrives, as in Matlab.  A transfer that
+    // keeps receiving data is not cut off, however long it takes.
+    if (options.Timeout > 0)
+      {
+        SETOPT (CURLOPT_CONNECTTIMEOUT_MS, options.Timeout);
+        SETOPT (CURLOPT_LOW_SPEED_LIMIT, 1L);
+        SETOPT (CURLOPT_LOW_SPEED_TIME,
+                std::max (1L, (options.Timeout + 999) / 1000));
+      }
 
     if (! options.UserAgent.empty ())
       SETOPT (CURLOPT_USERAGENT, options.UserAgent.c_str ());

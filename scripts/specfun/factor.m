@@ -43,7 +43,7 @@
 ## @example
 ## @group
 ## factor (uint64 (18446744073709011493))
-##    @xresult{}     571111    761213  42431951
+##     @xresult{}  571111    761213  42431951
 ## @end group
 ## @end example
 ##

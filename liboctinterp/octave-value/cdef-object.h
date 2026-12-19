@@ -168,6 +168,26 @@ public:
 
   virtual bool is_valid () const { return false; }
 
+  //! The name of the enumeration member this object is, or an empty string
+  //! for an object that is not a member of an enumeration class.
+  virtual std::string enum_member_name () const { return ""; }
+
+  virtual bool is_enum_member () const { return false; }
+
+  virtual void set_enum_member_name (const std::string&)
+  {
+    err_invalid_object ("set_enum_member_name");
+  }
+
+  //! The built-in value of a member of an enumeration class derived from a
+  //! built-in class, or an undefined value for any other object.
+  virtual octave_value builtin_value () const { return octave_value (); }
+
+  virtual void set_builtin_value (const octave_value&)
+  {
+    err_invalid_object ("set_builtin_value");
+  }
+
   OCTINTERP_API std::string class_name () const;
 
   virtual void mark_for_construction (const cdef_class&)
@@ -319,6 +339,22 @@ public:
   bool is_method () const { return m_rep->is_method (); }
   bool is_property () const { return m_rep->is_property (); }
 
+  std::string enum_member_name () const { return m_rep->enum_member_name (); }
+
+  bool is_enum_member () const { return m_rep->is_enum_member (); }
+
+  void set_enum_member_name (const std::string& nm)
+  {
+    m_rep->set_enum_member_name (nm);
+  }
+
+  octave_value builtin_value () const { return m_rep->builtin_value (); }
+
+  void set_builtin_value (const octave_value& val)
+  {
+    m_rep->set_builtin_value (val);
+  }
+
   Array<cdef_object> array_value () const
   { return m_rep->array_value (); }
 
@@ -441,6 +477,9 @@ public:
   { m_rep->mark_as_constructed (cls); }
 
   bool is (const cdef_object& obj) const { return m_rep == obj.m_rep; }
+
+  //! The number of references to the object.
+  octave_idx_type use_count () const { return m_rep->m_count; }
 
   cdef_object permute (const Array<int>& vec, bool inv = false) const
   { return cdef_object (m_rep->permute (vec, inv)); }
@@ -735,6 +774,19 @@ public:
 
   std::size_t byte_size () const { return m_map.byte_size (); }
 
+  std::string enum_member_name () const { return m_enum_member_name; }
+
+  bool is_enum_member () const { return ! m_enum_member_name.empty (); }
+
+  void set_enum_member_name (const std::string& nm)
+  {
+    m_enum_member_name = nm;
+  }
+
+  octave_value builtin_value () const { return m_builtin_value; }
+
+  void set_builtin_value (const octave_value& val) { m_builtin_value = val; }
+
 protected:
 
   // Object property values
@@ -743,11 +795,21 @@ protected:
   // Internal/temporary structure used during object construction
   std::map< cdef_class, std::list<cdef_class>> m_ctor_list;
 
+  //! The enumeration member this object is, empty if none.  A copy of a
+  //! member is the same member.
+  std::string m_enum_member_name;
+
+  //! The value of a member of an enumeration class derived from a built-in
+  //! class, undefined for any other object.
+  octave_value m_builtin_value;
+
 protected:
 
   // Restricted object copying!
   cdef_object_scalar (const cdef_object_scalar& obj)
-    : cdef_object_base (obj), m_map (obj.m_map), m_ctor_list (obj.m_ctor_list)
+    : cdef_object_base (obj), m_map (obj.m_map), m_ctor_list (obj.m_ctor_list),
+      m_enum_member_name (obj.m_enum_member_name),
+      m_builtin_value (obj.m_builtin_value)
   { }
 };
 

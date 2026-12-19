@@ -58,6 +58,7 @@
 #include "ovl.h"
 #include "oct-map.h"
 #include "ov-cell.h"
+#include "ov-classdef.h"
 #include "pager.h"
 #include "unwind-prot.h"
 #include "utils.h"
@@ -66,7 +67,7 @@
 #include "dMatrix.h"
 
 // The number of decimal digits to use when writing ASCII data.
-// 17 is the minimum necessary for lossless save/restore of IEEE-754 doubles.
+// 17 is the minimum necessary for lossless save/restore of IEEE 754 doubles.
 static int Vsave_precision = 17;
 
 // Functions for reading octave format text data.
@@ -345,6 +346,15 @@ read_text_data (std::istream& is, const std::string& filename, bool& global,
         error ("load: no definition for classdef '%s' available",
                class_nm.c_str ());
 
+      // Members of an enumeration class load by their names, or as a struct
+      // if the class no longer has one of them.
+
+      if (cls.is_enumeration ())
+        {
+          tc = octave_classdef::load_enum_ascii (is, cls);
+          return name;
+        }
+
       bool skip_constructor = ! cls.get ("ConstructOnLoad").bool_value ();
       tc = cls.construct (octave_value_list (), skip_constructor);
     }
@@ -357,6 +367,14 @@ read_text_data (std::istream& is, const std::string& filename, bool& global,
 
   if (! tc.load_ascii (is))
     error ("load: trouble reading ascii file '%s'", filename.c_str ());
+
+  // Earlier versions saved a Java object without its data.  Load it as [].
+  if (tc.isjava ())
+    {
+      warning_with_id ("Octave:load:java-unsupported",
+                       "load: a Java object was saved without its data, loading [] instead");
+      tc = Matrix ();
+    }
 
   return name;
 }
@@ -381,6 +399,15 @@ save_text_data (std::ostream& os, const octave_value& val_arg,
     os << "# name: " << name << "\n";
 
   octave_value val = val_arg;
+
+  // A Java object cannot be saved.  A variable holding one is skipped before
+  // getting here, so this one is held by a struct, cell, or object.
+  if (val.isjava ())
+    {
+      warning_with_id ("Octave:save:java-unsupported",
+                       "save: unable to save Java objects, saving [] instead");
+      val = Matrix ();
+    }
 
   if (mark_global)
     os << "# type: global ";

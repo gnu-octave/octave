@@ -48,6 +48,7 @@ public:
   cmdline_options ();
 
   cmdline_options (int argc, char **argv);
+  cmdline_options (int argc, char **argv, bool gui_available);
 
   OCTAVE_DEFAULT_COPY_MOVE_DELETE (cmdline_options)
 
@@ -133,9 +134,9 @@ private:
   // (--echo-commands, -x)
   bool m_echo_commands = false;
 
-  // If TRUE, use new experimental terminal widget in the GUI.
-  // (--experimental-terminal-widget)
-  bool m_experimental_terminal_widget = false;
+  // Use the new terminal widget by default when starting the GUI.
+  // (--experimental-terminal-widget = true, --legacy-terminal = false)
+  bool m_experimental_terminal_widget = true;
 
   // If TRUE, start the GUI.
   // (--gui) and (--force-gui) for backwards compatibility

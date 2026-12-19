@@ -6262,7 +6262,7 @@ axes::properties::update_axes_layout ()
 
   if (m_is2D != saved_is_2D)
     update_visible ();
-  
+
   update_ticklength ();
 }
 
@@ -13691,7 +13691,7 @@ undocumented.
                 error ("drawnow: invalid argument, 'expose' is only valid option");
             }
 
-          if (do_events)
+          if (do_events && ! input_system::inside_gui_readline ())
             {
               gh_mgr.unlock ();
 
@@ -14490,7 +14490,8 @@ uint8 array.
     error ("__get_frame__: HFIG is not a figure");
 
   // For Matlab compatibility, getframe must flush the event queue.
-  gh_mgr.process_events ();
+  if (! input_system::inside_gui_readline ())
+    gh_mgr.process_events ();
 
   return ovl (go.get_toolkit ().get_pixels (go));
 }

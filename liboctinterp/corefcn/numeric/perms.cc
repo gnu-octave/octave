@@ -144,12 +144,12 @@ Example 1
 @group
 perms ([1, 2, 3])
 @xresult{}
-3   2   1
-3   1   2
-2   3   1
-2   1   3
-1   3   2
-1   2   3
+   3   2   1
+   3   1   2
+   2   3   1
+   2   1   3
+   1   3   2
+   1   2   3
 @end group
 @end example
 
@@ -159,12 +159,12 @@ Example 2
 @group
 perms ([1, 1, 2, 2], "unique")
 @xresult{}
-2   2   1   1
-2   1   2   1
-2   1   1   2
-1   2   2   1
-1   2   1   2
-1   1   2   2
+   2   2   1   1
+   2   1   2   1
+   2   1   1   2
+   1   2   2   1
+   1   2   1   2
+   1   1   2   2
 @end group
 @end example
 

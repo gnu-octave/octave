@@ -497,41 +497,58 @@ public:
 
   int is_char () const { return m_val.is_string (); }
 
-  int is_complex () const { return m_val.iscomplex (); }
+  // An object, even a member of an enumeration class derived from a built-in
+  // class, has no numeric type, as mxGetClassID reports.
 
-  int is_double () const { return m_val.is_double_type (); }
+  int is_complex () const
+  { return ! m_val.isobject () && m_val.iscomplex (); }
+
+  int is_double () const
+  { return ! m_val.isobject () && m_val.is_double_type (); }
 
   int is_function_handle () const { return m_val.is_function_handle (); }
 
-  int is_int16 () const { return m_val.is_int16_type (); }
+  int is_int16 () const
+  { return ! m_val.isobject () && m_val.is_int16_type (); }
 
-  int is_int32 () const { return m_val.is_int32_type (); }
+  int is_int32 () const
+  { return ! m_val.isobject () && m_val.is_int32_type (); }
 
-  int is_int64 () const { return m_val.is_int64_type (); }
+  int is_int64 () const
+  { return ! m_val.isobject () && m_val.is_int64_type (); }
 
-  int is_int8 () const { return m_val.is_int8_type (); }
+  int is_int8 () const
+  { return ! m_val.isobject () && m_val.is_int8_type (); }
 
-  int is_logical () const { return m_val.islogical (); }
+  int is_logical () const
+  { return ! m_val.isobject () && m_val.islogical (); }
 
-  int is_numeric () const { return m_val.isnumeric (); }
+  int is_numeric () const
+  { return ! m_val.isobject () && m_val.isnumeric (); }
 
-  int is_single () const { return m_val.is_single_type (); }
+  int is_single () const
+  { return ! m_val.isobject () && m_val.is_single_type (); }
 
   int is_sparse () const { return m_val.issparse (); }
 
   int is_struct () const { return m_val.isstruct (); }
 
-  int is_uint16 () const { return m_val.is_uint16_type (); }
+  int is_uint16 () const
+  { return ! m_val.isobject () && m_val.is_uint16_type (); }
 
-  int is_uint32 () const { return m_val.is_uint32_type (); }
+  int is_uint32 () const
+  { return ! m_val.isobject () && m_val.is_uint32_type (); }
 
-  int is_uint64 () const { return m_val.is_uint64_type (); }
+  int is_uint64 () const
+  { return ! m_val.isobject () && m_val.is_uint64_type (); }
 
-  int is_uint8 () const { return m_val.is_uint8_type (); }
+  int is_uint8 () const
+  { return ! m_val.isobject () && m_val.is_uint8_type (); }
 
   int is_range () const { return m_val.is_range (); }
 
-  int isreal () const { return m_val.isreal (); }
+  int isreal () const
+  { return ! m_val.isobject () && m_val.isreal (); }
 
   int is_logical_scalar_true () const
   {

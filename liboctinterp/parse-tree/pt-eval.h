@@ -28,6 +28,8 @@
 
 #include "octave-config.h"
 
+#include <cstddef>
+
 #include <iosfwd>
 #include <list>
 #include <memory>
@@ -660,6 +662,16 @@ public:
     return m_call_stack.current_frame ();
   }
 
+  std::size_t call_stack_size () const
+  {
+    return m_call_stack.size ();
+  }
+
+  std::size_t debugger_depth () const
+  {
+    return m_debugger_stack.size ();
+  }
+
   bool quiet_breakpoint_flag () const { return m_quiet_breakpoint_flag; }
 
   bool quiet_breakpoint_flag (bool flag)
@@ -1059,25 +1071,6 @@ private:
   std::string m_index_type;
   int m_index_position;
   int m_num_indices;
-};
-
-class quit_debug_exception
-{
-public:
-
-  quit_debug_exception (bool all = false) : m_all (all) { }
-
-  quit_debug_exception (const quit_debug_exception&) = default;
-
-  quit_debug_exception& operator = (const quit_debug_exception&) = default;
-
-  ~quit_debug_exception () = default;
-
-  bool all () const { return m_all; }
-
-private:
-
-  bool m_all;
 };
 
 OCTAVE_END_NAMESPACE(octave)

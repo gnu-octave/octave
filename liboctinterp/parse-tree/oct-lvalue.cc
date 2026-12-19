@@ -237,7 +237,11 @@ octave_lvalue::eval_for_numel (const std::string& type,
     {
       retval = m_frame->varval (m_sym);
 
-      if (retval.is_constant () && ! idx.empty ())
+      // Index a classdef object too, so that a property holding a struct
+      // or cell array counts its elements.
+
+      if ((retval.is_constant () || retval.is_classdef_object ())
+          && ! idx.empty ())
         retval = retval.subsref (type, idx);
     }
   catch (const execution_exception&)

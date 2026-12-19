@@ -127,7 +127,7 @@ extern sc_pref sc_main_window_reset;
 
 // help
 const QString sc_main_help ("main_help");
-extern sc_pref sc_main_help_ondisk_doc;
+extern sc_pref sc_main_help_builtin_doc;
 extern sc_pref sc_main_help_online_doc;
 extern sc_pref sc_main_help_report_bug;
 extern sc_pref sc_main_help_packages;

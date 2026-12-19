@@ -528,11 +528,10 @@ This table shows the conversions from JSON data types to Octave data types:
 
 Examples:
 
-@example
+@smallexample
 @group
 jsondecode ('[1, 2, null, 3]')
-    @xresult{} ans =
-
+  @xresult{}
       1
       2
     NaN
@@ -541,7 +540,7 @@ jsondecode ('[1, 2, null, 3]')
 
 @group
 jsondecode ('["foo", "bar", ["foo", "bar"]]')
-    @xresult{} ans =
+    @xresult{}
        @{
          [1,1] = foo
          [2,1] = bar
@@ -579,7 +578,7 @@ jsondecode ('@{"1": "one", "2": "two"@}', 'Prefix', 'm_')
          m_1 = one
          m_2 = two
 @end group
-@end example
+@end smallexample
 
 @seealso{jsonencode, matlab.lang.makeValidName}
 @end deftypefn */)

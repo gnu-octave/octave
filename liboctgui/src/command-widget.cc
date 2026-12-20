@@ -575,6 +575,7 @@ console::console (command_widget *p)
   setFocusPolicy (Qt::StrongFocus);
   setMargins (0);
   setWrapMode (QsciScintilla::WrapCharacter);
+  setVerticalScrollBarPolicy (Qt::ScrollBarAlwaysOn);
   // The cursor preference owns Scintilla's overwrite mode.
   SendScintilla (SCI_CLEARCMDKEY, SCK_INSERT);
 

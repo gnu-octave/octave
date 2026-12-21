@@ -432,6 +432,18 @@ your system, including optimized implementations such as the free ATLAS
 operations.)  Use this option to specify a particular @sc{blas} library
 that Octave should use.
 
+@item --with-fast_float=@var{mode}
+Select how Octave reads double-precision numbers.  Use @code{yes} to require
+@code{fast_float::from_chars} or @code{no} to require @code{std::from_chars}.
+The default, @code{auto}, prefers @code{fast_float} with LLVM or Apple
+@code{libc++} and falls back to @code{std::from_chars} if the header is
+unavailable.  With other standard libraries, @code{auto} uses @code{fast_float}
+only if the check for @code{std::from_chars} fails.
+
+When cross-compiling, use @option{--with-fast_float=yes} if the target library
+cannot parse subnormal numbers correctly.  If necessary, set @env{CPPFLAGS} to
+@option{-I@var{dir}}, where @var{dir} contains @file{fast_float/fast_float.h}.
+
 @item --with-lapack=<lib>
 By default, configure looks for the best @sc{lapack} matrix libraries on
 your system, including optimized implementations such as the free ATLAS

@@ -1254,64 +1254,87 @@ OCTAVE_IEEE754_QNAN
 ## Check whether quiet NaN values retain their payload on arithmetic operations
 OCTAVE_CHECK_LIB_MATH_QNAN_WITH_PAYLOAD
 
-## Check whether the C++ STL supports std::from_chars for double precision
-## floating-point
-AC_CACHE_CHECK([whether C++ STL supports std::from_chars for double precision floating-point],
-  [oct_cv_func_from_chars_double],
-  [AC_LANG_PUSH(C++)
-  AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
-    #include <charconv>
-    #include <string>
+AC_ARG_WITH([fast_float],
+  [AS_HELP_STRING([--with-fast_float=auto|yes|no],
+    [use fast_float for double precision input (default: auto)])],
+  [case "$withval" in
+     auto | yes | no) ;;
+     *) AC_MSG_ERROR([bad value '$withval' for --with-fast_float (expected auto, yes, or no)]) ;;
+   esac],
+  [with_fast_float=auto])
 
-    void test_from_chars_double ()
-    {
-      double num = 0.0;
-      std::string str = "3.14";
-      const char *chars_start = str.data ();
-      const char *chars_end = chars_start + str.size ();
-      auto [ptr, ec] = std::from_chars (chars_start, chars_end, num);
-    }
-    ]])],
-    AC_RUN_IFELSE([AC_LANG_PROGRAM([[
+AC_LANG_PUSH(C++)
+
+## A forced fast_float build need not probe the target's std::from_chars.
+if test "$with_fast_float" != yes; then
+  AC_CACHE_CHECK([whether C++ STL supports std::from_chars for double precision floating-point],
+    [oct_cv_func_from_chars_double],
+    [AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
       #include <charconv>
       #include <string>
-      #include <system_error>
-      ]], [[
-      /* Test with subnormal number */
-      double num = 0.0;
-      std::string str = "1e-308";
-      const char *chars_start = str.data ();
-      const char *chars_end = chars_start + str.size ();
-      auto result = std::from_chars (chars_start, chars_end, num);
-      if ((result.ptr != chars_end)
-          || (result.ec == std::errc::result_out_of_range)
-          || (num == 0.0))
-        return 1;
+
+      void test_from_chars_double ()
+      {
+        double num = 0.0;
+        std::string str = "3.14";
+        const char *chars_start = str.data ();
+        const char *chars_end = chars_start + str.size ();
+        auto [ptr, ec] = std::from_chars (chars_start, chars_end, num);
+      }
       ]])],
-      oct_cv_func_from_chars_double=yes,
-      oct_cv_func_from_chars_double=no,
-      oct_cv_func_from_chars_double=yes),
-    oct_cv_func_from_chars_double=no)
-  AC_LANG_POP(C++)
-  ])
+      AC_RUN_IFELSE([AC_LANG_PROGRAM([[
+        #include <charconv>
+        #include <string>
+        #include <system_error>
+        ]], [[
+        /* Test with subnormal number */
+        double num = 0.0;
+        std::string str = "1e-308";
+        const char *chars_start = str.data ();
+        const char *chars_end = chars_start + str.size ();
+        auto result = std::from_chars (chars_start, chars_end, num);
+        if ((result.ptr != chars_end)
+            || (result.ec == std::errc::result_out_of_range)
+            || (num == 0.0))
+          return 1;
+        ]])],
+        oct_cv_func_from_chars_double=yes,
+        oct_cv_func_from_chars_double=no,
+        oct_cv_func_from_chars_double=yes),
+      oct_cv_func_from_chars_double=no)
+    ])
+fi
 
-if test $oct_cv_func_from_chars_double = yes; then
+## Keep a working std::from_chars by default except with libc++, where
+## parsing subnormal doubles can be very slow (bug #69103).
+if test "$with_fast_float" = auto \
+   && test "$oct_cv_func_from_chars_double" = yes \
+   && test "$oct_cv_lib_stl_llvm_apple" != yes; then
+  with_fast_float=no
+fi
+
+have_fast_float=no
+if test "$with_fast_float" != no; then
+  AC_CHECK_HEADER([fast_float/fast_float.h], [have_fast_float=yes])
+fi
+
+AC_LANG_POP(C++)
+
+AC_MSG_CHECKING([which function to use for double precision input])
+if test "$have_fast_float" = yes; then
+  AC_MSG_RESULT([fast_float::from_chars])
+  AC_DEFINE(OCTAVE_HAVE_FAST_FLOAT, 1,
+    [Define to 1 to use fast_float::from_chars for double precision input.])
+elif test "$with_fast_float" = yes; then
+  AC_MSG_RESULT([none])
+  AC_MSG_ERROR([--with-fast_float=yes requires fast_float/fast_float.h.  Use CPPFLAGS to specify the include directory.])
+elif test "$oct_cv_func_from_chars_double" = yes; then
+  AC_MSG_RESULT([std::from_chars])
   AC_DEFINE(OCTAVE_HAVE_STD_FROM_CHARS_DOUBLE, 1,
-    [Define to 1 if C++ STL supports std::from_chars for double precision floating-point.])
+    [Define to 1 to use std::from_chars for double precision input.])
 else
-  ## Check whether fast-float header-only library is available
-  AC_LANG_PUSH(C++)
-  AC_CHECK_HEADER([fast_float/fast_float.h],
-                  [have_fast_float=yes],
-                  [have_fast_float=no])
-  AC_LANG_POP(C++)
-
-  if test $have_fast_float = yes; then
-    AC_DEFINE(OCTAVE_HAVE_FAST_FLOAT, 1,
-      [Define to 1 if fast-float header-only library is available.])
-  else
-    AC_MSG_ERROR([If the C++ STL does not support std::from_chars for double precision floating-point, the fast-float header-only library needs to be installed.])
-  fi
+  AC_MSG_RESULT([none])
+  AC_MSG_ERROR([a working std::from_chars for double precision input is unavailable.  Install fast_float and configure with --with-fast_float=yes.])
 fi
 
 

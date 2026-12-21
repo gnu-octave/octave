@@ -28,6 +28,7 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -43,6 +44,28 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <QThread>
+
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+#  include <QSocketNotifier>
+#  include <QTimer>
+
+#  include <cstdlib>
+#  include <fcntl.h>
+#  include <poll.h>
+#  include <sys/ioctl.h>
+#  include <termios.h>
+#  include <unistd.h>
+
+#  if defined (Q_OS_MACOS)
+#    include <util.h>
+#  elif defined (HAVE_PTY_H)
+#    include <pty.h>
+#  elif defined (HAVE_LIBUTIL_H)
+#    include <libutil.h>
+#  elif defined (HAVE_UTIL_H)
+#    include <util.h>
+#  endif
+#endif
 
 #include "dialog.h"
 #include "gui-preferences-ed.h"
@@ -89,6 +112,12 @@ Q_DECLARE_METATYPE (octave::fcn_callback)
 Q_DECLARE_METATYPE (octave::meth_callback)
 
 OCTAVE_BEGIN_NAMESPACE(octave)
+
+// Console display operations share a FIFO.  A prompt, a clear or a style
+// change closes the current batch.  Keep at most one Qt delivery posted.
+static constexpr int OUTPUT_BLOCK_SIZE = 32 * 1024;
+static constexpr int MAX_OUTPUT_BYTES = 8 * OUTPUT_BLOCK_SIZE;
+static constexpr unsigned int MAX_OUTPUT_BLOCKS = 256;
 
 static bool
 is_interrupt_key (const readline_input_event& event)
@@ -621,14 +650,433 @@ void qt_interpreter_events::finished_input_from_terminal (const QString& input)
   wake_all ();
 }
 
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+
+// The shell opens its own blocking handle to the slave.  Both handles in
+// Octave are nonblocking, including the one used to check for type-ahead.
+struct qt_interpreter_events::terminal_input
+{
+  int master = -1;
+  int slave = -1;
+  QSocketNotifier *reader = nullptr;
+  QSocketNotifier *writer = nullptr;
+  std::string pending;
+  std::size_t offset = 0;
+  std::deque<readline_input_event> keys;
+  bool line_ended = false;  // Recorded even when the reply is hidden.
+  bool keep_keys = true;
+  bool interrupted = false;
+  bool sending_eof = false;
+
+  terminal_input () = default;
+  OCTAVE_DISABLE_COPY_MOVE (terminal_input)
+
+  ~terminal_input ()
+  {
+    if (master >= 0)
+      ::close (master);
+    if (slave >= 0)
+      ::close (slave);
+  }
+
+  bool open ()
+  {
+#if defined (HAVE_OPENPTY)
+    int m, s;
+    if (::openpty (&m, &s, nullptr, nullptr, nullptr) < 0)
+      return false;
+    master = m;
+    slave = s;
+#else
+    master = ::posix_openpt (O_RDWR | O_NOCTTY);
+    if (master < 0 || ::grantpt (master) < 0 || ::unlockpt (master) < 0)
+      return false;
+    const char *name = ::ptsname (master);
+    if (! name)
+      return false;
+    slave = ::open (name, O_RDWR | O_NOCTTY);
+    if (slave < 0)
+      return false;
+#endif
+
+    for (int fd : {master, slave})
+      {
+        int flags = ::fcntl (fd, F_GETFL);
+        if (flags < 0 || ::fcntl (fd, F_SETFD, FD_CLOEXEC) < 0
+            || ::fcntl (fd, F_SETFL, flags | O_NONBLOCK) < 0)
+          return false;
+      }
+    return true;
+  }
+
+  std::string start ()
+  {
+    char name[1024];
+    struct termios mode;
+    if (! open () || ::ttyname_r (slave, name, sizeof (name)) != 0
+        || ::tcgetattr (slave, &mode) < 0)
+      return {};
+
+    struct winsize size {};
+    size.ws_row = command_editor::terminal_rows ();
+    size.ws_col = command_editor::terminal_cols ();
+    ::ioctl (slave, TIOCSWINSZ, &size);
+
+    mode.c_cc[VERASE] = '\b';
+    mode.c_oflag &= ~ONLCR;
+    mode.c_oflag |= ONLRET;  // Reset the tab column on LF without emitting CR.
+    // The driver echoes one backspace per column when erasing a tab.
+    // Expand tabs in the echo only.  The child still reads a tab.
+#if defined (OXTABS)
+    mode.c_oflag |= OXTABS;
+#elif defined (TAB3)
+    mode.c_oflag |= TAB3;
+#endif
+    mode.c_iflag &= ~IXON;
+#if defined (IUTF8)
+    mode.c_iflag |= IUTF8;
+#endif
+#if defined (ECHOCTL)
+    mode.c_lflag &= ~ECHOCTL;
+#endif
+    if (::tcsetattr (slave, TCSANOW, &mode) < 0)
+      return {};
+
+    return name;
+  }
+
+  bool wants_write () const
+  {
+    return sending_eof || (! interrupted && ! pending.empty ());
+  }
+
+  // A paste can fill the terminal.  Resume when writable so the GUI thread
+  // can still process events while the child is busy.
+  void send ()
+  {
+    if (! interrupted && offset < pending.size ())
+      {
+        ssize_t n;
+        do
+          n = ::write (master, pending.data () + offset,
+                       pending.size () - offset);
+        while (n < 0 && errno == EINTR);
+
+        if (n > 0)
+          offset += n;
+        else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+          discard (false);
+      }
+
+    if (offset == pending.size ())
+      {
+        pending.clear ();
+        offset = 0;
+      }
+    if (writer)
+      writer->setEnabled (wants_write ());
+  }
+
+  void discard (bool interrupt)
+  {
+    pending.clear ();
+    offset = 0;
+    keys.clear ();
+    line_ended = false;
+    interrupted = interrupt;
+    keep_keys = interrupt;
+    sending_eof = false;
+    ::tcflush (slave, TCIFLUSH);
+  }
+
+  // Each canonical read consumes an EOF.  Keep supplying them as the terminal
+  // becomes writable.  Hanging up a blocked read immediately can give the
+  // child an I/O error instead of EOF.
+  void end_input (bool gui_closing)
+  {
+    if (! sending_eof)
+      discard (false);
+
+    struct termios mode;
+    if (! gui_closing && ::tcgetattr (slave, &mode) == 0
+        && (mode.c_lflag & ICANON) && mode.c_cc[VEOF] != _POSIX_VDISABLE)
+      {
+        sending_eof = true;
+        if (offset == 0)
+          pending.assign (256, mode.c_cc[VEOF]);
+        send ();
+        return;
+      }
+
+    // In raw mode, or when the event loop has stopped, hang up stdin.
+    sending_eof = false;
+    if (reader)
+      {
+        reader->setEnabled (false);
+        writer->setEnabled (false);
+      }
+    if (master >= 0)
+      ::close (std::exchange (master, -1));
+  }
+
+  bool echoing (struct termios& mode) const
+  {
+    return ::tcgetattr (slave, &mode) == 0 && (mode.c_lflag & ECHO)
+           && (mode.c_lflag & ICANON);
+  }
+
+  // A new line can be type-ahead after a complete reply has been read.
+  bool previous_line_read () const
+  {
+    if (! line_ended || ! pending.empty ())
+      return false;
+
+    // FIONREAD can miss a line written a moment ago.
+    // On Linux, poll first lets the driver process pending input.
+    struct pollfd fds = {slave, POLLIN, 0};
+    return ::poll (&fds, 1, 0) == 0;
+  }
+
+  void write (readline_input_event event)
+  {
+    if (master < 0 || sending_eof)
+      return;
+
+    if (previous_line_read ())
+      {
+        keys.clear ();
+        keep_keys = true;
+      }
+
+    line_ended = event.text.ends_with ('\r') || event.text.ends_with ('\n');
+    pending += event.text;
+    struct termios mode;
+    if (keep_keys && echoing (mode))
+      keys.push_back (std::move (event));
+    else
+      {
+        keys.clear ();
+        keep_keys = false;
+      }
+    send ();
+  }
+
+  // Read whole lines, including empty EOF records.  If we are feeding the
+  // reference terminal, drain it between writes so neither the input buffer
+  // nor the echo limits the size of a paste.
+  std::optional<std::string> unread (struct termios mode, std::size_t limit,
+                                     std::string_view replay = {})
+  {
+    std::string bytes;
+    char buf[4096];
+    bool lines = true;
+    for (;;)
+      {
+        ssize_t n = ::read (slave, buf, sizeof (buf));
+        if (n > 0)
+          bytes.append (buf, n);
+        else if (n == 0 && lines)
+          bytes += '\0';
+        else if (n < 0 && errno == EINTR)
+          continue;
+        else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+          return {};
+        else if (! replay.empty ())
+          {
+            // The reference has no other reader or writer.
+            // Each pass must make progress without waiting for a Qt event.
+            while (::read (master, buf, sizeof (buf)) > 0)
+              ;
+
+            do
+              n = ::write (master, replay.data (), replay.size ());
+            while (n < 0 && errno == EINTR);
+            if (n <= 0)
+              return {};
+            replay.remove_prefix (n);
+          }
+        else if (lines)
+          {
+            // Make any unfinished line readable.
+            lines = false;
+            mode.c_lflag &= ~(ICANON | ECHO);
+            mode.c_cc[VMIN] = mode.c_cc[VTIME] = 0;
+            if (::tcsetattr (slave, TCSANOW, &mode) < 0)
+              return {};
+          }
+        else
+          return bytes;
+
+        // Each EOF requires a keystroke, so bound zero-length reads too.
+        if (bytes.size () > limit)
+          return {};
+      }
+  }
+
+  // Preserve the original Readline events only if the command left the input
+  // untouched.  Let the terminal driver handle editing, quoting and EOF on a
+  // private copy, without sending any bytes to the child.
+  bool untouched ()
+  {
+    struct termios mode;
+    if (keys.empty () || ! echoing (mode))
+      return false;
+    if (interrupted)
+      return true;  // Nothing since Ctrl-C has been sent yet.
+
+    // The tail still waiting for a writable master was never available to the
+    // child.  Compare only the prefix that reached the terminal.
+    std::size_t total = 0;
+    for (const auto& key : keys)
+      total += key.text.size ();
+    std::size_t unsent = pending.size () - offset;
+    if (unsent >= total)
+      return unsent == total;
+
+    std::size_t sent = total - unsent;
+    auto left = unread (mode, sent);
+    if (! left || left->empty ())
+      return false;
+
+    terminal_input reference;
+    if (! reference.open ()
+        || ::tcsetattr (reference.slave, TCSANOW, &mode) < 0)
+      return false;
+
+    std::string replay;
+    replay.reserve (sent);
+    for (const auto& key : keys)
+      {
+        replay.append (key.text, 0, sent - replay.size ());
+        if (replay.size () == sent)
+          break;
+      }
+    return reference.unread (mode, sent, replay) == left;
+  }
+};
+
+std::string
+qt_interpreter_events::child_terminal (bool active)
+{
+  if (! active)
+    {
+      std::shared_ptr<terminal_input> input;
+      {
+        QMutexLocker lock (&m_readline_mutex);
+        input = std::move (m_child_input);
+        if (! input)
+          return {};
+        if (input->reader)
+          input->reader->deleteLater ();
+        if (input->untouched ())
+          for (auto& key : input->keys)
+            queue_for_readline (std::move (key));
+      }
+
+      std::unique_lock lock (m_output_mutex);
+      drain_terminal_echo (lock);
+      m_terminal_fd = -1;
+      return {};
+    }
+
+  if (! m_octave_qobj.experimental_terminal_widget ()
+      || ! m_octave_qobj.is_gui_app ()
+      || ! m_octave_qobj.have_terminal_window ())
+    return {};
+
+  auto input = std::make_shared<terminal_input> ();
+  std::string name = input->start ();
+  if (name.empty ())
+    return {};
+
+  {
+    QMutexLocker lock (&m_readline_mutex);
+    if (m_readline_quit || m_readline_eof)
+      return "/dev/null";
+    QMutexLocker output_lock (&m_output_mutex);
+    m_terminal_fd = input->master;
+    m_child_input = input;
+  }
+
+  // The GUI owns the notifiers.  Never wait for its event loop here.
+  // A short command may have finished before this request is delivered.
+  QMetaObject::invokeMethod (this, [this, weak = std::weak_ptr (input)] ()
+  {
+    QMutexLocker lock (&m_readline_mutex);
+    auto terminal = weak.lock ();
+    if (! terminal || terminal != m_child_input || terminal->master < 0)
+      return;
+
+    int fd = terminal->master;
+    auto *reader = new QSocketNotifier (fd, QSocketNotifier::Read, this);
+    terminal->reader = reader;
+    terminal->writer = new QSocketNotifier (fd, QSocketNotifier::Write, reader);
+    terminal->writer->setEnabled (terminal->wants_write ());
+
+    // Hold the descriptors until the notifiers have been unregistered.
+    connect (reader, &QSocketNotifier::activated, reader, [this, terminal] ()
+    {
+      std::unique_lock guard (m_output_mutex);
+      if (m_terminal_fd == terminal->master)
+        drain_terminal_echo (guard);
+    });
+    connect (terminal->writer, &QSocketNotifier::activated, reader,
+             [this, terminal] ()
+    {
+      QMutexLocker guard (&m_readline_mutex);
+      if (m_child_input != terminal)
+        return;
+
+      if (terminal->sending_eof)
+        {
+          QMutexLocker output_lock (&m_output_mutex);
+          terminal->end_input (false);
+          m_terminal_fd = terminal->master;
+        }
+      else
+        terminal->send ();
+    });
+  }, Qt::QueuedConnection);
+
+  return name;
+}
+
+// The terminal echoes a line before the child can read it.
+// Keep that order when the child's response arrives on a separate output pipe.
+void
+qt_interpreter_events::drain_terminal_echo (std::unique_lock<QMutex>& lock)
+{
+  // A background job can keep writing to the slave.  Limit each drain to one
+  // output queue's worth, even if the terminal never goes idle.
+  int fd = m_terminal_fd;
+  unsigned int generation = m_output_generation;
+  int remaining = MAX_OUTPUT_BYTES;
+  while (fd >= 0 && fd == m_terminal_fd && remaining > 0
+         && ! m_output_closed && generation == m_output_generation)
+    {
+      char buf[4096];
+      ssize_t n = ::read (fd, buf, std::min<int> (sizeof (buf), remaining));
+      if (n < 0 && errno == EINTR)
+        continue;
+      if (n <= 0)
+        break;
+
+      remaining -= n;
+      queue_output (lock, std::string_view (buf, n), console_lexer::Input,
+                    generation);
+    }
+}
+
+#endif
+
 void
 qt_interpreter_events::readline_begin (const std::string& prompt)
 {
   {
     QMutexLocker autolock (&m_readline_mutex);
-    // A Ctrl-D typed during execution can be read by kbhit, but must
-    // never signal EOF at the next prompt.  A partial raw key is also
-    // owned by kbhit (e.g., the trailing bytes of UTF-8 or an arrow).
+    // A Ctrl-D typed during execution can be read by kbhit, but must never
+    // signal EOF at the next prompt.  A partial raw key is also owned by kbhit
+    // (e.g., the trailing bytes of UTF-8 or an arrow).
     std::ranges::for_each (m_readline_input_queue, translate_typeahead_eof);
     m_raw_key_bytes.clear ();
     m_readline_session_active = true;
@@ -651,7 +1099,8 @@ qt_interpreter_events::readline_redisplay (const std::string& prompt,
 void
 qt_interpreter_events::readline_cursor_moved (int point)
 {
-  post_console_action ([this, point] () { Q_EMIT readline_cursor_moved_signal (point); });
+  post_console_action ([this, point] ()
+                       { Q_EMIT readline_cursor_moved_signal (point); });
 }
 
 void
@@ -679,7 +1128,8 @@ qt_interpreter_events::readline_display_matches
 }
 
 void
-qt_interpreter_events::readline_end (const std::string& final_line, bool accepted,
+qt_interpreter_events::readline_end (const std::string& final_line,
+                                     bool accepted,
                                      bool interrupted)
 {
   {
@@ -733,15 +1183,18 @@ qt_interpreter_events::readline_input_available (bool more_input)
     return more_input && (m_readline_eof || m_readline_quit);
 
   return (more_input
-          || m_readline_input_queue.front ().type == readline_input_event::kind::keys);
+          || (m_readline_input_queue.front ().type
+              == readline_input_event::kind::keys));
 }
 
 readline_input_event
-qt_interpreter_events::readline_wait_for_input (int timeout_ms, bool defer_paste)
+qt_interpreter_events::readline_wait_for_input (int timeout_ms,
+                                                bool defer_paste)
 {
   QMutexLocker autolock (&m_readline_mutex);
 
-  while (m_readline_input_queue.empty () && ! m_readline_eof && ! m_readline_quit)
+  while (m_readline_input_queue.empty () && ! m_readline_eof
+         && ! m_readline_quit)
     {
       QScopedValueRollback<bool> waiting (m_readline_waiting, true);
       if (timeout_ms < 0)
@@ -824,16 +1277,54 @@ qt_interpreter_events::enqueue_readline_input (readline_input_event event)
   QMutexLocker autolock (&m_readline_mutex);
   if (m_readline_eof
       || (! m_readline_session_active
-          && (is_interrupt_key (event) || event.type == readline_input_event::kind::edit_range)))
+          && (is_interrupt_key (event)
+              || event.type == readline_input_event::kind::edit_range)))
     return;
+
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  if (m_child_input
+      && (is_keystroke (event)
+          || event.type == readline_input_event::kind::paste))
+    {
+      m_child_input->write (std::move (event));
+      return;
+    }
+#endif
 
   // Between prompts, kbhit and pause can read Ctrl-D.  Keys queued then
   // are translated when the next session begins.
   if (m_readline_session_active)
     translate_typeahead_eof (event);
 
-  m_readline_input_queue.push_back (std::move (event));
+  queue_for_readline (std::move (event));
   m_readline_cond.wakeAll ();
+}
+
+// Caller holds m_readline_mutex.  Split a paste only after deciding who
+// owns it.  Otherwise a child can exit between lines and the remaining
+// replies can be executed as Octave commands.
+void
+qt_interpreter_events::queue_for_readline (readline_input_event event)
+{
+  using kind = readline_input_event::kind;
+  if (event.type == kind::paste
+      && ! event.replace_from && ! event.replace_length)
+    {
+      // Keep each newline with its line, including empty lines.
+      std::size_t start = 0;
+      for (;;)
+        {
+          std::size_t end = event.text.find ('\n', start);
+          if (end == std::string::npos || end + 1 == event.text.size ())
+            break;
+          m_readline_input_queue.push_back
+            ({kind::paste, event.text.substr (start, end + 1 - start)});
+          start = end + 1;
+        }
+      event.text.erase (0, start);
+    }
+
+  m_readline_input_queue.push_back (std::move (event));
 }
 
 void
@@ -867,10 +1358,10 @@ qt_interpreter_events::insert_readline_text (const QString& text, int from,
 
 void
 qt_interpreter_events::edit_readline_range (const QString& line, int start,
-                                           int length)
+                                            int length)
 {
-  enqueue_readline_input ({readline_input_event::kind::edit_range, line.toStdString (),
-                           start, length});
+  enqueue_readline_input ({readline_input_event::kind::edit_range,
+                           line.toStdString (), start, length});
 }
 
 void
@@ -893,6 +1384,27 @@ qt_interpreter_events::interrupt_interpreter ()
   QMutexLocker lock (&m_readline_mutex);
   discard_readline_input ();
 
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  if (m_child_input && ! m_child_input->sending_eof)
+    {
+      // Let the shell handle SIGINT before sending the next keystrokes.
+      // If it exits, these stay with Readline.  Programs that ignore the
+      // interrupt (e.g., TeX) must still be able to read an answer.
+      m_child_input->discard (true);
+      QTimer::singleShot (20, this,
+                          [this, weak = std::weak_ptr (m_child_input)] ()
+      {
+        QMutexLocker guard (&m_readline_mutex);
+        auto input = weak.lock (); 
+        if (input && input == m_child_input && input->interrupted)
+          {
+            input->interrupted = false;
+            input->send ();
+          }
+      });
+    }
+#endif
+
   // Choose one delivery mechanism under the same lock as the wait.
   // A signal sent as well as an edit cancellation could reach the next
   // prompt after this one had already unwound.
@@ -905,7 +1417,8 @@ qt_interpreter_events::interrupt_interpreter ()
     }
   else if (m_readline_waiting)
     {
-      m_readline_input_queue.push_back ({readline_input_event::kind::keys, "\003"});
+      m_readline_input_queue.push_back ({readline_input_event::kind::keys,
+                                         "\003"});
       m_readline_cond.wakeAll ();
     }
   else
@@ -928,6 +1441,15 @@ qt_interpreter_events::request_terminal_quit (bool gui_closing)
     return;
 
   discard_readline_input ();
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  // Release readers without interrupting a command that is still running.
+  if (m_child_input)
+    {
+      QMutexLocker output_lock (&m_output_mutex);
+      m_child_input->end_input (gui_closing);
+      m_terminal_fd = m_child_input->master;
+    }
+#endif
   if (gui_closing)
     m_readline_eof = true;
   else
@@ -992,10 +1514,10 @@ qt_interpreter_events::readline_shutdown_input ()
       }
     else
       {
-        // Normal shutdown, after exit hooks and before teardown. Let the
-        // GUI finish displaying their output while its event loop is live.
-        // A child process may keep writing after the exit hooks return.
-        // Wait through the bytes already produced, even if more follow.
+        // Normal shutdown, after exit hooks and before teardown.  Let the GUI
+        // finish displaying its output while its event loop is live.  A child
+        // process may keep writing after the exit hooks return.  Wait through
+        // the bytes already produced, even if more follow.
         flush_redirected_output (lock);
         if (m_delivery_scheduled && ! m_output_closed)
           {
@@ -1064,12 +1586,6 @@ qt_interpreter_events::unregister_documentation (const std::string& file)
   Q_EMIT unregister_documentation_signal (QString::fromStdString (file));
 }
 
-// Console display operations share a FIFO. A prompt, a clear or a style
-// change closes the current batch. Keep at most one Qt delivery posted.
-static constexpr int output_block_size = 32 * 1024;
-static constexpr int max_output_bytes = 8 * output_block_size;
-static constexpr unsigned int max_output_blocks = 256;
-
 void
 qt_interpreter_events::schedule_console_delivery ()
 {
@@ -1135,6 +1651,9 @@ qt_interpreter_events::drain_pipe (std::unique_lock<QMutex>& lock,
   auto listener = m_output_listener;
   const auto& stream = listener->streams ()[index];
   qint64 end = stream.bytes_read + stream.available ();
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  drain_terminal_echo (lock);
+#endif
   while (! m_output_closed && listener && m_output_listener == listener
          && (! generation || *generation == m_output_generation)
          && stream.bytes_read < end)
@@ -1146,7 +1665,8 @@ qt_interpreter_events::drain_pipe (std::unique_lock<QMutex>& lock,
           continue;
         }
 
-      int n = listener->read (index, *tail, std::min<qint64> (room, end - stream.bytes_read));
+      int n = listener->read (index, *tail,
+                              std::min<qint64> (room, end - stream.bytes_read));
       if (n <= 0)
         {
           if (n < 0)
@@ -1175,7 +1695,7 @@ qt_interpreter_events::flush_redirected_output (std::unique_lock<QMutex>& lock,
 std::pair<QByteArray *, int>
 qt_interpreter_events::output_buffer (int style, int fd)
 {
-  int room = max_output_bytes - m_output_bytes;
+  int room = MAX_OUTPUT_BYTES - m_output_bytes;
   if (room == 0)
     return {};
 
@@ -1183,17 +1703,18 @@ qt_interpreter_events::output_buffer (int style, int fd)
     {
       auto& tail = m_console_queue.back ();
       if (! tail.action && tail.style == style && tail.fd == fd
-          && tail.bytes.size () < output_block_size)
-        return {&tail.bytes, std::min<int> (room, output_block_size - tail.bytes.size ())};
+          && tail.bytes.size () < OUTPUT_BLOCK_SIZE)
+        return {&tail.bytes,
+                std::min<int> (room, OUTPUT_BLOCK_SIZE - tail.bytes.size ())};
     }
 
   auto& blocks = (fd < 0 ? m_interpreter_blocks : m_redirected_blocks);
-  if (blocks == max_output_blocks)
+  if (blocks == MAX_OUTPUT_BLOCKS)
     return {};
   m_console_queue.push_back ({{}, style, {}, fd});
   ++blocks;
   schedule_console_delivery ();
-  return {&m_console_queue.back ().bytes, std::min (room, output_block_size)};
+  return {&m_console_queue.back ().bytes, std::min (room, OUTPUT_BLOCK_SIZE)};
 }
 
 void
@@ -1216,8 +1737,16 @@ qt_interpreter_events::post_output (std::string_view bytes, int style)
   std::unique_lock lock (m_output_mutex);
   const unsigned int generation = m_output_generation;
   flush_redirected_output (lock, generation);
+  queue_output (lock, bytes, style, generation);
+}
 
-  while (! bytes.empty () && generation == m_output_generation && ! m_output_closed)
+void
+qt_interpreter_events::queue_output (std::unique_lock<QMutex>& lock,
+                                     std::string_view bytes, int style,
+                                     unsigned int generation)
+{
+  while (! bytes.empty () && generation == m_output_generation
+         && ! m_output_closed)
     {
       auto [tail, room] = output_buffer (style, -1);
       if (! room)
@@ -1246,12 +1775,13 @@ qt_interpreter_events::deliver_console_item ()
     m_console_queue.pop_front ();
     if (! next.action)
       {
-        auto& blocks = (next.fd < 0 ? m_interpreter_blocks : m_redirected_blocks);
+        auto& blocks = (next.fd < 0 ? m_interpreter_blocks
+                                    : m_redirected_blocks);
         --blocks;
         m_output_bytes -= next.bytes.size ();
-        if (m_output_bytes <= max_output_bytes / 2
-            && m_interpreter_blocks <= max_output_blocks / 2
-            && m_redirected_blocks <= max_output_blocks / 2)
+        if (m_output_bytes <= MAX_OUTPUT_BYTES / 2
+            && m_interpreter_blocks <= MAX_OUTPUT_BLOCKS / 2
+            && m_redirected_blocks <= MAX_OUTPUT_BLOCKS / 2)
           m_output_space.wakeAll ();
       }
   }

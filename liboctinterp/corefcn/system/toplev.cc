@@ -52,6 +52,7 @@
 #include "defaults.h"
 #include "defun.h"
 #include "error.h"
+#include "event-manager.h"
 #include "help.h"
 #include "interpreter-private.h"
 #include "octave.h"
@@ -185,9 +186,9 @@ DEFUN (system, args, nargout,
 @deftypefnx {} {[@var{status}, @var{output}] =} system (@dots{})
 Execute a shell command specified by @var{string}.
 
-If @var{system} is called with one or more output arguments, or if the optional
-argument @var{return_output} is true and the subprocess is started
-synchronously, then the output from the command is returned as a variable.
+If @code{system} is called with two output arguments and @var{return_output}
+is omitted, or if @var{return_output} is true, then the output from a
+synchronous command is returned as a variable.
 Otherwise, if the subprocess is executed synchronously, its output is sent to
 the standard output.  To send the output of a command executed with
 @code{system} through the pager, use a command like
@@ -215,6 +216,12 @@ in the background and the process ID of the child process is returned
 immediately.  Otherwise, the child process is started and Octave waits until it
 exits.  If the @var{type} argument is omitted, it defaults to the value
 @qcode{"sync"}.
+
+In the Unix GUI, if a synchronous command reads standard input, type the reply
+in the Command Window.  If the command prompts on standard output, set
+@var{return_output} to false to see the prompt while the command runs.  A
+program that opens @file{/dev/tty} directly uses the controlling terminal from
+which Octave was started, if any.
 
 The @code{system} function can return two values.  The first is the exit status
 of the command and the second is any output from the command that was written
@@ -272,6 +279,24 @@ Windows systems.
   octave_unblock_async_signals ();
   octave_unblock_signal_by_name ("SIGTSTP");
 
+  unwind_action restore_input;
+  if (type == et_sync && application::is_gui_running ())
+    {
+      event_manager& evmgr = __get_event_manager__ ();
+      std::string tty = evmgr.child_terminal (true);
+      if (! tty.empty ())
+        {
+          restore_input.set ([&evmgr] () { evmgr.child_terminal (false); });
+
+          // Redirect only the shell's stdin.  Changing fd 0 in Octave
+          // would let unrelated processes (e.g., popen) read replies.
+          // The command's own redirections still take precedence.
+          if (tty.find ('\'') != std::string::npos)
+            error ("system: invalid terminal name");
+          cmd_str.insert (0, "exec 0<>'" + tty + "'; ");
+        }
+    }
+
   if (type == et_async)
     retval(0) = octave_async_system_wrapper (cmd_str.c_str ());
   else if (return_output)
@@ -300,6 +325,20 @@ Windows systems.
 %! assert (status, 0);
 %! assert (ischar (output));
 %! assert (! isempty (output));
+
+## The GUI must supply a terminal even when launched with stdin from /dev/null.
+## Check both output modes without blocking for a keystroke.
+%!testif ; isunix () && isguirunning () <*69104>
+%! assert (system ("test -t 0", false), 0);
+%! [status, output] = system ("test -t 0 && printf ready");
+%! assert (status, 0);
+%! assert (output, "ready");
+%! [status, output] = system ("read x </dev/null || printf eof");
+%! assert (status, 0);
+%! assert (output, "eof");
+%! [status, output] = system ("printf done & exit 7");
+%! assert (status, 7);
+%! assert (output, "done");
 
 %!shared octave_exe_path, nul_device
 %! exe_ext = __octave_config_info__ ("EXEEXT");

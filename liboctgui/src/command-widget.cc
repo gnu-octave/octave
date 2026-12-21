@@ -266,11 +266,15 @@ command_widget::command_widget (QWidget *p)
   connect (this, &command_widget::update_prompt_signal,
            this, &command_widget::update_prompt);
 
-  connect (m_console, qOverload<const fcn_callback&> (&console::interpreter_event),
-           this, qOverload<const fcn_callback&> (&command_widget::interpreter_event));
+  connect (m_console,
+           qOverload<const fcn_callback&> (&console::interpreter_event),
+           this,
+           qOverload<const fcn_callback&> (&command_widget::interpreter_event));
 
-  connect (m_console, qOverload<const meth_callback&> (&console::interpreter_event),
-           this, qOverload<const meth_callback&> (&command_widget::interpreter_event));
+  connect (m_console,
+           qOverload<const meth_callback&> (&console::interpreter_event),
+           this,
+           qOverload<const meth_callback&> (&command_widget::interpreter_event));
 
   m_find_shortcut->setContext (Qt::WidgetWithChildrenShortcut);
   connect (m_find_shortcut, &QShortcut::activated,
@@ -352,7 +356,8 @@ command_widget::append_output_bytes (const QByteArray& bytes_arg, int style,
       else if (bytes.at (i) == '\033')
         {
           if (i > start)
-            visible.append (QString::fromUtf8 (bytes.constData () + start, i - start));
+            visible.append (QString::fromUtf8 (bytes.constData () + start,
+                                               i - start));
 
           std::string_view suffix = view.substr (i);
           if (suffix.size () >= 2
@@ -392,7 +397,8 @@ command_widget::append_output_bytes (const QByteArray& bytes_arg, int style,
           if (bytes.at (i) == '\a')
             {
               if (i > start)
-                visible.append (QString::fromUtf8 (bytes.constData () + start, i - start));
+                visible.append (QString::fromUtf8 (bytes.constData () + start,
+                                                   i - start));
 
               i++;
               start = i;
@@ -579,9 +585,10 @@ console::console (command_widget *p)
   // The cursor preference owns Scintilla's overwrite mode.
   SendScintilla (SCI_CLEARCMDKEY, SCK_INSERT);
 
-  // The following signal-slot connections must use the old syntax or
-  // they would fail to connect on Windows with warnings like this:
-  // qt.core.qobject.connect: QObject::connect: signal not found in octave::console
+  // The following signal-slot connections must use the old syntax or they
+  // would fail to connect on Windows with warnings like this:
+  // qt.core.qobject.connect: QObject::connect: signal not found in
+  // octave::console
 
   connect (this, SIGNAL (cursorPositionChanged (int, int)),
            this, SLOT (cursor_position_changed (int, int)));
@@ -789,7 +796,8 @@ console::cutClipboard ()
 
   int start = SendScintilla (SCI_GETSELECTIONSTART);
   int end = SendScintilla (SCI_GETSELECTIONEND);
-  Q_EMIT readline_edit_range_signal (m_readline_line, start - m_command_position,
+  Q_EMIT readline_edit_range_signal (m_readline_line,
+                                     start - m_command_position,
                                      end - start);
   copyClipboard ();
 }
@@ -812,9 +820,6 @@ console::pasteClipboard ()
   QString text = QApplication::clipboard ()->text ();
   if (text.isEmpty ())
     return;
-
-  text.replace ("\r\n", "\n");
-  text.replace ('\r', '\n');
 
   post_readline_paste_text (text);
 }
@@ -972,7 +977,8 @@ console::readline_end (const QString& final_line, bool interrupted)
     {
       const QString& prompt = (interrupted ? m_readline_session_prompt
                                            : m_readline_prompt);
-      replace_readline_display (prompt, final_line, final_line.toUtf8 ().size ());
+      replace_readline_display (prompt, final_line,
+                                final_line.toUtf8 ().size ());
     }
 
   m_readline_active = false;
@@ -1034,26 +1040,10 @@ console::post_readline_delete ()
 void
 console::post_readline_paste_text (const QString& text)
 {
-  // Queue all lines now, so that anything typed while the first ones are
-  // being executed comes after the whole paste.  Each session stops
-  // reading at the end of its line.
-  decltype (text.size ()) start = 0;
-
-  while (start < text.size ())
-    {
-      auto newline = text.indexOf ('\n', start);
-
-      if (newline < 0)
-        {
-          Q_EMIT readline_insert_text_signal (text.mid (start));
-          return;
-        }
-
-      // Even an empty first line must cancel a history search before Enter.
-      Q_EMIT readline_insert_text_signal (text.mid (start, newline - start + 1));
-
-      start = newline + 1;
-    }
+  QString normalized = text;
+  normalized.replace ("\r\n", "\n");
+  normalized.replace ('\r', '\n');
+  Q_EMIT readline_insert_text_signal (normalized);
 }
 
 void
@@ -1188,7 +1178,26 @@ console::append_output_string (const QString& string, int style)
       && ! string.startsWith ('\n'))
     append_string ("\n");
 
-  append_string (string, style);
+  // The child terminal echoes an erase as backspace, space, backspace.
+  // Only erase echoed input on the current line, even across reads.
+  if (style == console_lexer::Input && string.contains ('\b'))
+    {
+      qsizetype start = 0;
+      for (qsizetype i = 0; i < string.size (); i++)
+        if (string.at (i) == '\b')
+          {
+            if (i > start)
+              append_string (string.mid (start, i - start), style);
+            int end = length ();
+            if (end > SendScintilla (SCI_POSITIONFROMLINE, lines () - 1)
+                && SendScintilla (SCI_GETSTYLEAT, end - 1) == style)
+              delete_text_range (SendScintilla (SCI_POSITIONBEFORE, end), end);
+            start = i + 1;
+          }
+      append_string (string.mid (start), style);
+    }
+  else
+    append_string (string, style);
   if (m_readline_active)
     m_readline_position = length ();
   trim_scrollback ();
@@ -1267,7 +1276,8 @@ console::find (const QString& text, bool backward)
       m_find_direction = backward;
       if (m_find_result_available)
         {
-          // Something was found but direction changed, go to start/end of selection
+          // Something was found but direction changed,
+          // go to start/end of selection.
           if (m_find_result_available)
             {
               getCursorPosition (&line, &col);
@@ -1296,14 +1306,15 @@ console::find (const QString& text, bool backward)
     findFirst (text, false, false, false, true, ! backward, line, col);
 }
 
-// Some layouts report AltGr as Ctrl+Alt.  Qt supplies the character
-// selected by the layout, even when the key code is an unrelated letter.
+// Some layouts report AltGr as Ctrl+Alt.  Qt supplies the character selected
+// by the layout, even when the key code is an unrelated letter.
 static bool
 has_altgr_text (QKeyEvent *e)
 {
   auto mods = e->modifiers ();
   bool group_switch = (mods & Qt::GroupSwitchModifier)
-                      || ((mods & Qt::ControlModifier) && (mods & Qt::AltModifier));
+                      || ((mods & Qt::ControlModifier)
+                          && (mods & Qt::AltModifier));
   if (! group_switch || (mods & Qt::MetaModifier))
     return false;
 
@@ -1428,7 +1439,8 @@ console::inputMethodEvent (QInputMethodEvent *e)
     }
 
   if (e->replacementStart () || e->replacementLength ())
-    Q_EMIT readline_insert_text_signal (e->commitString (), e->replacementStart (),
+    Q_EMIT readline_insert_text_signal (e->commitString (),
+                                        e->replacementStart (),
                                         e->replacementLength ());
   else if (! e->commitString ().isEmpty ())
     Q_EMIT readline_post_text_signal (e->commitString ());
@@ -1610,11 +1622,7 @@ console::mousePressEvent (QMouseEvent *e)
         text = clipboard->text (QClipboard::Selection);
 
       if (! text.isEmpty ())
-        {
-          text.replace ("\r\n", "\n");
-          text.replace ('\r', '\n');
-          post_readline_paste_text (text);
-        }
+        post_readline_paste_text (text);
 
       e->accept ();
       return;

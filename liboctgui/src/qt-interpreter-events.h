@@ -32,6 +32,7 @@
 #include <deque>
 #include <functional>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -192,6 +193,10 @@ public:
 
   void clear_command_window ();
 
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  std::string child_terminal (bool active);
+#endif
+
   // The interpreter thread drives Readline and sends edits to the console.
 
   void readline_begin (const std::string& prompt);
@@ -208,7 +213,8 @@ public:
 
   bool readline_input_available (bool more_input);
 
-  readline_input_event readline_wait_for_input (int timeout_ms, bool defer_paste);
+  readline_input_event readline_wait_for_input (int timeout_ms,
+                                                bool defer_paste);
 
   int readline_read_key (int timeout_ms);
 
@@ -241,7 +247,8 @@ public:
 
   void display_exception (const execution_exception& ee, bool beep);
 
-  void gui_status_update (const std::string& feature, const std::string& status);
+  void gui_status_update (const std::string& feature,
+                          const std::string& status);
 
   void update_gui_lexer ();
 
@@ -444,6 +451,12 @@ private:
   std::pair<QByteArray *, int> output_buffer (int style, int fd);
   void wait_for_output_space (std::unique_lock<QMutex>& lock);
   void post_output (std::string_view bytes, int style = 0);
+  void queue_output (std::unique_lock<QMutex>& lock, std::string_view bytes,
+                     int style, unsigned int generation);
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  void drain_terminal_echo (std::unique_lock<QMutex>& lock);
+  int m_terminal_fd = -1;  // Guarded by m_output_mutex.
+#endif
   void schedule_console_delivery ();
   void deliver_console_item ();
 
@@ -485,11 +498,17 @@ private:
   void discard_readline_input ();
 
   void enqueue_readline_input (readline_input_event event);
+  void queue_for_readline (readline_input_event event);
 
   // Input may be queued at any time.  Whatever one session does not read
   // is left for the next one, subject to the Ctrl-C and Ctrl-D handling
   // in readline_end and readline_begin.
   std::deque<readline_input_event> m_readline_input_queue;
+
+#if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+  struct terminal_input;
+  std::shared_ptr<terminal_input> m_child_input;  // Guarded by m_readline_mutex
+#endif
 
   // Unread bytes of the key most recently taken by kbhit.
   std::deque<char> m_raw_key_bytes;

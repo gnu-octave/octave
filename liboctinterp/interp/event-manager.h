@@ -256,6 +256,10 @@ public:
 
   virtual void clear_command_window () { }
 
+  // Start routing input to a synchronous command and return its terminal
+  // name, or an empty string to inherit stdin.  Pass false to stop routing.
+  virtual std::string child_terminal (bool /*active*/) { return {}; }
+
   // The interpreter drives Readline.  Qt queues input from the console
   // and displays edits sent back by the interpreter.
 
@@ -678,6 +682,11 @@ public:
   {
     if (enabled ())
       m_instance->clear_command_window ();
+  }
+
+  std::string child_terminal (bool active)
+  {
+    return enabled () ? m_instance->child_terminal (active) : std::string ();
   }
 
   void readline_begin (const std::string& prompt)

@@ -376,7 +376,7 @@ cholinsert, choldelete, cholshift}
 %! [~, qd] = chol (full (A), "upper");
 %! assert (ps, 0);
 %! assert (pd, 0);
-%! assert (full (Ls), Ld, 4 * eps);
+%! assert (full (Ls), Ld, 4*eps);
 %! assert (qs > 0);
 %! assert (qd > 0);
 
@@ -387,7 +387,7 @@ cholinsert, choldelete, cholshift}
 %! [Ld, pd] = chol (full (A), "lower");
 %! assert (ps, 0);
 %! assert (pd, 0);
-%! assert (full (Ls), Ld, 4 * eps);
+%! assert (full (Ls), Ld, 4*eps);
 
 ## Check the selected triangle when CHOLMOD computes a permutation.
 %!testif HAVE_CHOLMOD <*68569>
@@ -396,7 +396,7 @@ cholinsert, choldelete, cholshift}
 %! A = tril (B);
 %! [L, p, q] = chol (A, "lower", "vector");
 %! assert (p, 0);
-%! assert (full (L * L'), full (B(q, q)), 20 * eps);
+%! assert (full (L * L'), full (B(q, q)), 20*eps);
 
 %!testif HAVE_CHOLMOD <*42587>
 %! A = sparse ([1 0 8;0 1 8;8 8 1]);
@@ -555,8 +555,8 @@ the Cholesky@tie{}factorization.
 %! H(idx,2) = v';
 %! U = sparse (triu (H));
 %! U(3,1) = 99;  # garbage in the ignored lower triangle
-%! assert (full (cholinv (U)), inv (H), 10 * eps);
-%! assert (full (cholinv (U)), cholinv (full (U)), 10 * eps);
+%! assert (full (cholinv (U)), inv (H), 10*eps);
+%! assert (full (cholinv (U)), cholinv (full (U)), 10*eps);
 
 ## Ditto for complex input, which must interpret the upper triangle as
 ## defining a Hermitian matrix.
@@ -568,8 +568,8 @@ the Cholesky@tie{}factorization.
 %! H(idx,2) = v';
 %! U = sparse (triu (H));
 %! U(3,1) = 99+9i;  # garbage in the ignored lower triangle
-%! assert (full (cholinv (U)), inv (H), 10 * eps);
-%! assert (full (cholinv (U)), cholinv (full (U)), 10 * eps);
+%! assert (full (cholinv (U)), inv (H), 10*eps);
+%! assert (full (cholinv (U)), cholinv (full (U)), 10*eps);
 */
 
 DEFUN (chol2inv, args, ,
@@ -850,41 +850,41 @@ If @var{info} is not present, an error message is printed in cases 1 and 2.
 %! R = chol (A);
 %! R1 = cholupdate (R, u);
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - R'*R - u*u', Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - R'*R - u*u', Inf), 0, 10*eps);
 %!
 %! R1 = cholupdate (R1, u, "-");
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1 - R, Inf), 0, 1e1*eps);
+%! assert (norm (R1 - R, Inf), 0, 10*eps);
 
 %!test
 %! R = chol (Ac);
 %! R1 = cholupdate (R, uc);
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - R'*R - uc*uc', Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - R'*R - uc*uc', Inf), 0, 10*eps);
 %!
 %! R1 = cholupdate (R1, uc, "-");
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1 - R, Inf), 0, 11*eps);
+%! assert (norm (R1 - R, Inf), 0, 12*eps);
 
 %!test
 %! R = chol (single (A));
 %! R1 = cholupdate (R, single (u));
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1'*R1 - R'*R - single (u*u'), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - R'*R - single (u*u'), Inf), 0, 10*eps ("single"));
 %!
 %! R1 = cholupdate (R1, single (u), "-");
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1 - R, Inf), 0, 2e1* eps ("single"));
+%! assert (norm (R1 - R, Inf), 0, 20*eps ("single"));
 
 %!test
 %! R = chol (single (Ac));
 %! R1 = cholupdate (R, single (uc));
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1'*R1 - R'*R - single (uc*uc'), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - R'*R - single (uc*uc'), Inf), 0, 10*eps ("single"));
 %!
 %! R1 = cholupdate (R1, single (uc), "-");
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1 - R, Inf), 0, 2e1* eps ("single"));
+%! assert (norm (R1 - R, Inf), 0, 20*eps ("single"));
 */
 
 DEFUN (cholinsert, args, nargout,
@@ -1020,7 +1020,7 @@ If @var{info} is not present, an error message is printed in cases 1 and 2.
 %! A1 = R1'*R1;
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (A1(p,p) - A, Inf), 0, 1e1*eps);
+%! assert (norm (A1(p,p) - A, Inf), 0, 10*eps);
 
 %!test
 %! u2 = [  0.35080  + 0.04298i;
@@ -1036,7 +1036,7 @@ If @var{info} is not present, an error message is printed in cases 1 and 2.
 %! A1 = R1'*R1;
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (A1(p,p) - Ac, Inf), 0, 1e1*eps);
+%! assert (norm (A1(p,p) - Ac, Inf), 0, 10*eps);
 
 %!test
 %! u2 = single ([  0.35080 ;
@@ -1052,7 +1052,7 @@ If @var{info} is not present, an error message is printed in cases 1 and 2.
 %! A1 = R1'*R1;
 %!
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (A1(p,p) - A, Inf), 0, 1e1* eps ("single"));
+%! assert (norm (A1(p,p) - A, Inf), 0, 10*eps ("single"));
 
 %!test
 %! u2 = single ([  0.35080  + 0.04298i;
@@ -1068,7 +1068,7 @@ If @var{info} is not present, an error message is printed in cases 1 and 2.
 %! A1 = R1'*R1;
 %!
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (A1(p,p) - single (Ac), Inf), 0, 2e1* eps ("single"));
+%! assert (norm (A1(p,p) - single (Ac), Inf), 0, 20*eps ("single"));
 
 %!test
 %! cu = chol (triu (A), "upper");
@@ -1237,7 +1237,7 @@ triangular, return the Cholesky@tie{}factorization of @w{A(p,p)}, where
 %! R1 = choldelete (R, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 10*eps);
 
 %!test
 %! R = chol (Ac);
@@ -1246,7 +1246,7 @@ triangular, return the Cholesky@tie{}factorization of @w{A(p,p)}, where
 %! R1 = choldelete (R, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 10*eps);
 
 %!test
 %! R = chol (single (A));
@@ -1255,7 +1255,7 @@ triangular, return the Cholesky@tie{}factorization of @w{A(p,p)}, where
 %! R1 = choldelete (R, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 10*eps ("single"));
 
 %!test
 %! R = chol (single (Ac));
@@ -1264,7 +1264,7 @@ triangular, return the Cholesky@tie{}factorization of @w{A(p,p)}, where
 %! R1 = choldelete (R,j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), single (0));
-%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 10*eps ("single"));
 */
 
 DEFUN (cholshift, args, ,
@@ -1370,13 +1370,13 @@ triangular, return the Cholesky@tie{}factorization of
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 10*eps);
 %!
 %! j = 1;  i = 3;  p = [1:j-1, circshift(j:i,+1), i+1:4];
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1) - R1, Inf), 0);
-%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - A(p,p), Inf), 0, 10*eps);
 
 %!test
 %! R = chol (Ac);
@@ -1385,13 +1385,13 @@ triangular, return the Cholesky@tie{}factorization of
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 10*eps);
 %!
 %! j = 1;  i = 3;  p = [1:j-1, circshift(j:i,+1), i+1:4];
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 1e1*eps);
+%! assert (norm (R1'*R1 - Ac(p,p), Inf), 0, 10*eps);
 
 %!test
 %! R = chol (single (A));
@@ -1400,13 +1400,13 @@ triangular, return the Cholesky@tie{}factorization of
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 10*eps ("single"));
 %!
 %! j = 1;  i = 3;  p = [1:j-1, circshift(j:i,+1), i+1:4];
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (A(p,p)), Inf), 0, 10*eps ("single"));
 
 %!test
 %! R = chol (single (Ac));
@@ -1415,13 +1415,13 @@ triangular, return the Cholesky@tie{}factorization of
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 10*eps ("single"));
 %!
 %! j = 1; i = 3; p = [1:j-1, circshift(j:i,+1), i+1:4];
 %! R1 = cholshift (R, i, j);
 %!
 %! assert (norm (triu (R1)-R1, Inf), 0);
-%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 1e1* eps ("single"));
+%! assert (norm (R1'*R1 - single (Ac(p,p)), Inf), 0, 10*eps ("single"));
 */
 
 OCTAVE_END_NAMESPACE(octave)

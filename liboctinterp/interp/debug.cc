@@ -738,11 +738,11 @@ parse_integer_argument (const std::string& arg, const char *who)
     }
   catch (const std::invalid_argument&)
     {
-      error ("%s: invalid value of N, found '%s'", arg.c_str (), who);
+      error ("%s: invalid value of N, found '%s'", who, arg.c_str ());
     }
   catch (const std::out_of_range&)
     {
-      error ("%s: value of N ('%s') is out of range", arg.c_str (), who);
+      error ("%s: value of N ('%s') is out of range", who, arg.c_str ());
     }
 
   return n;
@@ -990,6 +990,12 @@ If @var{n} is omitted, move up one frame.
 
   return ovl ();
 }
+
+/*
+%!error <dbup: invalid value of N, found 'foo'> dbup ("foo")
+%!error <dbup: value of N \('99999999999'\) is out of range>
+%! dbup ("99999999999");
+*/
 
 DEFMETHOD (dbdown, interp, args, ,
            doc: /* -*- texinfo -*-

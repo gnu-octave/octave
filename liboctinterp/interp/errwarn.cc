@@ -27,9 +27,12 @@
 #  include "config.h"
 #endif
 
+#include "lo-array-errwarn.h"
+
 #include "defun.h"
 #include "error.h"
 #include "errwarn.h"
+#include "interpreter-private.h"
 #include "ovl.h"
 #include "utils.h"
 
@@ -157,7 +160,33 @@ err_user_supplied_eval (const char *name)
 void
 err_user_supplied_eval (octave::execution_exception& ee, const char *name)
 {
-  error (ee, "%s: evaluation of user-supplied function failed", name);
+  std::string msg (name);
+  msg += ": evaluation of user-supplied function failed";
+
+  std::string detail = ee.message ();
+  if (! detail.empty ())
+    {
+      msg += '\n';
+      msg += ee.err_type ();
+      msg += ": ";
+      msg += detail;
+    }
+
+  // An index_exception may have no identifier until it is reported.
+  std::string id = ee.identifier ();
+  if (id.empty ())
+    {
+      const octave::index_exception *ie
+        = dynamic_cast<const octave::index_exception *> (&ee);
+
+      if (ie)
+        id = ie->err_id ();
+    }
+
+  // Report an execution_exception so the evaluator won't attribute an
+  // indexing error to the solver handle.  Use the current stack if needed.
+  octave::error_system& es = octave::__get_error_system__ ();
+  es.throw_error (ee.err_type (), id, msg, ee.stack_info ());
 }
 
 void

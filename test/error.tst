@@ -75,6 +75,51 @@
 %!test
 %! check_solver_error (@dassl, @(x, xdot, t) [], 1, 0, [0, 1]);
 
+## Keep the callback's diagnostic, identifier, and stack with the solver name.
+%!function y = diverged (x, t)
+%!  error ("model:diverged", "x = %g is out of range", x);
+%!endfunction
+%!function run_model ()
+%!  lsode (@diverged, 1, [0, 1]);
+%!endfunction
+%!test
+%! try
+%!   run_model ();
+%! catch err
+%! end_try_catch
+%! assert (err.identifier, "model:diverged");
+%! assert (err.message, ["lsode: evaluation of user-supplied function failed\n", ...
+%!                       "error: x = 1 is out of range"]);
+%! assert ({err.stack(1:2).name}, {"diverged", "run_model"});
+
+%!test
+%! try
+%!   quad (@(x) error ("invalid integrand g{1}"), 0, 1);
+%! catch err
+%! end_try_catch
+%! assert (err.identifier, "");
+%! assert (err.message, ["quad: evaluation of user-supplied function failed\n", ...
+%!                       "error: invalid integrand g{1}"]);
+
+## An indexing error in the callback must not be attributed to the handle s.
+%!function call_dassl ()
+%!  s = @dassl;
+%!  s (@sparse, 0, 0, [0, 1]);
+%!endfunction
+%!test
+%! try
+%!   sparse (0, 0, 0);
+%! catch cause
+%! end_try_catch
+%! try
+%!   call_dassl ();
+%! catch err
+%! end_try_catch
+%! assert (err.identifier, "Octave:invalid-index");
+%! assert (err.message, ["dassl: evaluation of user-supplied function failed\n", ...
+%!                       "error: ", cause.message]);
+%! assert (err.stack(1).name, "call_dassl");
+
 ## If formatting fails, keep the template and the formatter's traceback.
 %!function testfun (value)
 %!  error ('this expects a number: %d', value);

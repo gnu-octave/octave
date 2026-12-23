@@ -450,7 +450,8 @@ elem_xpow (double a, const SparseMatrix& b)
 
   double d1, d2;
 
-  if (a < 0.0 && ! b.all_integers (d1, d2))
+  // all_integers returns false for a matrix without nonzeros.
+  if (a < 0.0 && b.nnz () > 0 && ! b.all_integers (d1, d2))
     {
       Complex atmp (a);
       ComplexMatrix result (nr, nc);
@@ -782,6 +783,13 @@ elem_xpow (const SparseComplexMatrix& a, const SparseComplexMatrix& b)
 %!assert (full (sparse ([1, 2, 0]) .^ sparse (2i)), [1, 2, 0] .^ 2i)
 %!assert (full (sparse ([1i, 2, 0]) .^ sparse (0.5)), [1i, 2, 0] .^ 0.5)
 %!assert (full (sparse ([1i, 2, 0]) .^ sparse (1+1i)), [1i, 2, 0] .^ (1+1i))
+
+## A negative base with a sparse exponent, with and without nonzeros
+%!assert <*69114> (full ((-Inf) .^ sparse (0)), 1)
+%!assert <*69114> (full ((-Inf) .^ sparse ([0, 0])), [1, 1])
+%!assert <*69114> (full ((-2) .^ sparse ([0, 0])), [1, 1])
+%!assert <*69114> (full ((-Inf) .^ sparse ([0, 1, 2])), [1, -Inf, Inf])
+%!assert <*69114> (full ((-Inf) .^ sparse ([0, 0.5])), (-Inf) .^ [0, 0.5])
 
 %!shared ar, ac, er, ec
 %! ar = [0, 2, -2, 0.5; 0, 0, 1, 0];

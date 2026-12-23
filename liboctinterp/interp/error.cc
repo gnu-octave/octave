@@ -125,6 +125,39 @@ defun_usage_message (const char *fmt, ...)
   va_end (args);
 }
 
+// Format the message for error or warning.
+static octave_value
+format_error_message (const octave_value_list& args, const std::string& id)
+{
+  try
+    {
+      octave_value_list tmp = octave::Fsprintf (args, 1);
+      return tmp(0);
+    }
+  catch (octave::execution_exception& ee)
+    {
+      // Keep the formatter's stack and show the original template literally.
+      // Read the first row directly to avoid repeating conversion warnings.
+      const octave_value& fmt = args(0);
+      if (fmt.is_string () && fmt.ndims () == 2 && ! fmt.isempty ())
+        {
+          std::string msg = fmt.char_matrix_value ().row_as_string (0);
+          if (! msg.ends_with ('\n'))
+            msg += '\n';
+
+          msg += ee.err_type ();
+          msg += ": ";
+          msg += ee.message ();
+          ee.set_message (msg);
+        }
+
+      if (ee.identifier ().empty ())
+        ee.set_identifier (id);
+
+      throw;
+    }
+}
+
 typedef void (*error_fcn)(const char *, const char *, ...);
 
 static std::string
@@ -137,15 +170,7 @@ handle_message (error_fcn f, const char *id, const char *msg,
 
   if (args.length () > 0)
     {
-      octave_value arg;
-
-      if (have_fmt)
-        {
-          octave_value_list tmp = octave::Fsprintf (args, 1);
-          arg = tmp(0);
-        }
-      else
-        arg = args(0);
+      octave_value arg = have_fmt ? format_error_message (args, id) : args(0);
 
       if (arg.is_defined ())
         {
@@ -1210,6 +1235,10 @@ error ("MyNameSpace:wrong-type-argument",
 @end group
 @end example
 
+If formatting fails, the error message includes the original template
+followed by the diagnostic from @code{sprintf}.  The error is tagged with
+@var{id}, if given, unless the underlying error has its own identifier.
+
 Calling @code{error} also sets Octave's internal error state such that
 control will return to the top level without evaluating any further
 commands.  This is useful for aborting from functions or scripts.
@@ -1362,15 +1391,8 @@ disable escape sequence expansion use a second backslash before the sequence
         message = "unspecified error";
       else
         {
-          octave_value arg;
-
-          if (have_fmt)
-            {
-              octave_value_list tmp = Fsprintf (nargs, 1);
-              arg = tmp(0);
-            }
-          else
-            arg = nargs(0);
+          octave_value arg = (have_fmt
+                              ? format_error_message (nargs, id) : nargs(0));
 
           if (arg.is_defined ())
             {
@@ -1540,6 +1562,11 @@ warning ("MyNameSpace:check-something",
          "foo: maybe something wrong here");
 @end group
 @end example
+
+If formatting fails, @code{warning} raises an error that includes the
+original template followed by the diagnostic from @code{sprintf}.  The
+error is tagged with @var{id}, if given, unless the underlying error has
+its own identifier.
 
 The second call form is meant to change and/or query the state of warnings.
 The first input argument must be a string @var{state} (@qcode{"on"},

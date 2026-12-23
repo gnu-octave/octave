@@ -151,9 +151,7 @@ err_user_returned_invalid (const char *name)
 void
 err_user_supplied_eval (const char *name)
 {
-  octave::execution_exception ee;
-
-  err_user_supplied_eval (ee, name);
+  error ("%s: evaluation of user-supplied function failed", name);
 }
 
 void
@@ -165,9 +163,7 @@ err_user_supplied_eval (octave::execution_exception& ee, const char *name)
 void
 err_wrong_type_arg (const char *name, const char *s)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, name, s);
+  error ("%s: wrong type argument '%s'", name, s);
 }
 
 void
@@ -180,9 +176,7 @@ err_wrong_type_arg (octave::execution_exception& ee,
 void
 err_wrong_type_arg (const char *name, const std::string& s)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, name, s.c_str ());
+  err_wrong_type_arg (name, s.c_str ());
 }
 
 void
@@ -195,9 +189,7 @@ err_wrong_type_arg (octave::execution_exception& ee,
 void
 err_wrong_type_arg (const char *name, const octave_value& tc)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, name, tc);
+  err_wrong_type_arg (name, tc.type_name ());
 }
 
 void
@@ -212,9 +204,7 @@ err_wrong_type_arg (octave::execution_exception& ee,
 void
 err_wrong_type_arg (const std::string& name, const octave_value& tc)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, name, tc);
+  err_wrong_type_arg (name.c_str (), tc);
 }
 
 void
@@ -227,9 +217,7 @@ err_wrong_type_arg (octave::execution_exception& ee,
 void
 err_wrong_type_arg (const char *s)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, s);
+  error ("wrong type argument '%s'", s);
 }
 
 void
@@ -241,9 +229,7 @@ err_wrong_type_arg (octave::execution_exception& ee, const char *s)
 void
 err_wrong_type_arg (const std::string& s)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, s);
+  err_wrong_type_arg (s.c_str ());
 }
 
 void
@@ -255,9 +241,7 @@ err_wrong_type_arg (octave::execution_exception& ee, const std::string& s)
 void
 err_wrong_type_arg (const octave_value& tc)
 {
-  octave::execution_exception ee;
-
-  err_wrong_type_arg (ee, tc);
+  err_wrong_type_arg (tc.type_name ());
 }
 
 void

@@ -45,6 +45,76 @@
 
 %!error <foo> error ("foo\n")
 
+## Errors from err_wrong_type_arg should include the calling functions.
+%!function g (a)
+%!  sprintf ("bad value %d", a(1));
+%!endfunction
+%!function f ()
+%!  g ({1, 2, 3});
+%!endfunction
+%!test
+%! try
+%!   f ();
+%! catch err
+%! end_try_catch
+%! assert (err.message, "sprintf: wrong type argument 'cell'");
+%! assert ({err.stack(1:2).name}, {"g", "f"});
+
+## An empty callback result should retain the solver's caller in the trace.
+%!function check_solver_error (solver, varargin)
+%!  try
+%!    solver (varargin{:});
+%!  catch err
+%!  end_try_catch
+%!  name = func2str (solver);
+%!  assert (err.message, [name, ": evaluation of user-supplied function failed"]);
+%!  assert (err.stack(1).name, "check_solver_error");
+%!endfunction
+%!test
+%! check_solver_error (@lsode, @(x, t) [], 1, [0, 1]);
+%!test
+%! check_solver_error (@dassl, @(x, xdot, t) [], 1, 0, [0, 1]);
+
+## If formatting fails, keep the template and the formatter's traceback.
+%!function testfun (value)
+%!  error ('this expects a number: %d', value);
+%!endfunction
+%!test
+%! try
+%!   testfun ({1});
+%! catch err
+%! end_try_catch
+%! assert (err.message, ["this expects a number: %d\n", ...
+%!                       "error: sprintf: wrong type argument 'cell'"]);
+%! assert (err.identifier, "");
+%! assert (err.stack(1).name, "testfun");
+%! assert (err.stack(1).line, 2);
+
+## Use the caller's identifier when the formatter supplies none.
+%!function check_format_error (f)
+%!  try
+%!    f ("test:badvalue", "bad value {%d}\n", struct ());
+%!  catch err
+%!  end_try_catch
+%!  assert (err.message, ["bad value {%d}\n", ...
+%!                        "error: sprintf: wrong type argument 'scalar struct'"]);
+%!  assert (err.identifier, "test:badvalue");
+%!  assert (err.stack(1).name, "check_format_error");
+%!endfunction
+%!test
+%! check_format_error (@error);
+%!test
+%! check_format_error (@warning);
+
+## An error raised during formatting keeps its own identifier.
+%!test
+%! warning ("error", "Octave:charmat-truncated", "local");
+%! try
+%!   error ("test:badvalue", ["%d"; "%d"], 1);
+%! catch err
+%! end_try_catch
+%! assert (err.identifier, "Octave:charmat-truncated");
+
 ## Test %!warning usage
 
 %!function g ()

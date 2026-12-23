@@ -669,6 +669,34 @@ sparse_bcast_op (const A& a, const B& b, F fcn, const char *name)
       if (nonzero (fcn (TA (), value (b, k))))
         b_fill.push_back (row (b, k, 0));
 
+  // A repeated sparse column is searched once for every entry of the other
+  // operand.  Expand it to a full column, unless that would have more
+  // elements than the two operands have entries.
+  bool do_expand = (nr - beg (a, a_nc) <= beg (b, b_nc));
+
+  auto expand = [nr, do_expand] (const auto& x)
+  {
+    typedef std::decay_t<decltype (x)> X;
+    typedef typename X::element_type T;
+
+    Array<T> col;
+    if constexpr (std::is_base_of_v<Sparse<T>, X>)
+      {
+        if (do_expand)
+          {
+            col = Array<T> (dim_vector (nr, 1), T ());
+            for (octave_idx_type k = 0; k < x.cidx (1); k++)
+              col.xelem (x.ridx (k)) = x.data (k);
+          }
+      }
+    return col;
+  };
+
+  const Array<TA> a_full = (a_col ? expand (a) : Array<TA> ());
+  const Array<TB> b_full = (b_col ? expand (b) : Array<TB> ());
+  bool a_expanded = ! a_full.isempty ();
+  bool b_expanded = ! b_full.isempty ();
+
   std::vector<octave_idx_type> r_cidx (nc + 1, 0);
   std::vector<octave_idx_type> r_ridx;
   std::vector<RT> r_data;
@@ -688,9 +716,13 @@ sparse_bcast_op (const A& a, const B& b, F fcn, const char *name)
       TB cb = (b_row ? elem (b, 0, jb) : TB ());
 
       auto a_at = [&] (octave_idx_type i)
-      { return (a_row ? ca : elem (a, i, ja)); };
+      {
+        return (a_row ? ca : (a_expanded ? a_full.xelem (i) : elem (a, i, ja)));
+      };
       auto b_at = [&] (octave_idx_type i)
-      { return (b_row ? cb : elem (b, i, jb)); };
+      {
+        return (b_row ? cb : (b_expanded ? b_full.xelem (i) : elem (b, i, jb)));
+      };
 
       auto keep = [&] (octave_idx_type i)
       {

@@ -608,6 +608,41 @@
 %! assert (nnz (b), 4);
 %! assert (full (b(szmax,3)), 8);
 
+## Test a repeated sparse column that is expanded to a full one, which happens
+## when the operands have at least as many entries as the result has rows.
+%!assert <*69112> (sparse ([1, 0; 2, 3; 0, 4]) .* sparse ([5; 0; 6]),
+%!                 sparse ([1, 0; 2, 3; 0, 4] .* [5; 0; 6]))
+%!assert <*69112> (sparse ([5; 0; 6]) .* sparse ([1, 0; 2, 3; 0, 4]),
+%!                 sparse ([5; 0; 6] .* [1, 0; 2, 3; 0, 4]))
+%!assert <*69112> (sparse ([1, 0; 2, 3; 0, 4]) .* sparse ([NaN; 0; Inf]),
+%!                 sparse ([1, 0; 2, 3; 0, 4] .* [NaN; 0; Inf]))
+%!assert <*69112> (sparse ([1, 0; 2, 3; 0, 4]) .* sparse ([5i; 0; 6]),
+%!                 sparse ([1, 0; 2, 3; 0, 4] .* [5i; 0; 6]))
+%!assert <*69112> (sparse ([1, 0; 2, 3; 0, 4]) & sparse ([5; 0; 6]),
+%!                 sparse ([1, 0; 2, 3; 0, 4] & [5; 0; 6]))
+%!test <*69112>
+%! n = 2^20;
+%! b = speye (n) .* sparse ((1:n)');
+%! assert (nnz (b), n);
+%! assert (full (diag (b)), (1:n)');
+
+## Test a repeated sparse column with too few entries to be expanded.
+%!test <*69112>
+%! a = [1, 0; 0, 0; 0, 0; 0, 0; 0, 2];
+%! b = [3; 0; 0; 0; 4];
+%! assert (sparse (a) .* sparse (b), sparse (a .* b));
+%!test <*69112>
+%! a = [3; 0; 0; 0; 4];
+%! b = [1, 0; 0, 0; 0, 0; 0, 0; 0, 2];
+%! assert (sparse (a) .* sparse (b), sparse (a .* b));
+%!test <*69112>
+%! szmax = sizemax ();  # a full column of this size cannot be allocated
+%! a = sparse ([1; szmax], [1; 2], [1; 2], szmax, 2);
+%! b = a .* sparse ([1; szmax], 1, [3; 4], szmax, 1);
+%! assert (size (b), [double(szmax), 2]);
+%! assert (nnz (b), 2);
+%! assert (full (b(szmax,2)), 8);
+
 ## Test that a scalar operand, sparse or full, matches the result of full
 ## arithmetic where it encounters a zero or non-finite value.
 %!assert (sparse (0) .* sparse ([1, Inf; 0, 2]), sparse (0 .* [1, Inf; 0, 2]))

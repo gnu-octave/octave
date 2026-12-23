@@ -867,6 +867,21 @@
 %!assert ([0, 1; 1, 1; 0, 1] & sparse ([1; 1; 0]), ...
 %!        sparse (logical ([0, 1; 1, 1; 0, 0])))
 
+## Test comparison of a row with a column, one sparse and one full, for values
+## that are ordered differently as real and as complex numbers.
+%!assert <*69113> ([1; -1; 0] < sparse ([0, 2]), sparse ([1; -1; 0] < [0, 2]))
+%!assert <*69113> ([1; -1; 0] <= sparse ([0, 2]), sparse ([1; -1; 0] <= [0, 2]))
+%!assert <*69113> ([1; -1; 0] > sparse ([0, 2]), sparse ([1; -1; 0] > [0, 2]))
+%!assert <*69113> ([1; -1; 0] >= sparse ([0, 2]), sparse ([1; -1; 0] >= [0, 2]))
+%!assert <*69113> (sparse ([1; -1; 0]) < [0, 2], sparse ([1; -1; 0] < [0, 2]))
+%!assert <*69113> (sparse ([1; -1; 0]) <= [0, 2], sparse ([1; -1; 0] <= [0, 2]))
+%!assert <*69113> (sparse ([1; -1; 0]) > [0, 2], sparse ([1; -1; 0] > [0, 2]))
+%!assert <*69113> (sparse ([1; -1; 0]) >= [0, 2], sparse ([1; -1; 0] >= [0, 2]))
+%!assert <*69113> ([0, 2] < sparse ([1; -1; 0]), sparse ([0, 2] < [1; -1; 0]))
+%!assert <*69113> (sparse ([0, 2]) < [1; -1; 0], sparse ([0, 2] < [1; -1; 0]))
+%!assert <*69113> ([1; -1; 0] < sparse ([0, 2i]), sparse ([1; -1; 0] < [0, 2i]))
+%!assert <*69113> (sparse ([1i; -1; 0]) < [0, 2], sparse ([1i; -1; 0] < [0, 2]))
+
 ## Test boolean OR operations should return dense logical arrays
 %!assert (sparse ([1, 1, 0]) | [0, 1, 1], logical ([1, 1, 1]))
 %!assert (sparse ([1; 1; 0]) | [0, 1, 1], [1; 1; 0] | [0, 1, 1])

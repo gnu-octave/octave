@@ -1743,19 +1743,25 @@
                                                                         \
         r = SparseBoolMatrix (m2_nr, m1_nc, nel);                       \
                                                                         \
+        octave_idx_type ii = 0;                                         \
+        r.cidx (0) = 0;                                                 \
         for (octave_idx_type j = 0; j < m1_nc; j++)                     \
           {                                                             \
-            const Complex m1_val = m1.elem (0, j);                      \
+            const M1::element_type m1_val = m1.elem (0, j);             \
                                                                         \
             for (octave_idx_type i = 0; i < m2_nr; i++)                 \
               {                                                         \
                 octave_quit ();                                         \
                                                                         \
-                const Complex m2_val = m2.elem (i, 0);                  \
+                const M2::element_type m2_val = m2.elem (i, 0);         \
                                                                         \
                 if (m1_val OP m2_val)                                   \
-                  r.elem (i, j) = true;                                 \
+                  {                                                     \
+                    r.data (ii) = true;                                 \
+                    r.ridx (ii++) = i;                                  \
+                  }                                                     \
               }                                                         \
+            r.cidx (j+1) = ii;                                          \
           }                                                             \
         r.maybe_compress (false);                                       \
       }                                                                 \
@@ -2269,19 +2275,25 @@
                                                                         \
         r = SparseBoolMatrix (m2_nr, m1_nc, nel);                       \
                                                                         \
+        octave_idx_type ii = 0;                                         \
+        r.cidx (0) = 0;                                                 \
         for (octave_idx_type j = 0; j < m1_nc; j++)                     \
           {                                                             \
-            const Complex m1_val = m1.elem (0, j);                      \
+            const M1::element_type m1_val = m1.elem (0, j);             \
                                                                         \
             for (octave_idx_type i = 0; i < m2_nr; i++)                 \
               {                                                         \
                 octave_quit ();                                         \
                                                                         \
-                const Complex m2_val = m2.elem (i, 0);                  \
+                const M2::element_type m2_val = m2.elem (i, 0);         \
                                                                         \
                 if (m1_val OP m2_val)                                   \
-                  r.elem (i, j) = true;                                 \
+                  {                                                     \
+                    r.data (ii) = true;                                 \
+                    r.ridx (ii++) = i;                                  \
+                  }                                                     \
               }                                                         \
+            r.cidx (j+1) = ii;                                          \
           }                                                             \
         r.maybe_compress (false);                                       \
       }                                                                 \

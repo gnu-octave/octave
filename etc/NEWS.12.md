@@ -39,6 +39,17 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Octave formats `-text` and `-binary`, as well as the Matlab formats `-v6` and
   `-v7`, are supported.
 
+* Broadcasting a sparse matrix with a row or column when using `.*` and `./` no
+  longer creates a temporary full matrix.  This fixes out-of-memory errors when
+  large sparse matrices are broadcast and speeds up operations by ~12X.
+  `bsxfun` with a sparse operand and a built-in operator now returns what the
+  operator returns, which for `@times` is sparse instead of full (bug #63281).
+
+* The elementwise power `.^` with a sparse operand now broadcasts, as do `max`
+  and `min` with two sparse operands.  The power of a sparse matrix with a
+  matrix no longer gives 1 for every zero of the base:
+  `sparse ([0, 2]) .^ [1, 1]` now returns `[0, 2]` (bug #57909, bug #60846).
+
 * The bitwise functions `bitand`, `bitor`, `bitxor`, `bitshift`, `bitcmp`,
   `bitget`, and `bitset` now accept an optional integer class name that
   specifies how to interpret the input bits (bug #68061).  For example,

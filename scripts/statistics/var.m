@@ -291,7 +291,7 @@ function [v, m] = var (x, varargin)
       endif
       n = length (x);
       m = sum (x) ./ n;
-      v = sum (abs (x - m) .^ 2) ./ (n - 1 + w);
+      v = sumsq (x - m) ./ (n - 1 + w);
       if (n == 1 && isfinite (m))
         v = 0;
       elseif (n == 0)
@@ -349,7 +349,7 @@ function [v, m] = var (x, varargin)
       if (weighted)
         v = sum (weights .* (abs (x - m) .^ 2)) ./ sum (weights);
       else
-        v = sum (weights .* (abs (x - m) .^ 2)) ./ (n - 1 + w);
+        v = sumsq (x - m) ./ (n - 1 + w);
         if (n == 1 && isfinite (m))
           v = 0;
         elseif (n == 0)
@@ -390,7 +390,7 @@ function [v, m] = var (x, varargin)
         x(xn) = m_exp(xn);
       endif
       if (weighted)
-        v = sum (weights .* ((x - m_exp) .^ 2), dim) ./ sum (weights, dim);
+        v = sum (weights .* (abs (x - m_exp) .^ 2), dim) ./ sum (weights, dim);
       else
         v = sumsq (x - m_exp, dim) ./ (n - 1 + w);
         if (numel (n) == 1)
@@ -435,7 +435,7 @@ function [v, m] = var (x, varargin)
         x(xn) = m_exp(xn);
       endif
       if (weighted)
-        v = sum (weights .* ((x - m_exp) .^ 2), vecdim) ...
+        v = sum (weights .* (abs (x - m_exp) .^ 2), vecdim) ...
               ./ sum (weights, vecdim);
       else
         v = sumsq (x - m_exp, vecdim);
@@ -482,7 +482,7 @@ function [v, m] = var (x, varargin)
         if (weighted)
           v = sum (weights .* (abs (x - m) .^ 2)) ./ sum (weights);
         else
-          v = sum (weights .* (abs (x - m) .^ 2)) ./ (n - 1 + w);
+          v = sumsq (x - m) ./ (n - 1 + w);
           if (n == 1 && isfinite (m))
             v = 0;
           elseif (n == 0)
@@ -531,7 +531,8 @@ function [v, m] = var (x, varargin)
           x(xn) = m_exp(xn);
         endif
         if (weighted)
-          v = sum (weights .* ((x - m_exp) .^ 2), dim) ./ sum (weights, dim);
+          v = sum (weights .* (abs (x - m_exp) .^ 2), dim) ...
+                ./ sum (weights, dim);
         else
           v = sumsq (x - m_exp, dim) ./ (n - 1 + w);
           if (numel (n) == 1)
@@ -935,6 +936,27 @@ endfunction
 %!assert (var ([5, NaN], "omitnan"), 0)
 %!assert (var ([5, NaN], "all", "omitnan"), 0)
 %!assert (var ([5, NaN], 0, [1, 2], "omitnan"), 0)
+
+## Test weights with complex data
+%!shared z
+%! z = [1+2i, 3-1i, -2+0.5i, 4i];
+%!assert (var (z, [1, 1, 1, 1]), 6.671875, 10*eps)
+%!assert (var (z, [1, 1, 1, 1], 2), 6.671875, 10*eps)
+%!assert (var (z.', [1, 1, 1, 1], 1), 6.671875, 10*eps)
+%!assert (var (z, [1, 1, 1, 1], "all"), 6.671875, 10*eps)
+%!assert (var (z, ones (1, 4), [1, 2]), 6.671875, 10*eps)
+%!assert (var (reshape (z, 1, 2, 2), ones (1, 2, 2), [2, 3]), 6.671875, 10*eps)
+%!assert (var (z, [1, 2, 3, 4]), 7.1025, 10*eps)
+%!assert (std (z, [1, 1, 1, 1]), sqrt (6.671875), 10*eps)
+%!shared
+
+## Test that all ways to select every element give the same result
+%!test
+%! x = [0.1+0.7i, 0.3-0.2i; -1.1+0.6i, 0.9i; 2.3-1.7i, 0.4+0.1i];
+%! v = var (x(:));
+%! assert (var (x, 0, "all"), v);
+%! assert (var (x, 0, [1, 2]), v);
+%! assert (var (x, "all"), v);
 
 ## Test input validation
 %!error <Invalid call> var ()

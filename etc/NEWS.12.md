@@ -135,6 +135,10 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   2048.  This is only for compatibility as Octave can store identifiers with
   up to 2^31 - 1 characters.
 
+* Matlab has changed behavior for the function `diff` when the `order` of
+  differences exceeds the number of elements for the working dimension.
+  Octave now follows the new behavior which is to return an empty matrix.
+
 * Access to the members of `classdef` classes is now enforced as in Matlab.
   The `Access`, `GetAccess`, and `SetAccess` attributes accept `"public"`,
   `"protected"`, `"private"`, or a list of classes such as `{?ClassA, ?ClassB}`.

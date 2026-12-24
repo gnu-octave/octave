@@ -10761,45 +10761,12 @@ do_sparse_diff (const SparseT& array, octave_idx_type order,
 }
 
 static octave_value
-do_diff (const octave_value& array, octave_idx_type order,
-         int dim = -1)
+do_diff (const octave_value& array, octave_idx_type order, int dim = -1)
 {
   octave_value retval;
 
-  const dim_vector& dv = array.dims ();
   if (dim == -1)
-    {
-      dim = array.dims ().first_non_singleton ();
-
-      // Bother Matlab.  This behavior is really wicked.
-      if (dv(dim) <= order)
-        {
-          if (dv(dim) == 1)
-            retval = array.resize (dim_vector (0, 0));
-          else
-            {
-              retval = array;
-              while (order > 0)
-                {
-                  if (dim == dv.ndims ())
-                    {
-                      retval = do_diff (array, order, dim - 1);
-                      order = 0;
-                    }
-                  else if (dv(dim) == 1)
-                    dim++;
-                  else
-                    {
-                      retval = do_diff (array, dv(dim) - 1, dim);
-                      order -= dv(dim) - 1;
-                      dim++;
-                    }
-                }
-            }
-
-          return retval;
-        }
-    }
+    dim = array.dims ().first_non_singleton ();
 
   if (array.isinteger ())
     {
@@ -10867,9 +10834,7 @@ differences along the first non-singleton dimension.
 
 The second argument is optional.  If supplied,
 @w{@code{diff (@var{x}, @var{k})}}, where @var{k} is a non-negative integer,
-returns the @var{k}-th differences.  It is possible that @var{k} is larger than
-the first non-singleton dimension of the matrix.  In this case, @code{diff}
-continues to take the differences along the next non-singleton dimension.
+returns the @var{k}-th differences.
 
 The dimension along which to take the difference can be explicitly stated with
 the optional variable @var{dim}.  In this case the @var{k}-th order differences
@@ -10916,7 +10881,9 @@ are calculated along this dimension.  In the case where @var{k} exceeds
 %!assert (diff ([1, 2; 5, 4; 8, 7; 9, 6; 3, 1]), [4, 2; 3, 3; 1, -1; -6, -5])
 %!assert (diff ([1, 2; 5, 4; 8, 7; 9, 6; 3, 1], 3), [-1, -5; -5, 0])
 %!assert (isempty (diff (1)))
-
+%!assert <*68994> (size (diff (zeros (0, 3))), [0, 3])
+%!assert <*68994> (size (diff ([1,2;3,4], 2)), [0, 2])
+%!assert <*68994> (size (diff ([1,2,3,4], 4)), [1, 0])
 %!error diff ()
 %!error diff (1, 2, 3, 4)
 %!error diff ("foo")

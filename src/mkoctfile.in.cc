@@ -49,8 +49,8 @@
 // We don't use the wrapper and gnulib functions when we are building
 // with CROSS defined.  This configuration is only expected to work on
 // modern systems that should not need to have gnulib to fix POSIX
-// portability problems.  So we just assume a working POSIX system when
-// CROSS is defined.
+// portability problems.  So we just assume a working POSIX system with
+// GCC compatible compiler when CROSS is defined.
 
 #if defined (CROSS)
 #  include <stdlib.h>
@@ -59,6 +59,12 @@
 #  include <unistd.h>
 #  ifndef OCTAVE_UNUSED
 #    define OCTAVE_UNUSED
+#  endif
+#  ifndef CC_G0_OPTION
+#    define CC_G0_OPTION "-g0"
+#  endif
+#  ifndef CC_NO_LTO_FLAG
+#    define CC_NO_LTO_FLAG "-fno-lto"
 #  endif
 #else
 // We are linking against static libs so do not decorate with dllimport.

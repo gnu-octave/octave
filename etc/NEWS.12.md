@@ -313,8 +313,12 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 
 * `diagnostics_show_caret`
 * `enumeration`
+* `fillmissing`
 * `isenum`
+* `ismissing`
 * `makima`
+* `rmmissing`
+* `standardizeMissing`
 
 ### Deprecated functions, properties, and operators
 

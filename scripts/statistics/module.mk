@@ -16,6 +16,7 @@ FCN_FILE_DIRS += %reldir%
   %reldir%/empirical_inv.m \
   %reldir%/empirical_pdf.m \
   %reldir%/empirical_rnd.m \
+  %reldir%/fillmissing.m \
   %reldir%/histc.m \
   %reldir%/iqr.m \
   %reldir%/kendall.m \
@@ -42,11 +43,13 @@ FCN_FILE_DIRS += %reldir%
   %reldir%/range.m \
   %reldir%/ranks.m \
   %reldir%/rms.m \
+  %reldir%/rmmissing.m \
   %reldir%/rmse.m \
   %reldir%/run_count.m \
   %reldir%/runlength.m \
   %reldir%/skewness.m \
   %reldir%/spearman.m \
+  %reldir%/standardizeMissing.m \
   %reldir%/statistics.m \
   %reldir%/std.m \
   %reldir%/var.m \

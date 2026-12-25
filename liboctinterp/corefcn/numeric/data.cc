@@ -6026,6 +6026,366 @@ iscell, isstruct, isa}
 %!assert (isnumeric (sparse ([true, false])), false)
 */
 
+// Mark the elements of the numeric or logical array A that equal any element
+// of the numeric or logical array IND.  A NaN in IND marks the NaN elements
+// of A, which no equality test can find.
+
+static boolNDArray
+numeric_indicator_mask (const octave_value& a, const octave_value& ind)
+{
+  boolNDArray tf (a.dims (), false);
+
+  for (octave_idx_type k = 0; k < ind.numel (); k++)
+    {
+      octave_value val = ind.fast_elem_extract (k);
+
+      boolNDArray m;
+      if (val.isfloat () && val.isnan ().is_true ())
+        {
+          if (! a.isfloat ())
+            continue;  // integer, logical types don't have NaN value, skip.
+
+          m = a.isnan ().bool_array_value ();
+        }
+      else
+        m = octave::binary_op (octave_value::op_eq, a, val).bool_array_value ();
+
+      for (octave_idx_type i = 0; i < tf.numel (); i++)
+        tf(i) = tf(i) || m(i);
+    }
+
+  return tf;
+}
+
+// Mark the elements of the character array A that equal any character of the
+// character row vector IND.
+
+static boolNDArray
+char_indicator_mask (const octave_value& a, const octave_value& ind)
+{
+  const charNDArray chars = a.char_array_value ();
+  const std::string set = ind.string_value ();
+
+  boolNDArray tf (chars.dims (), false);
+
+  for (octave_idx_type i = 0; i < chars.numel (); i++)
+    tf(i) = set.find (chars(i)) != std::string::npos;
+
+  return tf;
+}
+
+// Mark the elements of the cell array of character vectors A that match any
+// string in IND exactly, white space included.
+
+static boolNDArray
+cellstr_indicator_mask (const octave_value& a, const string_vector& ind)
+{
+  const Cell c = a.cell_value ();
+
+  boolNDArray tf (c.dims (), false);
+
+  for (octave_idx_type i = 0; i < c.numel (); i++)
+    {
+      if (c(i).rows () > 1)
+        continue;
+
+      const std::string s = c(i).string_value ();
+
+      for (octave_idx_type k = 0; k < ind.numel () && ! tf(i); k++)
+        tf(i) = (s == ind(k));
+    }
+
+  return tf;
+}
+
+DEFUN (ismissing, args, ,
+       doc: /* -*- texinfo -*-
+@deftypefn  {} {@var{tf} =} ismissing (@var{A})
+@deftypefnx {} {@var{tf} =} ismissing (@var{A}, @var{indicator})
+Return a logical array which is true where there are missing elements of
+@var{A} and false otherwise.
+
+With one input, the missing element indicator is @code{NaN} for floating-point
+types including complex values with @code{NaN} in either part.  The empty
+indicator is @qcode{''} for character vectors or cell arrays of character
+vectors.  Elements of other types, for example, integer types or character
+arrays (more than one row), are never missing.  A sparse @var{A} returns a
+sparse result.
+
+The optional input @var{indicator} specifies which value(s) are considered
+missing.  When @var{indicator} is given the default missing value is no longer
+included.  To retain the default indicator include @var{NaN} in the
+specification of @var{indicator} along with any other values.
+The class of @var{indicator} must be suitable for @var{A}:
+
+@itemize
+@item
+For a @code{double} @var{A}, any numeric or logical @var{indicator}.
+
+@item
+For a @code{single}, integer, or logical @var{A}, an @var{indicator} of the
+same class or @code{double}.
+
+@item
+For a character array @var{A}, a character row vector (each of its characters
+marks the elements of @var{A} equal to it as missing).
+
+@item
+For a cell array of character vectors @var{A}, a character row vector or a
+cell array of character row vectors, which must match an element of @var{A}
+exactly including whitespace.
+@end itemize
+
+Indicators are not supported for any other class of @var{A}.
+
+Examples:
+
+@example
+@group
+ismissing ([1, -99, NaN], -99)
+  @result{} 0  1  0
+ismissing ([1, -99, NaN], [-99, NaN])
+  @result{} 0  1  1
+ismissing (@{"a", "NA", ""@}, @{"NA", ""@})
+  @result{} 0  1  1
+@end group
+@end example
+
+@seealso{isnan, standardizeMissing, rmmissing, fillmissing}
+@end deftypefn */)
+{
+  int nargin = args.length ();
+
+  if (nargin < 1 || nargin > 2)
+    print_usage ();
+
+  const octave_value& a = args(0);
+
+  if (nargin == 1)
+    {
+      if (a.iscellstr ())
+        {
+          const Cell c = a.cell_value ();
+          boolNDArray tf (c.dims ());
+
+          for (octave_idx_type i = 0; i < c.numel (); i++)
+            tf(i) = c(i).isempty ();
+
+          return ovl (tf);
+        }
+
+      if (a.isfloat ())
+        {
+          if (a.issparse ())
+            return ovl (a.isnan ());
+
+          if (a.is_single_type ())
+            {
+              if (a.iscomplex ())
+                return ovl (a.float_complex_array_value ().isnan ());
+
+              return ovl (a.float_array_value ().isnan ());
+            }
+
+          if (a.iscomplex ())
+            return ovl (a.complex_array_value ().isnan ());
+
+          return ovl (a.array_value ().isnan ());
+        }
+
+      // At this point, input A must be integer or logical array
+      // which do not have NaN missing value so must be false.
+      if (a.issparse ())
+        return ovl (SparseBoolMatrix (a.rows (), a.columns ()));
+
+      return ovl (boolNDArray (a.dims (), false));
+    }
+
+  octave_value ind = args(1);
+
+  if (! (ind.isnumeric () || ind.islogical () || ind.is_string ()
+         || ind.iscell ()))
+    error ("ismissing: indicators of class '%s' are not supported",
+           ind.class_name ().c_str ());
+
+  if (a.isnumeric () || a.islogical ())
+    {
+      std::string cls = a.class_name ();
+
+      if (cls == "double")
+        {
+          if (! (ind.isnumeric () || ind.islogical ()))
+            error ("ismissing: INDICATOR must be numeric or logical");
+        }
+      else if (ind.class_name () != cls && ! ind.is_double_type ())
+        error ("ismissing: INDICATOR must be %s or double", cls.c_str ());
+
+      return ovl (numeric_indicator_mask (a, ind));
+    }
+
+  if (a.is_string ())
+    {
+      if (! ind.is_string ())
+        error ("ismissing: INDICATOR must be a character vector");
+
+      if (ind.rows () > 1)
+        error ("ismissing: character INDICATOR must be a row vector");
+
+      return ovl (char_indicator_mask (a, ind));
+    }
+
+  if (a.iscellstr ())
+    {
+      if (! (ind.is_string () || ind.iscellstr ()))
+        error ("ismissing: INDICATOR must be a character row vector or a cell array of character row vectors");
+
+      string_vector strs;
+      if (ind.is_string ())
+        {
+          if (ind.rows () > 1)
+            error ("ismissing: character INDICATOR must be a row vector");
+
+          strs = string_vector (ind.string_value ());
+        }
+      else
+        {
+          const Cell c = ind.cell_value ();
+          strs.resize (c.numel ());
+
+          for (octave_idx_type k = 0; k < c.numel (); k++)
+            {
+              if (c(k).rows () > 1)
+                error ("ismissing: character INDICATOR must be a row vector");
+
+              strs(k) = c(k).string_value ();
+            }
+        }
+
+      return ovl (cellstr_indicator_mask (a, strs));
+    }
+
+  error ("ismissing: indicators are not supported when A is of class '%s'",
+         a.class_name ().c_str ());
+}
+
+/*
+## Standard missing values
+%!assert (ismissing ([1, NaN, Inf]), [false, true, false])
+%!assert (ismissing (single ([NaN, 2])), [true, false])
+%!assert (ismissing (complex (NaN, 0)), true)
+%!assert (ismissing (complex (1, NaN)), true)
+%!assert (ismissing ([1+2i, NaN, complex(3, NaN)]), [false, true, true])
+%!assert (ismissing (single (complex (1, NaN))), true)
+%!assert (ismissing ([1, 2; NaN, 4]), [false, false; true, false])
+%!assert (ismissing (zeros (2, 0)), false (2, 0))
+%!assert (ismissing ({"a", ""}), [false, true])
+%!assert (ismissing ({"a", " ", ""}), [false, false, true])
+%!assert (ismissing ({"a"; char(zeros(1, 0))}), [false; true])
+%!assert (ismissing ({}), false (0, 0))
+%!assert (ismissing ("a b"), [false, false, false])
+%!assert (ismissing (["a", char(0)]), [false, false])
+%!assert (ismissing (int8 ([1, 2])), [false, false])
+%!assert (ismissing ([true, false]), [false, false])
+%!assert (ismissing ({1, NaN}), [false, false])
+%!assert (ismissing (struct ("a", NaN)), false)
+%!assert (ismissing (@sin), false)
+%!assert (ismissing (sparse ([1, NaN, 0])), sparse ([false, true, false]))
+%!assert (ismissing (sparse ([1+2i, NaN])), sparse ([false, true]))
+%!assert (ismissing (sparse ([true, false])), sparse ([false, false]))
+
+## Numeric indicators
+%!assert (ismissing ([1, -99, NaN], -99), [false, true, false])
+%!assert (ismissing ([1, -99, NaN], [-99, NaN]), [false, true, true])
+%!assert (ismissing ([1, NaN, 2], 2), [false, false, true])
+%!assert (ismissing ([1, -99, NaN], []), [false, false, false])
+%!assert (ismissing ([1, 2, 3], [1, 2; 3, 4]), [true, true, true])
+%!assert (ismissing ([1, 2; 3, 4], 4), [false, false; false, true])
+%!assert (ismissing (int8 ([1, 2, 3]), 2), [false, true, false])
+%!assert (ismissing (int8 ([1, 2, 3]), int8 (2)), [false, true, false])
+%!assert (ismissing (int8 ([1, 2, 3]), 2.5), [false, false, false])
+%!assert (ismissing (int8 ([1, 2]), [2, NaN]), [false, true])
+%!assert (ismissing (int8 ([1, 2]), complex (2, 0)), [false, true])
+%!assert (ismissing (int8 ([1, 2]), complex (2, 1)), [false, false])
+%!assert (ismissing (int8 ([1, 2]), [2, 1+1i]), [false, true])
+%!assert (ismissing (uint8 ([1, 200]), 200), [false, true])
+%!assert (ismissing (intmax ("int64"), double (intmax ("int64"))), false)
+%!assert (ismissing (single ([1, 2]), 2), [false, true])
+%!assert (ismissing (single ([1, 2]), single (2)), [false, true])
+%!assert (ismissing (single (NaN), NaN), true)
+%!assert (ismissing ([1, 2], single (2)), [false, true])
+%!assert (ismissing ([1, 2], int8 (2)), [false, true])
+%!assert (ismissing ([1, 2], true), [true, false])
+%!assert (ismissing ([true, false], false), [false, true])
+%!assert (ismissing ([true, false], 0), [false, true])
+%!assert (ismissing ([1+2i, 3], 1+2i), [true, false])
+%!assert (ismissing (complex (1, NaN), NaN), true)
+%!assert (ismissing (sparse ([1, NaN, 0]), 0), [false, false, true])
+%!assert (ismissing (sparse ([1, 2]), sparse (2)), [false, true])
+%!assert (ismissing (zeros (2, 0), 1), false (2, 0))
+
+## Character indicators
+%!assert (ismissing ("abc", "b"), [false, true, false])
+%!assert (ismissing ("abc", "bc"), [false, true, true])
+%!assert (ismissing ("a b", " "), [false, true, false])
+%!assert (ismissing (["ab"; "cb"], "b"), [false, true; false, true])
+%!assert (ismissing ("ab", ""), [false, false])
+%!assert (ismissing ("", "a"), false (0, 0))
+%!assert (ismissing ({"a", "b", ""}, "b"), [false, true, false])
+%!assert (ismissing ({"a", "b", ""}, {"b", ""}), [false, true, true])
+%!assert (ismissing ({"a", "b", ""}, {"b"}), [false, true, false])
+%!assert (ismissing ({"a"; "b"}, "b"), [false; true])
+%!assert (ismissing ({"a ", "a"}, "a"), [false, true])
+%!assert (ismissing ({"a", ""}, ""), [false, true])
+%!assert (ismissing ({"ab", "c"}, {"ab"; "c"}), [true, true])
+%!assert (ismissing ({"a"}, {}), false)
+%!assert (ismissing ({}, "a"), false (0, 0))
+
+## Errors
+%!error <Invalid call> ismissing ()
+%!error <Invalid call> ismissing (1, 2, 3)
+%!error <ismissing: indicators of class 'function_handle' are not supported>
+%! ismissing (1, @sin);
+%!error <ismissing: indicators of class 'struct' are not supported>
+%! ismissing (1, struct ("a", 1));
+%!error <ismissing: INDICATOR must be numeric or logical>
+%! ismissing ([1, 2], "a");
+%!error <ismissing: INDICATOR must be numeric or logical>
+%! ismissing ([1, 2], {1});
+%!error <ismissing: INDICATOR must be int8 or double>
+%! ismissing (int8 (1), int16 (1));
+%!error <ismissing: INDICATOR must be int8 or double>
+%! ismissing (int8 (1), single (1));
+%!error <ismissing: INDICATOR must be int8 or double> ismissing (int8 (1), true)
+%!error <ismissing: INDICATOR must be int8 or double> ismissing (int8 (1), "a")
+%!error <ismissing: INDICATOR must be int8 or double> ismissing (int8 (1), {1})
+%!error <ismissing: INDICATOR must be uint8 or double>
+%! ismissing (uint8 (1), int8 (1));
+%!error <ismissing: INDICATOR must be single or double>
+%! ismissing (single (1), int8 (1));
+%!error <ismissing: INDICATOR must be logical or double>
+%! ismissing (true, int8 (1));
+%!error <ismissing: INDICATOR must be logical or double> ismissing (true, "a")
+%!error <ismissing: INDICATOR must be a character vector> ismissing ("abc", 98)
+%!error <ismissing: INDICATOR must be a character vector>
+%! ismissing ("abc", {"b"});
+%!error <ismissing: character INDICATOR must be a row vector>
+%! ismissing ("abc", ["b"; "c"]);
+%!error <ismissing: INDICATOR must be a character row vector or a cell array of character row vectors>
+%! ismissing ({"a"}, []);
+%!error <ismissing: INDICATOR must be a character row vector or a cell array of character row vectors>
+%! ismissing ({"a"}, {"a", 1});
+%!error <ismissing: character INDICATOR must be a row vector>
+%! ismissing ({"a"}, ["ab"; "cd"]);
+%!error <ismissing: character INDICATOR must be a row vector>
+%! ismissing ({"a"}, {["a"; "b"]});
+%!error <ismissing: indicators are not supported when A is of class 'cell'>
+%! ismissing ({1, "a"}, 1);
+%!error <ismissing: indicators are not supported when A is of class 'struct'>
+%! ismissing (struct ("a", 1), 1);
+%!error <ismissing: indicators are not supported when A is of class 'function_handle'>
+%! ismissing (@sin, 1);
+*/
+
 DEFUN (isscalar, args, ,
        doc: /* -*- texinfo -*-
 @deftypefn {} {@var{tf} =} isscalar (@var{x})

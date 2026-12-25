@@ -48,6 +48,7 @@ and @ref{XREFisfinite,,isfinite}.
 @menu
 * Descriptive Statistics::
 * Statistics on Sliding Windows of Data::
+* Handling Missing Data::
 * Basic Statistical Functions::
 * Forecasting Metrics::
 * Correlation and Regression Analysis::
@@ -142,6 +143,27 @@ provided.
 @DOCSTRING(movsum)
 
 @DOCSTRING(movvar)
+
+@node Handling Missing Data
+@section Handling Missing Data
+
+Real data sets often have gaps.  Some data types have a standard missing value:
+@code{NaN} for the floating-point types and the empty character vector
+@qcode{''} for a cell array of character vectors.  Other types, such as
+integers, have none, so a value that cannot occur in the data, such as
+@code{-99}, is often used to mark a gap instead.  Such values can be given to
+@code{ismissing} as indicators, and @code{standardizeMissing} replaces them by
+the standard missing value.  @code{rmmissing} removes the rows or columns with
+missing values, and @code{fillmissing} fills them.  @xref{Missing Data}, for the
+NA value.
+
+@DOCSTRING(ismissing)
+
+@DOCSTRING(standardizeMissing)
+
+@DOCSTRING(rmmissing)
+
+@DOCSTRING(fillmissing)
 
 @node Basic Statistical Functions
 @section Basic Statistical Functions

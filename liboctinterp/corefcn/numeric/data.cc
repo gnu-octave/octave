@@ -11232,7 +11232,13 @@ are calculated along this dimension.  In the case where @var{k} exceeds
       dim -= 1;
     }
 
-  return do_diff (args(0), order, dim);
+  octave_value retval = do_diff (args(0), order, dim);
+
+  // For Matlab compatibility, the result for a scalar is 0x0, not 0x1.
+  if (dim == -1 && order > 0 && args(0).numel () == 1)
+    retval = retval.resize (dim_vector (0, 0));
+
+  return retval;
 }
 
 /*
@@ -11241,6 +11247,8 @@ are calculated along this dimension.  In the case where @var{k} exceeds
 %!assert (diff ([1, 2; 5, 4; 8, 7; 9, 6; 3, 1]), [4, 2; 3, 3; 1, -1; -6, -5])
 %!assert (diff ([1, 2; 5, 4; 8, 7; 9, 6; 3, 1], 3), [-1, -5; -5, 0])
 %!assert (isempty (diff (1)))
+%!assert <*68994> (diff (5), [])
+%!assert <*68994> (diff (5, 2), [])
 %!assert <*68994> (size (diff (zeros (0, 3))), [0, 3])
 %!assert <*68994> (size (diff ([1,2;3,4], 2)), [0, 2])
 %!assert <*68994> (size (diff ([1,2,3,4], 4)), [1, 0])

@@ -856,6 +856,99 @@
 #define OCTAVE_INT_NULL_ASSIGN_OPS(TYPE)                                \
   DEFNULLASSIGNOP_FN (TYPE ## null_assign, TYPE ## _matrix, delete_elements)
 
+// Integer by complex comparison ops.  As in Matlab, only == and != are
+// defined: an integer equals a complex value when the imaginary part is
+// zero and the real part equals the integer exactly.
+
+template <typename T, typename C>
+static inline bool
+int_cx_eq (const octave_int<T>& x, const std::complex<C>& z)
+{
+  return z.imag () == 0 && x == z.real ();
+}
+
+template <typename T, typename C>
+static inline boolNDArray
+int_cx_eq (const intNDArray<octave_int<T>>& x, const std::complex<C>& z)
+{
+  if (z.imag () != 0)
+    return boolNDArray (x.dims (), false);
+
+  return mx_el_eq (x, z.real ());
+}
+
+// X is an integer scalar or array, Z a complex array.
+
+template <typename X, typename CA>
+static inline boolNDArray
+int_cx_eq (const X& x, const CA& z)
+{
+  typedef typename CA::element_type::value_type real_type;
+
+  return mx_el_and (mx_el_eq (x, real (z)),
+                    mx_el_eq (imag (z), real_type (0)));
+}
+
+#define OCTAVE_INT_CX_EQ_OPS(PFX, TI, TC, EI, EC)                       \
+  static octave_value                                                   \
+  CONCAT2 (oct_binop_, PFX ## _eq) (const octave_base_value& a1,        \
+                                    const octave_base_value& a2)        \
+  {                                                                     \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TI&, v1, a1);              \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TC&, v2, a2);              \
+                                                                        \
+    return octave_value (int_cx_eq (v1.EI ## _value (), v2.EC ## _value ())); \
+  }                                                                     \
+                                                                        \
+  static octave_value                                                   \
+  CONCAT2 (oct_binop_, PFX ## _ne) (const octave_base_value& a1,        \
+                                    const octave_base_value& a2)        \
+  {                                                                     \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TI&, v1, a1);              \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TC&, v2, a2);              \
+                                                                        \
+    return octave_value (! int_cx_eq (v1.EI ## _value (), v2.EC ## _value ())); \
+  }
+
+#define OCTAVE_CX_INT_EQ_OPS(PFX, TC, TI, EC, EI)                       \
+  static octave_value                                                   \
+  CONCAT2 (oct_binop_, PFX ## _eq) (const octave_base_value& a1,        \
+                                    const octave_base_value& a2)        \
+  {                                                                     \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TC&, v1, a1);              \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TI&, v2, a2);              \
+                                                                        \
+    return octave_value (int_cx_eq (v2.EI ## _value (), v1.EC ## _value ())); \
+  }                                                                     \
+                                                                        \
+  static octave_value                                                   \
+  CONCAT2 (oct_binop_, PFX ## _ne) (const octave_base_value& a1,        \
+                                    const octave_base_value& a2)        \
+  {                                                                     \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TC&, v1, a1);              \
+    OCTAVE_CAST_BASE_VALUE (const octave_ ## TI&, v2, a2);              \
+                                                                        \
+    return octave_value (! int_cx_eq (v2.EI ## _value (), v1.EC ## _value ())); \
+  }
+
+#define OCTAVE_INT_CX_CMP_OPS(TYPE)                                     \
+  OCTAVE_INT_CX_EQ_OPS (scx, TYPE ## _scalar, complex, TYPE ## _scalar, complex) \
+  OCTAVE_CX_INT_EQ_OPS (cxs, complex, TYPE ## _scalar, complex, TYPE ## _scalar) \
+  OCTAVE_INT_CX_EQ_OPS (smcx, TYPE ## _scalar, complex_matrix, TYPE ## _scalar, complex_array) \
+  OCTAVE_CX_INT_EQ_OPS (cxm, complex, TYPE ## _matrix, complex, TYPE ## _array) \
+  OCTAVE_INT_CX_EQ_OPS (mcx, TYPE ## _matrix, complex, TYPE ## _array, complex) \
+  OCTAVE_CX_INT_EQ_OPS (mcxs, complex_matrix, TYPE ## _scalar, complex_array, TYPE ## _scalar) \
+  OCTAVE_INT_CX_EQ_OPS (mmcx, TYPE ## _matrix, complex_matrix, TYPE ## _array, complex_array) \
+  OCTAVE_CX_INT_EQ_OPS (mcxm, complex_matrix, TYPE ## _matrix, complex_array, TYPE ## _array) \
+  OCTAVE_INT_CX_EQ_OPS (sfcx, TYPE ## _scalar, float_complex, TYPE ## _scalar, float_complex) \
+  OCTAVE_CX_INT_EQ_OPS (fcxs, float_complex, TYPE ## _scalar, float_complex, TYPE ## _scalar) \
+  OCTAVE_INT_CX_EQ_OPS (smfcx, TYPE ## _scalar, float_complex_matrix, TYPE ## _scalar, float_complex_array) \
+  OCTAVE_CX_INT_EQ_OPS (fcxm, float_complex, TYPE ## _matrix, float_complex, TYPE ## _array) \
+  OCTAVE_INT_CX_EQ_OPS (mfcx, TYPE ## _matrix, float_complex, TYPE ## _array, float_complex) \
+  OCTAVE_CX_INT_EQ_OPS (mfcxs, float_complex_matrix, TYPE ## _scalar, float_complex_array, TYPE ## _scalar) \
+  OCTAVE_INT_CX_EQ_OPS (mmfcx, TYPE ## _matrix, float_complex_matrix, TYPE ## _array, float_complex_array) \
+  OCTAVE_CX_INT_EQ_OPS (mfcxm, float_complex_matrix, TYPE ## _matrix, float_complex_array, TYPE ## _array)
+
 #define OCTAVE_INT_OPS(TYPE)                    \
   OCTAVE_SS_INT_OPS (TYPE)                      \
   OCTAVE_SM_INT_OPS (TYPE)                      \
@@ -866,6 +959,7 @@
   OCTAVE_FLT_RE_INT_ASSIGN_OPS (TYPE)           \
   OCTAVE_CX_INT_ASSIGN_OPS (TYPE)               \
   OCTAVE_FLT_CX_INT_ASSIGN_OPS (TYPE)           \
+  OCTAVE_INT_CX_CMP_OPS (TYPE)                  \
   OCTAVE_INT_NULL_ASSIGN_OPS(TYPE)
 
 #define OCTAVE_INSTALL_S_INT_UNOPS(TYPE)                                \
@@ -1141,6 +1235,28 @@
   INSTALL_ASSIGNCONV_TI (ti, octave_## TYPE ## _scalar, octave_null_str, octave_ ## TYPE ## _matrix) \
   INSTALL_ASSIGNCONV_TI (ti, octave_## TYPE ## _scalar, octave_null_sq_str, octave_ ## TYPE ## _matrix)
 
+#define OCTAVE_INSTALL_INT_CX_EQ_OPS(PFX, T1, T2)                       \
+  INSTALL_BINOP_TI (ti, op_eq, octave_ ## T1, octave_ ## T2, PFX ## _eq); \
+  INSTALL_BINOP_TI (ti, op_ne, octave_ ## T1, octave_ ## T2, PFX ## _ne);
+
+#define OCTAVE_INSTALL_INT_CX_CMP_OPS(TYPE)                             \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (scx, TYPE ## _scalar, complex)          \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (cxs, complex, TYPE ## _scalar)          \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (smcx, TYPE ## _scalar, complex_matrix)  \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (cxm, complex, TYPE ## _matrix)          \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mcx, TYPE ## _matrix, complex)          \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mcxs, complex_matrix, TYPE ## _scalar)  \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mmcx, TYPE ## _matrix, complex_matrix)  \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mcxm, complex_matrix, TYPE ## _matrix)  \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (sfcx, TYPE ## _scalar, float_complex)   \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (fcxs, float_complex, TYPE ## _scalar)   \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (smfcx, TYPE ## _scalar, float_complex_matrix) \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (fcxm, float_complex, TYPE ## _matrix)   \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mfcx, TYPE ## _matrix, float_complex)   \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mfcxs, float_complex_matrix, TYPE ## _scalar) \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mmfcx, TYPE ## _matrix, float_complex_matrix) \
+  OCTAVE_INSTALL_INT_CX_EQ_OPS (mfcxm, float_complex_matrix, TYPE ## _matrix)
+
 #define OCTAVE_INSTALL_INT_OPS(TYPE)            \
   OCTAVE_INSTALL_SS_INT_OPS (TYPE)              \
   OCTAVE_INSTALL_SM_INT_OPS (TYPE)              \
@@ -1151,6 +1267,7 @@
   OCTAVE_INSTALL_FLT_RE_INT_ASSIGN_OPS (TYPE)   \
   OCTAVE_INSTALL_CX_INT_ASSIGN_OPS (TYPE)       \
   OCTAVE_INSTALL_FLT_CX_INT_ASSIGN_OPS (TYPE)   \
+  OCTAVE_INSTALL_INT_CX_CMP_OPS (TYPE)          \
   OCTAVE_INSTALL_INT_NULL_ASSIGN_OPS(TYPE)
 
 #define OCTAVE_INSTALL_SM_INT_ASSIGNCONV(TLHS, TRHS)                    \

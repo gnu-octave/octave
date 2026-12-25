@@ -158,3 +158,40 @@
 %! bval = int64 (9223372036854775807);
 %! b = [b0val; bval; bval; bval; bval];
 %! assert (a, b);
+
+## Integer by complex comparison: only == and != are defined.
+%!assert (int8 ([1 2]) == complex (2, 1), [false, false])
+%!assert (int8 ([1 2]) == complex (2, 0), [false, true])
+%!assert (int8 ([1 2]) != complex (2, 1), [true, true])
+%!assert (complex (2, 1) == int8 ([1 2]), [false, false])
+%!assert (int8 ([1 2]) == [1+1i, 2], [false, true])
+%!assert (uint16 ([1 2]) == [1+1i, 2], [false, true])
+%!assert (int32 ([1 2]) == complex (single (2), 1), [false, false])
+%!assert (uint64 (2) == complex (2, 0))
+%!assert (int64 (9007199254740993) == complex (9007199254740992, 0), false)
+%!assert (int8 ([1 2]) == complex (NaN, 0), [false, false])
+%!assert (int8 ([1 2]) != complex (NaN, 0), [true, true])
+%!assert (int8 ([1; 2]) == [complex(1, 0), complex(2, 1)], [true, false; false, false])
+%!assert (isequal (int8 (2), complex (2, 0)))
+%!assert (! isequal (int8 (2), complex (2, 1)))
+
+%!test
+%! for cls = {"int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"}
+%!   x = cast ([1 2; 3 4], cls{1});
+%!   for z = {complex([1 2; 3 4], [0 0; 1 0]), complex(single ([1 2; 3 4]), single ([0 0; 1 0]))}
+%!     assert (x == z{1}, logical ([1 1; 0 1]));
+%!     assert (z{1} == x, logical ([1 1; 0 1]));
+%!     assert (x != z{1}, logical ([0 0; 1 0]));
+%!     assert (z{1} != x, logical ([0 0; 1 0]));
+%!     assert (x(1) == z{1}, logical ([1 0; 0 0]));
+%!     assert (z{1} == x(1), logical ([1 0; 0 0]));
+%!   endfor
+%!   for z = {complex(3, 0), complex(single (3), 0)}
+%!     assert (x == z{1}, logical ([0 0; 1 0]));
+%!     assert (z{1} != x, logical ([1 1; 0 1]));
+%!     assert (x(2) == z{1});
+%!     assert (z{1} == x(2));
+%!     assert (x(2) != z{1}, false);
+%!     assert (z{1} != x(2), false);
+%!   endfor
+%! endfor

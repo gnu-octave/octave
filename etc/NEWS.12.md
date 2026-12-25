@@ -128,6 +128,11 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   N-dimensional indexing operation of a sparse matrix is attempted.  Both
   behaviors are Matlab-compatible.
 
+* Integers can now be compared with complex numbers using `==` and `!=`, as in
+  Matlab.  They are equal when the imaginary part is zero and the real part
+  equals the integer.  The other comparison operators, and any arithmetic
+  between integers and complex numbers, remain errors.
+
 * The function `ismember` now supports the `"legacy"` option for determining
   which index position to return when there are multiple matches.  The default
   behavior is now to return the first instance.  The legacy option returns the

@@ -192,6 +192,24 @@ endfunction
 %!assert (get_first_help_sentence ('get_first_help_sentence', 28), ...
 %!        "Return the first sentence...")
 
+## A file with CRLF line endings
+%!test <*68963>
+%! folder = tempname ();
+%! mkdir (folder);
+%! unwind_protect
+%!   fid = fopen (fullfile (folder, "__crlf_help__.m"), "wb");
+%!   fputs (fid, ["% __crlf_help__  Round a number\r\n%\r\n" ...
+%!                "%   See also ceil\r\nfunction __crlf_help__ ()\r\nend\r\n"]);
+%!   fclose (fid);
+%!   addpath (folder);
+%!   assert (get_first_help_sentence ("__crlf_help__"),
+%!           " __crlf_help__  Round a number");
+%! unwind_protect_cleanup
+%!   rmpath (folder);
+%!   confirm_recursive_rmdir (false, "local");
+%!   rmdir (folder, "s");
+%! end_unwind_protect
+
 ## Test input validation
 %!error <Invalid call> get_first_help_sentence ()
 %!error <NAME must be a string> get_first_help_sentence (1)

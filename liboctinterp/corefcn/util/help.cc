@@ -1589,6 +1589,43 @@ The format is a string which is one of @qcode{"texinfo"}, @qcode{"html"}, or
   return ovl (text, format);
 }
 
+/*
+%!function txt = __help_text_from__ (contents)
+%!  folder = tempname ();
+%!  mkdir (folder);
+%!  f = fullfile (folder, "f.m");
+%!  unwind_protect
+%!    fid = fopen (f, "wb");
+%!    fputs (fid, contents);
+%!    fclose (fid);
+%!    txt = get_help_text_from_file (f);
+%!  unwind_protect_cleanup
+%!    unlink (f);
+%!    rmdir (folder);
+%!  end_unwind_protect
+%!endfunction
+
+## Line endings in help text are always LF
+%!test <*68963>
+%! txt = "## One.\n##\n## Two.\n\nfunction f ()\nendfunction\n";
+%! assert (__help_text_from__ (txt), " One.\n\n Two.\n");
+%! assert (__help_text_from__ (strrep (txt, "\n", "\r\n")), " One.\n\n Two.\n");
+%!test <*68963>
+%! txt = "%{\nOne.\n\nTwo.\n%}\nfunction f ()\nendfunction\n";
+%! assert (__help_text_from__ (txt), "One.\n\nTwo.\n");
+%! assert (__help_text_from__ (strrep (txt, "\n", "\r\n")), "One.\n\nTwo.\n");
+%!test <*68963>
+%! txt = "function f ()\n  ## One.\n  ##\n  ## Two.\nendfunction\n";
+%! assert (__help_text_from__ (txt), " One.\n\n Two.\n");
+%! assert (__help_text_from__ (strrep (txt, "\n", "\r\n")), " One.\n\n Two.\n");
+%!test <*68963>
+%! txt = "## One.\r\n##\r\n## Two.";
+%! assert (__help_text_from__ (txt), " One.\n\n Two.\n");
+%!test <*68963>
+%! txt = "## One.\r\n##\n## Two.\nfunction f ()\nendfunction\n";
+%! assert (__help_text_from__ (txt), " One.\n\n Two.\n");
+*/
+
 // Return a cell array of strings containing the names of all operators.
 
 DEFUN (__operators__, , ,

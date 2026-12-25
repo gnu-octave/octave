@@ -3458,6 +3458,34 @@ base_lexer::handle_continuation ()
 void
 base_lexer::finish_comment (comment_elt::comment_type typ)
 {
+  // Convert CRLF into just LF and single CR into LF.
+  std::size_t pos = m_comment_text.find ('\r');
+  if (pos != std::string::npos)
+    {
+      std::string tmpstr;
+      tmpstr.reserve (m_comment_text.size ());
+
+      std::size_t beg = 0;
+
+      do
+        {
+          tmpstr.append (m_comment_text, beg, pos - beg);
+          tmpstr.push_back ('\n');
+
+          // Skip CR, and also LF if this is a CRLF pair.
+          beg = pos + (m_comment_text[pos+1] == '\n' ? 2 : 1);
+          pos = m_comment_text.find ('\r', beg);
+        }
+      while (pos != std::string::npos);
+
+      // Add any text after the last CR.
+      tmpstr.append (m_comment_text, beg);
+      // Release unused memory from array.
+      tmpstr.shrink_to_fit ();
+      // Replace existing help string for one without CR.
+      m_comment_text = std::move (tmpstr);
+    }
+
   if (looks_like_copyright (m_comment_text))
     typ = comment_elt::copyright;
 

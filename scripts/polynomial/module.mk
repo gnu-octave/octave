@@ -7,6 +7,7 @@ FCN_FILE_DIRS += \
   %reldir%/compan.m \
   %reldir%/conv.m \
   %reldir%/deconv.m \
+  %reldir%/makima.m \
   %reldir%/mkpp.m \
   %reldir%/mpoles.m \
   %reldir%/padecoef.m \

@@ -39,9 +39,6 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Octave formats `-text` and `-binary`, as well as the Matlab formats `-v6` and
   `-v7`, are supported.
 
-* Function `dlmread` has been re-coded for performance and is 3x faster than
-  before.
-
 * The bitwise functions `bitand`, `bitor`, `bitxor`, `bitshift`, `bitcmp`,
   `bitget`, and `bitset` now accept an optional integer class name that
   specifies how to interpret the input bits (bug #68061).  For example,
@@ -77,9 +74,27 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   lowest N bits of the result, even for signed integers.  For example,
   `bitshift (int8 (-1), 0, 4)` now returns `int8 (15)`.
 
+* `interp1` accepts the method `"makima"`, modified Akima cubic Hermite
+  interpolation, through the new function `makima`.  As with the other methods,
+  points outside the data are `NA` unless `"extrap"` is given (bug #60965).
+
+* The function `which` now accepts the `"-all"` option, which reports every
+  definition of a name that is reachable rather than only the one that would be
+  used (bug #32088).  The class methods it lists include those in class folders
+  inside namespaces and those defined in loaded `classdef` files.  With the
+  option the result is always a cell array of strings, and an optional second
+  output returns the annotation shown beside each entry.  `which FILE>NAME`
+  reports the local function `NAME` of `FILE`, or else what `NAME` resolves to.
+  Matlab accepts several names together with the option and silently reports
+  only the first; Octave reports the first as well, but warns that the others
+  were ignored (`Octave:which:ignoring-extra-names`).
+
 * The function `max_recursion_depth` is now an alias for `max_stack_depth`.
   The limit on recursion has increased from 256 to the `max_stack_depth` of
   1024.  The documentation has been re-written to be clearer.
+
+* Function `dlmread` has been re-coded for performance and is 3x faster than
+  before.
 
 * `save` cannot save Java objects.  A variable holding a Java object is now
   skipped with a warning, and a Java object held by a struct, cell, or
@@ -90,7 +105,6 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   Java object aborted a save to a MAT-file.  `load` reads the entries of files
   written by earlier versions as `[]`, with a warning.  The warning ID is
   "Octave:load:java-unsupported" if disabling the warning is desired.
-
 
 ### Graphical User Interface
 
@@ -290,22 +304,12 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `urlwrite`, a `"Timeout"` of `Inf` now sets the longest timeout,
   2147.483647 seconds, as in `weboptions`.
 
-* The function `which` now accepts the `"-all"` option, which reports every
-  definition of a name that is reachable rather than only the one that would be
-  used (bug #32088).  The class methods it lists include those in class folders
-  inside namespaces and those defined in loaded `classdef` files.  With the
-  option the result is always a cell array of strings, and an optional second
-  output returns the annotation shown beside each entry.  `which FILE>NAME`
-  reports the local function `NAME` of `FILE`, or else what `NAME` resolves to.
-  Matlab accepts several names together with the option and silently reports
-  only the first; Octave reports the first as well, but warns that the others
-  were ignored (`Octave:which:ignoring-extra-names`).
-
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`
 * `enumeration`
 * `isenum`
+* `makima`
 
 ### Deprecated functions, properties, and operators
 

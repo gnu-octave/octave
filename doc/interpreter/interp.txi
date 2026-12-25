@@ -122,10 +122,12 @@ functions, as can be seen in @ref{fig:interpft}.
 @end float
 @end ifnotinfo
 
-In addition, the support functions @code{spline} and @code{lookup} that
-underlie the @code{interp1} function can be called directly.
+In addition, the support functions @code{spline}, @code{makima}, and
+@code{lookup} that underlie the @code{interp1} function can be called directly.
 
 @DOCSTRING(spline)
+
+@DOCSTRING(makima)
 
 @node Multi-dimensional Interpolation
 @section Multi-dimensional Interpolation

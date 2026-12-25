@@ -61,7 +61,7 @@
 ## exactly opposite to @code{interp1} but is done for @sc{matlab}
 ## compatibility.
 ##
-## @seealso{spline, ppval, mkpp, unmkpp}
+## @seealso{spline, makima, ppval, mkpp, unmkpp}
 ## @end deftypefn
 
 ## Algorithm:

@@ -31,7 +31,7 @@
 ## of the same shape as @var{xi}.  Otherwise, the size of the result is
 ## @code{[pp.dim, length(@var{xi})]} if @var{xi} is a vector, or
 ## @code{[pp.dim, size(@var{xi})]} if it is a multi-dimensional array.
-## @seealso{mkpp, unmkpp, spline, pchip}
+## @seealso{mkpp, unmkpp, spline, pchip, makima}
 ## @end deftypefn
 
 function yi = ppval (pp, xi)

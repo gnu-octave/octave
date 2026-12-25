@@ -72,7 +72,7 @@
 ## exactly the opposite of @code{interp1} but is done for @sc{matlab}
 ## compatibility.
 ##
-## @seealso{pchip, ppval, mkpp, unmkpp}
+## @seealso{pchip, makima, ppval, mkpp, unmkpp}
 ## @end deftypefn
 
 ## This code is based on csape.m from Octave Forge, but has been

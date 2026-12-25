@@ -61,6 +61,11 @@
 ## @item @qcode{"cubic"}
 ## Cubic interpolation (same as @qcode{"pchip"}).
 ##
+## @item @qcode{"makima"}
+## Modified Akima piecewise cubic Hermite interpolation---smooth first
+## derivative, with less overshoot than @qcode{"spline"} and less flattening
+## of local extrema than @qcode{"pchip"}.
+##
 ## @item @qcode{"spline"}
 ## Cubic spline interpolation---smooth first and second derivatives
 ## throughout the curve.
@@ -113,7 +118,7 @@
 ## @end group
 ## @end example
 ##
-## @seealso{pchip, spline, interpft, interp2, interp3, interpn}
+## @seealso{pchip, makima, spline, interpft, interp2, interp3, interpn}
 ## @end deftypefn
 
 function yi = interp1 (x, y, varargin)
@@ -352,6 +357,61 @@ function yi = interp1 (x, y, varargin)
         endif
       endif
 
+    case {"makima", "*makima"}
+      if (nx == 2 || starmethod)
+        x = linspace (x(1), x(nx), ny);
+      endif
+
+      ## Each column of Y is a data set of its own: a NaN leaves out its point
+      ## from that column only.  Columns with NaN at the same points are fitted
+      ## together.
+      nan_y = isnan (y);
+      if (any (nan_y(:)))
+        [nan_pts, ~, grp] = unique (nan_y.', "rows");
+        ngrp = rows (nan_pts);
+        if (any (sum (! nan_pts, 2) < 2))
+          error ("interp1: minimum of 2 points required in each dimension");
+        endif
+        warning ("interp1: NaN values in Y were ignored");
+      endif
+
+      if (ispp)
+        if (any (nan_y(:)))
+          if (ngrp > 1)
+            error ('interp1: "pp" with "makima" requires the NaN values of Y at the same points in every column');
+          endif
+          keep = ! nan_pts.';
+          x = x(keep);
+          y = y(keep, :);
+          szy(1) = rows (y);
+        endif
+        y = shiftdim (reshape (y, szy), 1);
+        yi = makima (x, y);
+        yi.orient = "first";
+      elseif (any (nan_y(:)))
+        yi = cell (1, ngrp);
+        cols = cell (1, ngrp);
+        for k = 1:ngrp
+          keep = ! nan_pts(k,:).';
+          cols{k} = find (grp == k);
+          yi{k} = makima (x(keep), y(keep, cols{k}).', xi.').';
+        endfor
+        [~, order] = sort (vertcat (cols{:}));
+        yi = [yi{:}];
+        yi = yi(:, order);
+        if (nc == 1)
+          yi = reshape (yi, szx);
+        elseif (! isvector (reshape (xi, szx)))
+          yi = reshape (yi, [szx, nc]);
+        endif
+      else
+        y = shiftdim (y, 1);
+        yi = makima (x, y, reshape (xi, szx));
+        if (! isvector (y))
+          yi = shiftdim (yi, 1);
+        endif
+      endif
+
     case {"spline", "*spline"}
       if (nx == 2 || starmethod)
         x = linspace (x(1), x(nx), ny);
@@ -492,7 +552,7 @@ endfunction
 %! xi = [-1, 0, 2.2, 4, 6.6, 10, 11];
 
 ## The following BLOCK/ENDBLOCK section is repeated for each style
-##    nearest, previous, next, linear, cubic, spline, pchip
+##    nearest, previous, next, linear, cubic, spline, pchip, makima
 ## The test for ppval of cubic has looser tolerance, but otherwise
 ## the tests are identical.
 ## Note that the block checks style and *style; if you add more tests
@@ -509,18 +569,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
-%!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
+%!assert (ppval (interp1 (xp,yp,style,"pp"), xi),
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -529,15 +588,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
@@ -552,20 +610,19 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
 ## This test is expected to fail, so commented out.
 ## "previous" and "next" options are not symmetric w.r.t to flipping xp,yp
-%!#assert (interp1 (xp,yp,xi,style),...
-%!#        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!#assert (interp1 (xp,yp,xi,style), ...
+%!#        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -574,15 +631,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!#assert (interp1 (xp,yp,xi,style),...
-%!#        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!#assert (interp1 (xp,yp,xi,style), ...
+%!#        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
@@ -597,18 +653,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!#assert (interp1 (xp,yp,xi,style),...
-%!#        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!#assert (interp1 (xp,yp,xi,style), ...
+%!#        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -617,15 +672,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!#assert (interp1 (xp,yp,xi,style),...
-%!#        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!#assert (interp1 (xp,yp,xi,style), ...
+%!#        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
@@ -640,18 +694,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ['*',style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -660,15 +713,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!assert (interp1 ([1 2 2 3], [1 2 3 4], 2), 3)
@@ -685,18 +737,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),100*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 100*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -705,15 +756,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),100*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 100*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
@@ -728,18 +778,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -748,19 +797,120 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
 ## ENDBLOCK
+
+%!test style = "makima";
+## BLOCK
+%!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
+%!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
+%!assert (interp1 (xp,yp,xp',style), yp', 100*eps)
+%!assert (interp1 (xp',yp',xp',style), yp', 100*eps)
+%!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
+%!assert (isempty (interp1 (xp',yp',[],style)))
+%!assert (isempty (interp1 (xp,yp,[],style)))
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
+%!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
+%!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
+%!error interp1 (1,1,1, style)
+%!assert (interp1 (xp,[yp',yp'],xi,style),
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
+%!test style = ["*",style];
+%!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
+%!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
+%!assert (interp1 (xp,yp,xp',style), yp', 100*eps)
+%!assert (interp1 (xp',yp',xp',style), yp', 100*eps)
+%!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
+%!assert (isempty (interp1 (xp',yp',[],style)))
+%!assert (isempty (interp1 (xp,yp,[],style)))
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
+%!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
+%!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
+%!assert (interp1 (yp, xi, style, 0), ...
+%!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
+%!error interp1 (1,1,1, style)
+## ENDBLOCK
+
+%!assert <*60965> (interp1 (1:4, [2.5, 3.5], "makima"), [2.5, 3.5], 1e-14)
+
+## Values from Matlab R2024a, except that Matlab extrapolates by default.
+%!assert (interp1 ([1 2 3 4], [1 4 9 16], [0 2.5 5], "makima"),
+%!        [NA, 6.2395833333333339, NA], 1e-14)
+%!assert (interp1 ([1 2 3 4], [1 4 9 16], [0 2.5 5], "makima", "extrap"),
+%!        [2.6666666666666679, 6.2395833333333339, 23.700000000000003], 1e-13)
+%!assert (interp1 ([1 2 3 4], [1 4 9 16], [0 2.5 5], "makima", 0),
+%!        [0, 6.2395833333333339, 0], 1e-14)
+%!assert (interp1 ([1 4 9 16], [1.5 2.5], "makima"),
+%!        [2.229166666666667, 6.2395833333333339], 1e-14)
+%!assert (interp1 ([1 2 3 4], [1 4 9 16; 2 3 4 5].', [1.5 2.5], "makima"),
+%!        [2.229166666666667, 2.5; 6.2395833333333339, 3.5], 1e-14)
+%!assert (interp1 ([1 2 3], [1+2i 3 5i], 2.5, "makima"),
+%!        1.9918154761904763 + 1.7757056451612905i, 1e-14)
+%!assert (interp1 ([1 2], [1 3], [0 1.5 3], "makima", "extrap"), [-1 2 5],
+%!        1e-14)
+%!assert (class (interp1 ([1 2 3 4], [1 4 9 16], single (2.5), "makima")),
+%!        "single")
+
+## A NaN leaves out its point from its own column only.  Values from Matlab
+## R2024a, which judges the points outside the data by the ends of X.
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 ([1 2 3 4], [1 NaN 9 16], 2.5, "makima"),
+%!         6.527803308823529, 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 ([1 2 3 4], [1 NaN 9 16; 1 4 9 16].', 2.5, "makima"),
+%!         [6.527803308823529, 6.239583333333334], 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 ([1 2 3 4], [1 4 9 16; 1 NaN 9 16].', 2.5, "makima"),
+%!         [6.239583333333334, 6.527803308823529], 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 ([1 2 3 4], [1 NaN 9 16; 1 4 9 16].', [0.5 2.5 4.5],
+%!                  "makima", "extrap"),
+%!         [0.508501838235294, 0.9375; 6.527803308823529, 6.239583333333334;
+%!          19.986253196930946, 19.93125], 1e-13);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 ([1 2 3 4], [1 NaN 9 16; 1 4 9 16].', [0.5 2.5 4.5],
+%!                  "makima", 0),
+%!         [0, 0; 6.527803308823529, 6.239583333333334; 0, 0], 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 (1:4, [NaN 4 9 16], 1.5, "makima", 0), 2.71875, 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 (1:4, [1 4 9 NaN], 3.5, "makima", 0), 11.84375, 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! xi = [1.5 2.5; 2.5 3.5];
+%! yi = interp1 (1:4, [1 NaN 9 16; 1 4 9 16].', xi, "makima");
+%! assert (size (yi), [2 2 2]);
+%! assert (yi(:,:,2), interp1 (1:4, [1 4 9 16], xi, "makima"), 1e-14);
+%!warning <interp1: NaN values in Y were ignored>
+%! assert (interp1 (1:4, [NaN NaN 9 16; 1 4 9 16].', 2.5, "makima"),
+%!         [5.5, 6.239583333333334], 1e-14);
+%!error <interp1: minimum of 2 points required in each dimension>
+%! interp1 (1:4, [NaN NaN NaN 16; 1 4 9 16].', 2.5, "makima");
+%!error <interp1: minimum of 2 points required in each dimension>
+%! interp1 (1:4, [NaN NaN NaN NaN; 1 4 9 16].', 2.5, "makima");
+%!error <interp1: minimum of 2 points required in each dimension>
+%! interp1 (1:4, [NaN NaN NaN 16], 2.5, "makima");
+%!error <interp1: "pp" with "makima" requires the NaN values of Y at the same points in every column>
+%! interp1 ([1 2 3 4], [1 NaN 9 16; 1 4 9 16].', "makima", "pp");
 
 %!test style = "spline";
 ## BLOCK
@@ -771,18 +921,17 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!error interp1 (1,1,1, style)
 %!assert (interp1 (xp,[yp',yp'],xi,style),
-%!        interp1 (xp,[yp',yp'],xi,["*",style]),100*eps)
+%!        interp1 (xp,[yp',yp'],xi,["*",style]), 100*eps)
 %!test style = ["*",style];
 %!assert (interp1 (xp, yp, [min(xp)-1, max(xp)+1],style), [NA, NA])
 %!assert (interp1 (xp,yp,xp,style), yp, 100*eps)
@@ -791,15 +940,14 @@ endfunction
 %!assert (interp1 (xp',yp',xp,style), yp, 100*eps)
 %!assert (isempty (interp1 (xp',yp',[],style)))
 %!assert (isempty (interp1 (xp,yp,[],style)))
-%!assert (interp1 (xp,[yp',yp'],xi(:),style),...
+%!assert (interp1 (xp,[yp',yp'],xi(:),style), ...
 %!        [interp1(xp,yp,xi(:),style),interp1(xp,yp,xi(:),style)])
-%!assert <*61903> ...
-%!  (interp1 (xp, yp + 1i * yp.^2, xi, style),...
-%!   interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
-%!assert (interp1 (xp,yp,xi,style),...
-%!        interp1 (fliplr (xp),fliplr (yp),xi,style),100*eps)
+%!assert <*61903> (interp1 (xp, yp + 1i * yp.^2, xi, style), ...
+%!                 interp1 (xp,yp,xi,style) + 1i * interp1 (xp,yp.^2,xi,style))
+%!assert (interp1 (xp,yp,xi,style), ...
+%!        interp1 (fliplr (xp),fliplr (yp),xi,style), 100*eps)
 %!assert (ppval (interp1 (xp,yp,style,"pp"),xi),
-%!        interp1 (xp,yp,xi,style,"extrap"),10*eps)
+%!        interp1 (xp,yp,xi,style,"extrap"), 10*eps)
 %!assert (interp1 (yp, xi, style, 0), ...
 %!        interp1 (1:numel (yp), yp, xi, style, 0), 10*eps)
 %!error interp1 (1,1,1, style)
@@ -855,4 +1003,5 @@ endfunction
 %!error <discontinuities not supported> interp1 ([1 1],[1 2],1, "pchip")
 %!error <discontinuities not supported> interp1 ([1 1],[1 2],1, "cubic")
 %!error <discontinuities not supported> interp1 ([1 1],[1 2],1, "spline")
+%!error <discontinuities not supported> interp1 ([1 1],[1 2],1, "makima")
 %!error <invalid METHOD 'invalid'> interp1 (1:2,1:2,1, "invalid")

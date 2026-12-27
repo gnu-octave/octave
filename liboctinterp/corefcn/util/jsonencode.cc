@@ -27,12 +27,20 @@
 #  include "config.h"
 #endif
 
+#include <algorithm>
+#include <vector>
+
 #include "builtin-defun-decls.h"
 #include "defun.h"
 #include "error.h"
 #include "errwarn.h"
+#include "interpreter-private.h"
+#include "interpreter.h"
 #include "oct-string.h"
+#include "ov-classdef.h"
 #include "ovl.h"
+#include "symtab.h"
+#include "unwind-prot.h"
 
 #if defined (HAVE_RAPIDJSON)
 #  include <rapidjson/stringbuffer.h>
@@ -43,6 +51,26 @@
 #endif
 
 #if defined (HAVE_RAPIDJSON)
+
+//! The options of jsonencode.
+
+struct jsonencode_options
+{
+  //! Convert @c Inf and @c NaN to @c null.
+  bool ConvertInfAndNaN = true;
+
+  //! Write indentations and line feeds.
+  bool PrettyPrint = false;
+};
+
+//! The classdef objects being encoded, outermost first.  All active calls of
+//! jsonencode share them, because a method of an object can call it again.
+
+static std::vector<const octave::cdef_object_rep *> active_objects;
+
+template <typename T> void
+encode (T& writer, const octave_value& obj, const jsonencode_options& options,
+        bool call_method = true);
 
 //! Encodes a scalar Octave value into a numerical JSON value.
 //!
@@ -223,17 +251,18 @@ encode_string (T& writer, const octave_value& obj,
 //!
 //! @param writer RapidJSON's writer that is responsible for generating JSON.
 //! @param obj struct Octave value.
-//! @param ConvertInfAndNaN @c bool that converts @c Inf and @c NaN to @c null.
+//! @param options The options of jsonencode.
 //!
 //! @b Example:
 //!
 //! @code{.cc}
 //! octave_value obj (octave_map ());
-//! encode_struct (writer, obj,true);
+//! encode_struct (writer, obj, options);
 //! @endcode
 
 template <typename T> void
-encode_struct (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN)
+encode_struct (T& writer, const octave_value& obj,
+               const jsonencode_options& options)
 {
   octave_map struct_array = obj.map_value ();
   octave_idx_type numel = struct_array.numel ();
@@ -249,7 +278,7 @@ encode_struct (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN)
       for (octave_idx_type k = 0; k < keys.numel (); ++k)
         {
           writer.Key (keys(k).c_str ());
-          encode (writer, struct_array(i).getfield (keys(k)), ConvertInfAndNaN);
+          encode (writer, struct_array(i).getfield (keys(k)), options);
         }
       writer.EndObject ();
     }
@@ -262,24 +291,25 @@ encode_struct (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN)
 //!
 //! @param writer RapidJSON's writer that is responsible for generating JSON.
 //! @param obj Cell Octave value.
-//! @param ConvertInfAndNaN @c bool that converts @c Inf and @c NaN to @c null.
+//! @param options The options of jsonencode.
 //!
 //! @b Example:
 //!
 //! @code{.cc}
 //! octave_value obj (cell ());
-//! encode_cell (writer, obj,true);
+//! encode_cell (writer, obj, options);
 //! @endcode
 
 template <typename T> void
-encode_cell (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN)
+encode_cell (T& writer, const octave_value& obj,
+             const jsonencode_options& options)
 {
   Cell cell = obj.cell_value ();
 
   writer.StartArray ();
 
   for (octave_idx_type i = 0; i < cell.numel (); ++i)
-    encode (writer, cell(i), ConvertInfAndNaN);
+    encode (writer, cell(i), options);
 
   writer.EndArray ();
 }
@@ -401,61 +431,212 @@ encode_array (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN,
     }
 }
 
+//! Encodes a scalar classdef object: a member of an enumeration class into a
+//! JSON string with its name, a @c containers.Map object into a JSON object
+//! with its keys and values, and any other object into a JSON object with the
+//! properties that can be read publicly and are not hidden.
+//!
+//! @param writer RapidJSON's writer that is responsible for generating JSON.
+//! @param obj scalar classdef object.
+//! @param options The options of jsonencode.
+
+template <typename T> void
+encode_scalar_object (T& writer, const octave::cdef_object& obj,
+                      const jsonencode_options& options)
+{
+  // Each object nested in another one adds several frames to the C++ stack.
+  static const int max_nesting = 1000;
+
+  octave::cdef_class cls = obj.get_class ();
+
+  if (cls.is_enumeration ())
+    {
+      writer.String (obj.enum_member_name ().c_str ());
+      return;
+    }
+
+  // Only a handle object can contain itself.  A get method that creates an
+  // object on each call can still nest them without an end.
+  if (obj.is_handle_object ()
+      && std::ranges::find (active_objects, obj.get_rep ())
+         != active_objects.end ())
+    error ("jsonencode: object of class '%s' contains itself",
+           cls.get_name ().c_str ());
+
+  if (active_objects.size () >= max_nesting)
+    error ("jsonencode: more than %d nested objects", max_nesting);
+
+  active_objects.push_back (obj.get_rep ());
+  octave::unwind_action pop_object ([] () { active_objects.pop_back (); });
+
+  if (cls.get_name () == "containers.Map")
+    {
+      if (cls.find_property ("KeyType").get_value (obj, false).string_value ()
+          != "char")
+        error ("jsonencode: keys of a containers.Map object must be character vectors");
+
+      encode_struct (writer, cls.find_property ("map").get_value (obj, false),
+                     options);
+    }
+  else
+    {
+      writer.StartObject ();
+
+      constexpr auto mode = octave::cdef_class::member_mode::all_visible;
+
+      for (const auto& [key, prop] : cls.get_property_map (mode))
+        {
+          // This mode leaves out private and hidden properties only.
+          octave_value access = prop.get ("GetAccess");
+
+          if (! access.is_string () || access.string_value () != "public")
+            continue;
+
+          writer.Key (key.second.c_str ());
+          encode (writer, prop.get_value (obj, false), options);
+        }
+
+      writer.EndObject ();
+    }
+}
+
+//! Encodes one dimension of a classdef object array, and recursively the
+//! dimensions after it, into nested JSON arrays.
+//!
+//! @param writer RapidJSON's writer that is responsible for generating JSON.
+//! @param array classdef object array.
+//! @param options The options of jsonencode.
+//! @param dim The dimension to encode.
+//! @param offset The index of the first element to encode.
+//! @param stride The distance between two elements along the dimension.
+
+template <typename T> void
+encode_object_array (T& writer, const Array<octave::cdef_object>& array,
+                     const jsonencode_options& options, int dim = 0,
+                     octave_idx_type offset = 0, octave_idx_type stride = 1)
+{
+  writer.StartArray ();
+
+  for (octave_idx_type i = 0; i < array.dims ()(dim); ++i)
+    {
+      if (dim == array.ndims () - 1)
+        encode_scalar_object (writer, array(offset + i * stride), options);
+      else
+        encode_object_array (writer, array, options, dim + 1,
+                             offset + i * stride,
+                             stride * array.dims ()(dim));
+    }
+
+  writer.EndArray ();
+}
+
+//! Encodes an object of any class.  If the class has a @c jsonencode method,
+//! the text that the method returns is written as it is.
+//!
+//! @param writer RapidJSON's writer that is responsible for generating JSON.
+//! @param obj classdef object, classdef object array, or old-style object.
+//! @param options The options of jsonencode.
+//! @param call_method Whether to call the method of the class.  It is false for
+//! the argument of jsonencode itself, because the method was not called for it,
+//! or is the caller.
+
+template <typename T> void
+encode_object (T& writer, const octave_value& obj,
+               const jsonencode_options& options, bool call_method)
+{
+  octave::interpreter& interp = octave::__get_interpreter__ ();
+
+  octave_value method;
+
+  if (call_method)
+    method = interp.get_symbol_table ().find_method ("jsonencode",
+                                                     obj.class_name ());
+
+  if (method.is_defined ())
+    {
+      octave_value_list result
+        = interp.feval (method,
+                        ovl (obj, "PrettyPrint", options.PrettyPrint,
+                             "ConvertInfAndNaN", options.ConvertInfAndNaN), 1);
+
+      if (result.empty () || ! result(0).is_string ()
+          || result(0).rows () != 1 || result(0).isempty ())
+        error ("jsonencode: method of class '%s' must return a character vector",
+               obj.class_name ().c_str ());
+
+      std::string text = result(0).string_value ();
+
+      // RapidJSON aborts at a null character.
+      if (text.find ('\0') != std::string::npos)
+        error ("jsonencode: method of class '%s' returned a null character",
+               obj.class_name ().c_str ());
+
+      writer.RawValue (text.data (), text.length (), rapidjson::kObjectType);
+    }
+  else if (! obj.is_classdef_object ())
+    {
+      // Old-style objects, whose fields are all private.
+      encode_struct (writer, obj, options);
+    }
+  else
+    {
+      octave::cdef_object cdef_obj
+        = obj.classdef_object_value ()->get_object ();
+
+      if (! cdef_obj.is_array ())
+        encode_scalar_object (writer, cdef_obj, options);
+      else
+        {
+          Array<octave::cdef_object> array = cdef_obj.array_value ();
+
+          // As for numeric arrays, a vector along any dimension is one JSON
+          // array, and so is an empty array.
+          if (array.isempty ()
+              || array.dims ().num_ones () == array.ndims () - 1)
+            array = array.as_row ();
+
+          if (array.rows () == 1 && array.ndims () == 2)
+            encode_object_array (writer, array, options, 1);
+          else
+            encode_object_array (writer, array, options);
+        }
+    }
+}
+
 //! Encodes any Octave object.  This function only serves as an interface
 //! by choosing which function to call from the previous functions.
 //!
 //! @param writer RapidJSON's writer that is responsible for generating JSON.
 //! @param obj any @ref octave_value that is supported.
-//! @param ConvertInfAndNaN @c bool that converts @c Inf and @c NaN to @c null.
+//! @param options The options of jsonencode.
+//! @param call_method Whether to call the @c jsonencode method of an object.
 //!
 //! @b Example:
 //!
 //! @code{.cc}
 //! octave_value obj (true);
-//! encode (writer, obj,true);
+//! encode (writer, obj, options);
 //! @endcode
 
 template <typename T> void
-encode (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN)
+encode (T& writer, const octave_value& obj, const jsonencode_options& options,
+        bool call_method)
 {
-  if (obj.is_real_scalar ())
+  // A member of an enumeration class may also be numeric.
+  if (obj.isobject ())
+    encode_object (writer, obj, options, call_method);
+  else if (obj.is_real_scalar ())
     // Numeric scalars.
-    encode_numeric (writer, obj, ConvertInfAndNaN);
+    encode_numeric (writer, obj, options.ConvertInfAndNaN);
   else if (obj.isnumeric () || obj.islogical ())
     // Numeric and logical arrays.
-    encode_array (writer, obj, ConvertInfAndNaN, obj.dims ());
+    encode_array (writer, obj, options.ConvertInfAndNaN, obj.dims ());
   else if (obj.is_string ())
     encode_string (writer, obj, obj.dims ());
   else if (obj.isstruct ())
-    encode_struct (writer, obj, ConvertInfAndNaN);
+    encode_struct (writer, obj, options);
   else if (obj.iscell ())
-    encode_cell (writer, obj, ConvertInfAndNaN);
-  else if (obj.class_name () == "containers.Map")
-    // To extract the data in containers.Map, convert it to a struct.
-    // The struct will have a "map" field whose value is a struct that
-    // contains the desired data.
-    // To avoid warnings due to that conversion, disable the
-    // "Octave:classdef-to-struct" warning and re-enable it.
-    {
-      octave::unwind_action restore_warning_state
-      ([] (const octave_value_list& old_warning_state)
-      {
-        octave::set_warning_state (old_warning_state);
-      }, octave::set_warning_state ("Octave:classdef-to-struct", "off"));
-
-      encode_struct (writer, obj.scalar_map_value ().getfield ("map"),
-                     ConvertInfAndNaN);
-    }
-  else if (obj.isobject ())
-    {
-      octave::unwind_action restore_warning_state
-      ([] (const octave_value_list& old_warning_state)
-      {
-        octave::set_warning_state (old_warning_state);
-      }, octave::set_warning_state ("Octave:classdef-to-struct", "off"));
-
-      encode_struct (writer, obj.scalar_map_value (), ConvertInfAndNaN);
-    }
+    encode_cell (writer, obj, options);
   else
     error ("jsonencode: unsupported type");
 }
@@ -493,7 +674,21 @@ Programming Notes:
 Complex numbers are not supported.
 
 @item
-classdef objects are first converted to structs and then encoded.
+A classdef object is encoded by those of its properties that can be read
+publicly and are not hidden.  If its class has a method @code{jsonencode}, that
+method is called instead, also for an object in a cell array, a struct, or a
+property of another object.  There, it is called with the object, followed by
+the options @qcode{"PrettyPrint"} and @qcode{"ConvertInfAndNaN"} and their
+values.  It must return a character vector with JSON text, which is used as it
+is.  An object that contains itself, and more than 1000 nested objects, raise an
+error.
+
+@item
+An object of an old-style class is encoded by all of its fields, or by the
+method @code{jsonencode} of its class.
+
+@item
+The keys of a @code{containers.Map} object must be character vectors.
 
 @item
 To preserve escape characters (e.g., @qcode{"@backslashchar{}n"}), use
@@ -539,6 +734,10 @@ when @qcode{"ConvertInfAndNaN" = false} @tab @qcode{"NaN"}, @qcode{"NaN"},
 @item struct vector @tab Array of Object, reshaped to row vector
 @item struct array  @tab nested Array of Object
 @item classdef object @tab Object
+@item classdef object vector @tab Array of Object
+@item classdef object array @tab nested Array of Object
+@item enumeration member @tab String
+@item @code{containers.Map} object @tab Object
 @end multitable
 
 Examples:
@@ -611,8 +810,7 @@ jsonencode (containers.Map(@{'foo'; 'bar'; 'baz'@}, [1, 2, 3]))
     print_usage ();
 
   // Initialize options with their default values
-  bool ConvertInfAndNaN = true;
-  bool PrettyPrint = false;
+  jsonencode_options options;
 
   for (octave_idx_type i = 1; i < nargin; ++i)
     {
@@ -623,32 +821,32 @@ jsonencode (containers.Map(@{'foo'; 'bar'; 'baz'@}, [1, 2, 3]))
 
       std::string option_name = args(i++).string_value ();
       if (string::strcmpi (option_name, "ConvertInfAndNaN"))
-        ConvertInfAndNaN = args(i).bool_value ();
+        options.ConvertInfAndNaN = args(i).bool_value ();
       else if (string::strcmpi (option_name, "PrettyPrint"))
-        PrettyPrint = args(i).bool_value ();
+        options.PrettyPrint = args(i).bool_value ();
       else
         error ("jsonencode: "
                R"(Valid options are "ConvertInfAndNaN" and "PrettyPrint")");
     }
 
 # if ! defined (HAVE_RAPIDJSON_PRETTYWRITER)
-  if (PrettyPrint)
+  if (options.PrettyPrint)
     {
       warn_disabled_feature ("jsonencode",
                              R"(the "PrettyPrint" option of RapidJSON)");
-      PrettyPrint = false;
+      options.PrettyPrint = false;
     }
 # endif
 
   rapidjson::StringBuffer json;
-  if (PrettyPrint)
+  if (options.PrettyPrint)
     {
 # if defined (HAVE_RAPIDJSON_PRETTYWRITER)
       rapidjson::PrettyWriter<rapidjson::StringBuffer, rapidjson::UTF8<>,
                 rapidjson::UTF8<>, rapidjson::CrtAllocator,
                 rapidjson::kWriteNanAndInfFlag> writer (json);
       writer.SetIndent (' ', 2);
-      encode (writer, args(0), ConvertInfAndNaN);
+      encode (writer, args(0), options, false);
 # endif
     }
   else
@@ -656,7 +854,7 @@ jsonencode (containers.Map(@{'foo'; 'bar'; 'baz'@}, [1, 2, 3]))
       rapidjson::Writer<rapidjson::StringBuffer, rapidjson::UTF8<>,
                 rapidjson::UTF8<>, rapidjson::CrtAllocator,
                 rapidjson::kWriteNanAndInfFlag> writer (json);
-      encode (writer, args(0), ConvertInfAndNaN);
+      encode (writer, args(0), options, false);
     }
 
   return octave_value (json.GetString ());

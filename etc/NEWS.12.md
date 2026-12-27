@@ -50,6 +50,15 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   matrix no longer gives 1 for every zero of the base:
   `sparse ([0, 2]) .^ [1, 1]` now returns `[0, 2]` (bug #57909, bug #60846).
 
+* The function `jsonencode` now encodes classdef objects as in Matlab (bug
+  #69144).  Only the properties that can be read publicly and are not hidden are
+  written, where previously private properties were written as well.  A
+  `jsonencode` method of a class is also called for objects in cell arrays,
+  structs, and properties of other objects.  Object arrays are encoded as JSON
+  arrays, and members of enumeration classes as their names.  An object that
+  contains itself is an error, instead of a crash.  More than 1000 nested
+  objects and a `containers.Map` object with numeric keys are errors as well.
+
 * The bitwise functions `bitand`, `bitor`, `bitxor`, `bitshift`, `bitcmp`,
   `bitget`, and `bitset` now accept an optional integer class name that
   specifies how to interpret the input bits (bug #68061).  For example,
@@ -240,11 +249,10 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   methods of each class reach their own, as in Matlab.  A private property
   cannot implement an abstract one.  In an object of a subclass, `struct` and
   `save` name each private property of a superclass after its defining class,
-  such as `Base.prop`, as Matlab's MAT-files do, and so does `jsonencode`,
-  which encodes every property; neither `isprop` nor the `PropertyList` of the
-  class reports it.  A file that names it by its plain name, as earlier
-  versions of Octave wrote it, still loads.  `struct` returns every value,
-  where Matlab returns one of those of the same name.
+  such as `Base.prop`, as Matlab's MAT-files do; neither `isprop` nor the
+  `PropertyList` of the class reports it.  A file that names it by its plain
+  name, as earlier versions of Octave wrote it, still loads.  `struct` returns
+  every value, where Matlab returns one of those of the same name.
 
 * A `classdef` class whose superclasses define different properties of the same
   name is now rejected when the class is defined, not when the property is first

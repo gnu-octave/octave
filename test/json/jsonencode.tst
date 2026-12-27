@@ -675,3 +675,151 @@
 %! exp  = '[[1,2],[3,4]]';
 %! obs  = jsonencode (data, 'PrettyPrint', false);
 %! assert (isequal (obs, exp));
+
+%%% Test 8: encode objects.  The classes are written in Octave syntax, so these
+%%% tests do not run under Matlab.
+
+%% Only properties that can be read publicly and are not hidden are encoded,
+%% also from inside a method of the class
+%!testif HAVE_RAPIDJSON <*69144>
+%! obj = json_class_access ();
+%! exp = ['{"z":1,"a":[1,2],"getter":50,"set_private_prop":2,', ...
+%!        '"transient_prop":3,"constant_prop":4,"dependent_prop":6,', ...
+%!        '"base_prop":"base"}'];
+%! assert (jsonencode (obj), exp);
+%! assert (encode (obj), exp);
+%! assert (jsonencode (struct ("f", {{obj}})), ['{"f":[', exp, ']}']);
+
+%% Options apply to the properties of an object
+%!testif HAVE_RAPIDJSON <*69144>
+%! h = json_class_handle ();
+%! h.v = {NaN};
+%! assert (jsonencode (h), '{"v":[null]}');
+%! assert (jsonencode (h, "ConvertInfAndNaN", false), '{"v":[NaN]}');
+%!testif HAVE_RAPIDJSON_PRETTYWRITER <*69144>
+%! assert (jsonencode (json_class_handle (), "PrettyPrint", true),
+%!         "{\n  \"v\": 0\n}");
+
+%% Object arrays are encoded like numeric arrays
+%!testif HAVE_RAPIDJSON <*69144>
+%! a = json_class_handle ();
+%! a.v = 1;
+%! b = json_class_handle ();
+%! b.v = 2;
+%! assert (jsonencode ([a, b]), '[{"v":1},{"v":2}]');
+%! assert (jsonencode ([a; b]), '[{"v":1},{"v":2}]');
+%! assert (jsonencode (cat (3, a, b)), '[{"v":1},{"v":2}]');
+%! assert (jsonencode ([a, a, a; b, b, b]),
+%!         '[[{"v":1},{"v":1},{"v":1}],[{"v":2},{"v":2},{"v":2}]]');
+%! assert (jsonencode (reshape ([a, b, b, a], 2, 1, 2)),
+%!         '[[[{"v":1},{"v":2}]],[[{"v":2},{"v":1}]]]');
+%! assert (jsonencode (reshape ([a, b, b, b], 1, 2, 2)),
+%!         '[[[{"v":1},{"v":2}],[{"v":2},{"v":2}]]]');
+%! assert (jsonencode ({[a, b]}), '[[{"v":1},{"v":2}]]');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode (json_class_handle.empty (0, 3)), '[]');
+%! assert (jsonencode (json_class_handle.empty (3, 0)), '[]');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode ({json_class_handle.empty()}), '[[]]');
+
+%% The jsonencode method of a class is called wherever the object is
+%!testif HAVE_RAPIDJSON <*69144>
+%! obj = json_class_method ();
+%! h = json_class_handle ();
+%! h.v = obj;
+%! assert (jsonencode ({obj, 5}), '["own",5]');
+%! assert (jsonencode (struct ("f", obj)), '{"f":"own"}');
+%! assert (jsonencode (h), '{"v":"own"}');
+%! assert (jsonencode (containers.Map ("k", obj)), '{"k":"own"}');
+
+%% It is called once for an array, with the options, and its text is not changed
+%!testif HAVE_RAPIDJSON <*69144>
+%! obj = json_class_method ("args");
+%! assert (jsonencode ({obj}),
+%!         '[{"n":1,"PrettyPrint":0,"ConvertInfAndNaN":1}]');
+%! assert (jsonencode ({[obj, obj]}, "ConvertInfAndNaN", false),
+%!         '[{"n":2,"PrettyPrint":0,"ConvertInfAndNaN":0}]');
+%! assert (jsonencode ({json_class_method("[1,  2]")}), '[[1,  2]]');
+%!testif HAVE_RAPIDJSON_PRETTYWRITER <*69144>
+%! assert (jsonencode ({json_class_method("args")}, "PrettyPrint", true),
+%!         "[\n  {\"n\":1,\"PrettyPrint\":1,\"ConvertInfAndNaN\":1}\n]");
+
+%% The method may use the built-in function for its object
+%!testif HAVE_RAPIDJSON <*69144>
+%! obj = json_class_builtin ();
+%! assert (jsonencode (obj), '{"w":1}');
+%! assert (jsonencode ({obj}), '[{"w":1}]');
+%! assert (jsonencode ([obj, obj]), '[{"w":1},{"w":1}]');
+
+%% It must return a character vector
+%!testif HAVE_RAPIDJSON <*69144>
+%! msg = "method of class 'json_class_method' must return a character vector";
+%! fail ("jsonencode ({json_class_method(42)})", msg);
+%! fail ("jsonencode ({json_class_method('')})", msg);
+%! fail ("jsonencode ({json_class_method(char (zeros (1, 0)))})", msg);
+%! fail ("jsonencode ({json_class_method(['ab'; 'cd'])})", msg);
+%! fail ('jsonencode ({json_class_method("a\0b")})',
+%!       "method of class 'json_class_method' returned a null character");
+
+%% Members of enumeration classes are encoded as their names
+%!testif HAVE_RAPIDJSON <*69144>
+%! red = json_class_enum.Red;
+%! green = json_class_enum.Green;
+%! assert (jsonencode (red), '"Red"');
+%! assert (jsonencode ({red}), '["Red"]');
+%! assert (jsonencode ([red, green]), '["Red","Green"]');
+%! assert (jsonencode ([red, green; green, red]),
+%!         '[["Red","Green"],["Green","Red"]]');
+%! assert (jsonencode (json_class_int_enum.High), '"High"');
+%! assert (jsonencode ({json_class_int_enum.Low}), '["Low"]');
+
+%% An object that contains itself is an error, but one that is used twice or
+%% that equals another one is not
+%!testif HAVE_RAPIDJSON <*69144>
+%! a = json_class_handle ();
+%! b = json_class_handle ();
+%! a.v = {b, b};
+%! assert (jsonencode (a), '{"v":[{"v":0},{"v":0}]}');
+%! b.v = struct ("f", a);
+%! msg = "object of class 'json_class_handle' contains itself";
+%! fail ("jsonencode (a)", msg);
+%! fail ("jsonencode ({b})", msg);
+%! a.v = [];
+%! m = containers.Map ();
+%! m("self") = m;
+%! fail ("jsonencode (m)", "object of class 'containers.Map' contains itself");
+%! m.remove ("self");
+
+%% Also if the jsonencode method of a class is called in between
+%!testif HAVE_RAPIDJSON <*69144>
+%! a = json_class_builtin ();
+%! b = json_class_handle ();
+%! a.v = b;
+%! b.v = a;
+%! msg = "object of class 'json_class_builtin' contains itself";
+%! fail ("jsonencode (a)", msg);
+%! fail ("jsonencode ({a})", msg);
+%! b.v = 5;
+%! assert (jsonencode ({a}), '[{"w":{"w":5}}]');
+%!testif HAVE_RAPIDJSON <*69144>
+%! fail ("jsonencode (json_class_endless ())", "more than 1000 nested objects");
+
+%% The keys of containers.Map objects must be character vectors
+%!testif HAVE_RAPIDJSON <*69144>
+%! msg = "keys of a containers.Map object must be character vectors";
+%! fail ("jsonencode (containers.Map (1, 'x'))", msg);
+%! fail ("jsonencode ({containers.Map(uint8 (3), 'x')})", msg);
+%! assert (jsonencode (containers.Map ()), "{}");
+
+%% The fields of an old-style object are encoded, and its method is called
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode (json_old_class ()), '{"a":1,"b":2}');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode ({json_old_class()}), '[{"a":1,"b":2}]');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode ([json_old_class(), json_old_class()]),
+%!         '[{"a":1,"b":2},{"a":1,"b":2}]');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode (json_old_class_method ()), '"own"');
+%!testif HAVE_RAPIDJSON <*69144>
+%! assert (jsonencode ({json_old_class_method()}), '["own"]');

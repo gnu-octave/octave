@@ -40,6 +40,7 @@
 #  include "config.h"
 #endif
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 
@@ -53,8 +54,11 @@
 #include "file-ops.h"
 #include "file-stat.h"
 #include "oct-env.h"
+#include "oct-string.h"
 #include "oct-time.h"
 #include "quit.h"
+#include "unistr-wrappers.h"
+#include "uniwidth-wrappers.h"
 
 #include "Cell.h"
 #include "anon-fcn-validator.h"
@@ -684,7 +688,7 @@ anon_fcn_handle : '@' param_list anon_fcn_begin expression
 
                     $$ = nullptr;
 
-                    parser.bison_error ("anonymous function bodies must be single expressions");
+                    yyerror (parser, "anonymous function bodies must be single expressions");
                     YYABORT;
                   }
                 ;
@@ -1310,7 +1314,7 @@ param_list      : param_list_beg param_list1 param_list_end
 
                     $$ = nullptr;
 
-                    parser.bison_error ("invalid parameter list");
+                    yyerror (parser, "invalid parameter list");
                     YYABORT;
                   }
                 ;
@@ -2258,7 +2262,14 @@ opt_sep         : // empty
 static void
 yyerror (octave::base_parser& parser, const char *s)
 {
-  parser.bison_error (s);
+  // A lexical error in the middle of a statement reaches Bison as an
+  // unexpected token.  Preserve the diagnostic supplied by the lexer.
+  const octave::token *tok = parser.get_lexer ().previous_token ();
+
+  if (tok && tok->token_is (LEXICAL_ERROR))
+    parser.bison_error (tok->text ());
+  else
+    parser.bison_error (s);
 }
 
 OCTAVE_BEGIN_NAMESPACE(octave)
@@ -5197,6 +5208,48 @@ base_parser::bison_error (const std::string& str)
   bison_error (str, m_lexer.m_filepos);
 }
 
+// The lexer counts bytes in the original input.  Align the caret with
+// the displayed text, preserving tabs so the terminal expands them.
+static std::string
+caret_padding (const std::string& line, int column)
+{
+  std::string padding;
+  const uint8_t *bytes = reinterpret_cast<const uint8_t *> (line.c_str ());
+  std::size_t end = column > 0 ? column - 1 : 0;
+
+  for (std::size_t i = 0; i < line.size () && i < end; )
+    {
+      if (bytes[i] < 0x80)
+        {
+          padding += (line[i] == '\t' ? '\t' : ' ');
+          i++;
+          continue;
+        }
+
+      uint32_t uc;
+      int n = octave_u8_strmbtouc_wrapper (&uc, bytes + i);
+
+      if (n < 0)
+        {
+          // Match u8_validate's replacement of each invalid byte.
+          padding += ' ';
+          i++;
+        }
+      else
+        {
+          if (i + n > end)
+            break;
+
+          int width = octave_uc_width_wrapper (uc, "UTF-8");
+          if (width > 0)
+            padding.append (width, ' ');
+          i += n;
+        }
+    }
+
+  return padding;
+}
+
 void
 base_parser::bison_error (const std::string& str, const filepos& pos)
 {
@@ -5233,20 +5286,22 @@ base_parser::bison_error (const std::string& str, const filepos& pos)
           // buffers in lex.ll.
           std::size_t len = curr_line.length ();
 
-          if (curr_line[len-1] == '\n')
-            curr_line.resize (len-1);
-
-          // Print the line, maybe with a pointer near the error token.
-          output_buf << ">>> " << curr_line << "\n";
+          while (! curr_line.empty ()
+                 && (curr_line.back () == '\n' || curr_line.back () == '\r'))
+            curr_line.pop_back ();
 
           if (err_col == 0)
             err_col = len;
 
-          output_buf << "    ";  // spacing to account for ">>> "
-          for (int i = 0; i < err_col - 1; i++)
-            output_buf << (curr_line[i] == '\t' ? "\t" : " ");
+          std::string padding = caret_padding (curr_line, err_col);
 
-          output_buf << "^" << "\n";
+          // Input from eval may contain invalid UTF-8.  Keep the source
+          // excerpt in the diagnostic valid even in that case.
+          string::u8_validate ("bison_error", curr_line);
+
+          // Print the line, maybe with a pointer near the error token.
+          output_buf << ">>> " << curr_line << "\n"
+                     << "    " << padding << "^\n";
         }
 
     }

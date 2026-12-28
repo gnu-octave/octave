@@ -1643,7 +1643,7 @@ class eval_string_reader : public base_reader
 public:
 
   eval_string_reader (interpreter& interp, const std::string& str)
-    : base_reader (interp), m_eval_string (str)
+    : base_reader (interp), m_eval_string (str), m_offset (0)
   { }
 
   std::string get_input (const std::string& prompt, bool& eof);
@@ -1655,6 +1655,9 @@ public:
 private:
 
   std::string m_eval_string;
+
+  // Start of the next line in m_eval_string.
+  std::size_t m_offset;
 
   static const std::string s_in_src;
 };
@@ -1826,20 +1829,25 @@ eval_string_reader::get_input (const std::string& /*prompt*/, bool& eof)
 {
   octave_quit ();
 
-  eof = false;
+  // Return one line at a time, as for files, so that the lexer's current
+  // input line is the one to show in error messages.
 
-  std::string retval;
+  eof = (m_offset >= m_eval_string.length ());
 
-  retval = m_eval_string;
+  if (eof)
+    return "";
 
-  // Clear the eval string so that the next call will return
-  // an empty character string with EOF = true.
-  m_eval_string = "";
+  std::size_t start = m_offset;
+  std::size_t eol = m_eval_string.find_first_of ("\r\n", start);
 
-  if (retval.empty ())
-    eof = true;
+  if (eol == std::string::npos)
+    m_offset = m_eval_string.length ();
+  else if (m_eval_string.compare (eol, 2, "\r\n") == 0)
+    m_offset = eol + 2;
+  else
+    m_offset = eol + 1;
 
-  return retval;
+  return m_eval_string.substr (start, m_offset - start);
 }
 
 DEFMETHOD (input, interp, args, nargout,

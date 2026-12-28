@@ -93,10 +93,12 @@ and after the nested call.
 %{
 
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
 #include <charconv>
+#include <iomanip>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -108,6 +110,7 @@ and after the nested call.
 #include "oct-string.h"
 #include "quit.h"
 #include "unistd-wrappers.h"
+#include "unistr-wrappers.h"
 
 // These would be alphabetical, but oct-parse.h must be included before
 // oct-gperf.h and oct-parse.h must be included after token.h and the tree
@@ -395,6 +398,7 @@ HEXADECIMAL_NUMBER ({HEXADECIMAL_BITS}|{HEXADECIMAL_BITS}{SIZE_SUFFIX})
 
 ANY_EXCEPT_NL [^\r\n]
 ANY_INCLUDING_NL (.|{NL})
+UTF8_CONT [\x80-\xbf]
 
 %%
 
@@ -1867,14 +1871,18 @@ ANY_INCLUDING_NL (.|{NL})
   }
 
 %{
-// Unrecognized input.  If the previous token may be a command and is
-// followed by a space, parse the remainder of this statement as a
-// command-style function call.  Otherwise, unrecognized input is a
-// lexical error.
+// Unrecognized input.  If the previous token may be a command and is followed
+// by a space, parse the remainder of this statement as a command-style
+// function call.  Otherwise, unrecognized input is a lexical error.  Match a
+// whole UTF-8 character so we can decode it for the diagnostic, even across a
+// flex buffer boundary.
 %}
 
+[\xc2-\xdf]{UTF8_CONT}    |
+[\xe0-\xef]{UTF8_CONT}{2} |
+[\xf0-\xf4]{UTF8_CONT}{3} |
 . {
-    curr_lexer->lexer_debug (".");
+    curr_lexer->lexer_debug ("unrecognized input");
 
     // Check for possible command syntax before doing any other operations
     // that may modify the input buffer.
@@ -1885,28 +1893,29 @@ ANY_INCLUDING_NL (.|{NL})
         yyless (0);
         curr_lexer->push_start_state (COMMAND_START);
       }
+    else if (yytext[0] == '\001')
+      return -1;  // End-of-buffer marker from the push lexer.
     else
       {
-        curr_lexer->xunput (yytext[0]);
+        const uint8_t *bytes = reinterpret_cast<const uint8_t *> (yytext);
+        unsigned int c = bytes[0];
+        uint32_t uc;
+        std::ostringstream buf;
 
-        int c = curr_lexer->text_yyinput ();
-
-        if (c == 1)
-          return -1;
-        else if (c == EOF)
-          return curr_lexer->handle_end_of_input ();
+        if (c < 0x80)
+          buf << "invalid character '" << octave::undo_string_escape (yytext[0])
+              << "' (ASCII " << c << ")";
+        else if (octave_u8_strmbtouc_wrapper (&uc, bytes) > 0)
+          buf << "invalid character '" << yytext << "' (U+"
+              << std::uppercase << std::hex << std::setfill ('0')
+              << std::setw (4) << uc << ")";
         else
-          {
-            std::ostringstream buf;
+          buf << "invalid UTF-8 sequence starting with 0x"
+              << std::uppercase << std::hex << c;
 
-            buf << "invalid character '"
-                << octave::undo_string_escape (static_cast<char> (c))
-                << "' (ASCII " << c << ")";
-
-            curr_lexer->update_token_positions (yyleng);
-
-            return curr_lexer->syntax_error (buf.str ());
-          }
+        // Keep the error caret on the first byte of the character.
+        curr_lexer->update_token_positions (1);
+        return curr_lexer->syntax_error (buf.str ());
       }
   }
 
@@ -2731,6 +2740,19 @@ base_lexer::inside_any_object_index ()
   return retval;
 }
 
+// Cache each line of a function defined at the prompt or by eval with
+// a single terminating newline so debugger line numbers match the source.
+static void
+append_function_line (std::string& text, const std::string& line)
+{
+  if (! line.empty ())
+    {
+      text += line;
+      if (line.back () != '\n')
+        text += '\n';
+    }
+}
+
 token *
 base_lexer::make_keyword_token (const std::string& s)
 {
@@ -2922,23 +2944,21 @@ base_lexer::make_keyword_token (const std::string& s)
           m_reading_script_file = false;
         }
 
-      // FIXME: should we be asking directly whether input is coming from an
-      // eval string instead of that it is not coming from a file?
       if (! (m_reading_fcn_file || m_reading_script_file
              || m_reading_classdef_file))
         {
-          // Input must be coming from the terminal or stdin?
+          // Drop the text of a previous function in the same statement.
+          if (! m_buffer_function_text)
+            m_function_text.clear ();
+
           m_buffer_function_text = true;
-          m_function_text += (m_current_input_line + "\n");
+          append_function_line (m_function_text, m_current_input_line);
 
-          // FIXME: do we need to save and restore the file position
-          // or just reset the line number here?  The goal is to
-          // track line info for command-line functions relative
-          // to the function keyword.  Should we really be setting
-          // the line and column info to (1, 1) here?
-
-          m_filepos = filepos (1, 1);
-          update_token_positions (slen);
+          // Line numbers are relative to the start of the cached function.
+          // The first line retains its original indentation.
+          m_filepos.line (1);
+          m_tok_beg.line (1);
+          m_tok_end.line (1);
         }
       break;
 
@@ -3756,6 +3776,22 @@ base_lexer::syntax_error (const std::string& msg, const filepos& beg_pos,
   return count_token_internal (tok->token_id ());
 }
 
+/*
+%!test
+%! try
+%!   eval ("Прив");
+%! catch err
+%! end_try_catch
+%! assert (err.message, "invalid character 'П' (U+041F)\n\n>>> Прив\n    ^");
+
+%!error <invalid character '\$' \(ASCII 36\)> eval ("$")
+%!error <invalid character '日' \(U\+65E5\)> eval ("日")
+%!error <invalid character '😀' \(U\+1F600\)> eval ("😀")
+%!error <invalid UTF-8 sequence starting with 0xD0> eval (char (208))
+
+%!assert (evalc ("disp Прив"), "Прив\n")
+*/
+
 void
 base_lexer::push_token (token *tok)
 {
@@ -4168,21 +4204,8 @@ lexer::fill_flex_buffer (char *buf, unsigned max_size)
 
       m_input_buf.fill (m_current_input_line, eof);
 
-      // Attempt to capture text for functions defined on the command line.
-      //
-      // FIXME: the handling of newline here seems a bit clumsy.
-      //
-      // See also comments in push_lexer::append_input.
-
       if (m_buffer_function_text)
-        {
-          if (! m_current_input_line.empty ())
-          {
-            m_function_text += m_current_input_line;
-            if (m_current_input_line.back () != '\n')
-              m_function_text += '\n';
-          }
-        }
+        append_function_line (m_function_text, m_current_input_line);
     }
 
   if (! m_input_buf.empty ())
@@ -4215,6 +4238,9 @@ push_lexer::append_input (const std::string& input, bool eof)
 
   m_input_buf.fill (input, eof);
   m_current_input_line = input;
+
+  if (m_buffer_function_text)
+    append_function_line (m_function_text, m_current_input_line);
 }
 
 int

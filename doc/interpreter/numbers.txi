@@ -270,21 +270,20 @@ expression
 @end example
 
 @noindent
-produces the error message
+produces the following error because the space before the quote makes it the
+start of a character string, and there is no closing quote.
 
 @example
 @group
-parse error:
-
-  syntax error
+error: unterminated character string constant
 
 >>> [ 1 a ' ]
-              ^
+             ^
 @end group
 @end example
 
 @noindent
-because not doing so would cause trouble when parsing the valid expression
+This rule allows a character string to follow a variable in a matrix, as in
 
 @example
 [ a 'foo' ]

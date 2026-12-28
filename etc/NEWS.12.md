@@ -126,6 +126,17 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   written by earlier versions as `[]`, with a warning.  The warning ID is
   "Octave:load:java-unsupported" if disabling the warning is desired.
 
+* Parse errors now name an unexpected character that is not ASCII, along with
+  its Unicode code point.  The caret that marks the position of the error is
+  also aligned correctly when such characters precede it on the line.
+
+* Parse errors in a string of several lines passed to `eval` now show the line
+  with the error and a caret, exactly as for code typed at the prompt.  Code
+  that compares the text of parse error messages may need to be updated.
+
+* `echo` now displays the body of functions defined at the prompt, where it
+  previously displayed empty lines.
+
 ### Graphical User Interface
 
 * The GUI now uses a new terminal widget in the Command Window by default if

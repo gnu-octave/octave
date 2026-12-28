@@ -615,16 +615,17 @@ i =
 @end group
 @end example
 
-When using the @code{~} placeholder, commas---not whitespace---must be used
-to separate output arguments.  Otherwise, the interpreter will view @code{~} as
-the logical not operator.
+When using the @code{~} placeholder, separate output arguments with commas.
+Without the comma in @code{[~, i]}, Octave interprets @code{~ i} as the logical
+negation of @code{i}.
 
 @example
 @group
 [~ i] = sort (x)
-error: parse error:
+error: invalid left hand side of assignment
 
-  invalid left hand side of assignment
+>>> [~ i] = sort (x)
+          ^
 @end group
 @end example
 

@@ -365,3 +365,75 @@
 %! fail ("i:5", "warning", "imaginary part of complex colon arguments is ignored");
 %! fail ("1:5*i", "warning", "imaginary part of complex colon arguments is ignored");
 %! fail ("1:i:5", "warning", "imaginary part of complex colon arguments is ignored");
+
+## Preserve the lexer diagnostic when an invalid token occurs within
+## a statement or a block.
+%!error <invalid character 'П' \(U\+041F\)> eval ("x = П")
+%!error <invalid character '“' \(U\+201C\)> eval ("disp (“hi”)")
+%!error <invalid character 'П' \(U\+041F\)> eval ("f = @(x) x + П")
+%!error <invalid character 'П' \(U\+041F\)> eval ("f = @(П) 1")
+%!error <anonymous function bodies must be single expressions>
+%! eval ("f = @(x) x + ;");
+%!error <invalid parameter list> eval ("f = @(1) x")
+%!error <unterminated character string constant> eval ("x = 'abc")
+%!error <syntax error> eval ("x = ;")
+
+%!function msg = parse_error_message (code)
+%!  try
+%!    eval (code);
+%!  catch err
+%!    msg = err.message;
+%!  end_try_catch
+%!endfunction
+
+%!test
+%! for nl = {"\n", "\r\n", "\r"}
+%!   msg = parse_error_message (["if true" nl{1} "  Прив" nl{1} "endif"]);
+%!   assert (msg, "invalid character 'П' (U+041F)\n\n>>>   Прив\n      ^");
+%! endfor
+
+## Show the offending input line even when the lexer has reset its
+## line number at a function definition or a new statement.
+%!test
+%! for code = {"% doc\nfunction f ()\n x = 1;\n y = П;\nend", ...
+%!             "x = 1;\n y = П;\nz = 2;"}
+%!   msg = parse_error_message (code{1});
+%!   assert (msg, "invalid character 'П' (U+041F)\n\n>>>  y = П;\n         ^");
+%! endfor
+%! msg = parse_error_message ("x = [1 2\n\n3 4\n5 П\n6 7];");
+%! assert (endsWith (msg, ">>> 5 П\n      ^"));
+%! msg = parse_error_message ("% doc\n   function f (П)\nend");
+%! assert (endsWith (msg, [">>>    function f (П)\n" blanks(19) "^"]));
+%! msg = parse_error_message ("if true\n x = 1 +\n y = 2;\nend");
+%! assert (msg, "syntax error\n\n>>>  x = 1 +\n            ^");
+
+## A byte position inside a multibyte character points to its first column.
+%!test
+%! for ch = {"é", "日", "😀"}
+%!   msg = parse_error_message (["x = '" ch{1}]);
+%!   assert (endsWith (msg, [">>> x = '" ch{1} "\n         ^"]));
+%! endfor
+
+## Align the caret with the displayed text before the invalid token.
+%!test
+%! for str = {"é", ["e" char([204 129])]}  # precomposed and combining acute
+%!   msg = parse_error_message (["x = '" str{1} "'; П"]);
+%!   assert (endsWith (msg, ["\n" blanks(13) "^"]));
+%! endfor
+%! msg = parse_error_message ("x = '日本'; П");
+%! assert (endsWith (msg, ["\n" blanks(16) "^"]));
+%! msg = parse_error_message (["x = '" char(255) "';\tП"]);
+%! assert (endsWith (msg, [">>> x = '�';\tП\n" blanks(12) "\t^"]));
+
+## Echo and the debugger use the same cached source lines.  The second
+## function in a statement must have its own copy starting at line 1.
+%!test
+%! first = "function __first__ (), a = 1; end";
+%! second = "function __second__ ()\n  b = 2;\nend";
+%! for code = {["if true\n" first "\n" second "\nend"], [first ", " second]}
+%!   eval (code{1});
+%!   str = evalc ("echo on all; __second__ (); echo off all;");
+%!   clear __first__ __second__
+%!   lines = strsplit (str, "\n");
+%!   assert (endsWith (lines{2}, "b = 2;"));
+%! endfor

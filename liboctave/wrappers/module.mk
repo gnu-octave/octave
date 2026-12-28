@@ -40,6 +40,7 @@ NOINSTALL_WRAPPERS_INC = \
   %reldir%/unictype-wrappers.h \
   %reldir%/unistd-wrappers.h \
   %reldir%/unistr-wrappers.h \
+  %reldir%/uniwidth-wrappers.h \
   %reldir%/unsetenv-wrapper.h \
   %reldir%/vasprintf-wrapper.h \
   %reldir%/wait-for-input.h \
@@ -88,6 +89,7 @@ WRAPPERS_SRC = \
   %reldir%/unictype-wrappers.c \
   %reldir%/unistd-wrappers.c \
   %reldir%/unistr-wrappers.c \
+  %reldir%/uniwidth-wrappers.c \
   %reldir%/unsetenv-wrapper.c \
   %reldir%/vasprintf-wrapper.c \
   %reldir%/wait-for-input.c \

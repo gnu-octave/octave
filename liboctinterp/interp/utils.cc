@@ -32,6 +32,7 @@
 #include <fstream>
 #include <ostream>
 #include <string>
+#include <vector>
 
 #include "dir-ops.h"
 #include "file-ops.h"
@@ -289,6 +290,208 @@ For more documentation, see @code{matlab.lang.makeValidName}.
   else
     error ("makeValidName: STR must be a string or cellstr");
 }
+
+octave_value_list
+parse_kwargs (const octave_value_list& args,
+              const std::vector<std::string>& names,
+              octave_value_list& values)
+{
+  octave_idx_type nargs = args.length ();
+  octave_idx_type n = names.size ();
+
+  std::list<octave_value> rest;
+
+  octave_idx_type i = 0;
+  while (i < nargs)
+    {
+      // A name in the last position has no value.
+      octave_idx_type k = n;
+      if (i + 1 < nargs && args(i).is_string () && args(i).ndims () == 2
+          && args(i).rows () == 1)
+        {
+          std::string name = args(i).string_value ();
+
+          k = 0;
+          while (k < n && ! string::strcmpi (name, names[k]))
+            k++;
+        }
+
+      if (k < n)
+        {
+          values(k) = args(i+1);
+          i += 2;
+        }
+      else
+        {
+          rest.push_back (args(i));
+          i++;
+        }
+    }
+
+  return octave_value_list (rest);
+}
+
+DEFUN (parse_kwargs, args, nargout,
+       doc: /* -*- texinfo -*-
+@deftypefn  {} {[@var{val1}, @dots{}, @var{valN}] =} parse_kwargs (@var{names}, @var{defaults}, @var{args})
+@deftypefnx {} {[@var{val1}, @dots{}, @var{valN}, @var{rest}] =} parse_kwargs (@var{names}, @var{defaults}, @var{args})
+Extract the values of optional name/value arguments, also known as keyword
+arguments, from an argument list.
+
+@var{names} is a cell array of strings with the names of the N options, and
+@var{defaults} is a cell array with their N default values.  @var{args} is a
+cell array of arguments, usually @code{varargin}.
+
+There is one output for each option, in the order of @var{names}, which is
+the value given in @var{args} or else the default value.  The optional output
+@var{rest} is a column cell array with the arguments that are neither the
+name nor the value of an option, such as positional arguments and unknown
+options.
+
+The list @var{args} is read from first to last.  The argument after the name
+of an option is always its value, and the case of names is ignored.  If an
+option is given more than once, the last value is used.  A name in the last
+position has no value and is returned in @var{rest}.
+
+Any other text that matches one of @var{names} is taken as the name of that
+option, even if it is a positional argument or the value of an option that is
+not in @var{names}.
+
+Example:
+
+@example
+@group
+function y = fcn (x, varargin)
+  names = @{"Scale", "Method"@};
+  defaults = @{1, "linear"@};
+  [scale, method, rest] = parse_kwargs (names, defaults, varargin);
+  if (! isempty (rest))
+    error ("fcn: invalid optional argument");
+  endif
+  @dots{}
+endfunction
+@end group
+@end example
+
+@seealso{inputParser, parseparams, varargin}
+@end deftypefn */)
+{
+  if (args.length () != 3)
+    print_usage ();
+
+  if (! args(0).iscellstr ())
+    error ("parse_kwargs: NAMES must be a cell array of strings");
+  if (! args(1).iscell ())
+    error ("parse_kwargs: DEFAULTS must be a cell array");
+  if (args(0).numel () != args(1).numel ())
+    error ("parse_kwargs: NAMES and DEFAULTS must have the same number of elements");
+  if (! args(2).iscell ())
+    error ("parse_kwargs: ARGS must be a cell array");
+
+  octave_idx_type n = args(0).numel ();
+
+  if (nargout < n || nargout > n + 1)
+    error ("parse_kwargs: there must be one output for each of NAMES, and optionally REST");
+
+  const Array<std::string> names = args(0).cellstr_value ();
+
+  octave_value_list retval (args(1).cell_value ());
+
+  octave_value_list rest
+    = parse_kwargs (octave_value_list (args(2).cell_value ()),
+                    std::vector<std::string> (names.data (),
+                                              names.data () + n),
+                    retval);
+
+  if (nargout > n)
+    retval(n) = Cell (rest).reshape (dim_vector (rest.length (), 1));
+
+  return retval;
+}
+
+/*
+%!shared names, defaults
+%! names = {"A", "B", "C"};
+%! defaults = {{3}, [1, 2], "text"};
+
+%!test
+%! [a, b, c] = parse_kwargs (names, defaults, {"A", 5});
+%! assert (a, 5);
+%! assert (b, [1, 2]);
+%! assert (c, "text");
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {});
+%! assert (a, {3});
+%! assert (b, [1, 2]);
+%! assert (c, "text");
+%! assert (rest, cell (0, 1));
+
+## Names in any case and any order.
+%!test
+%! [a, b, c] = parse_kwargs (names, defaults, {"C", "test", "a", 5, "B", 1});
+%! assert (a, 5);
+%! assert (b, 1);
+%! assert (c, "test");
+
+## The last value is used.
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {"A", 5, "a", 9, "A", 7});
+%! assert (a, 7);
+%! assert (rest, cell (0, 1));
+
+## Positional arguments and unknown options are returned.
+%!test
+%! args = {4, "linear", "B", 1, "D", 5};
+%! [a, b, c, rest] = parse_kwargs (names, defaults, args);
+%! assert (a, {3});
+%! assert (b, 1);
+%! assert (rest, {4; "linear"; "D"; 5});
+
+## The value of an option may be the name of another.
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {"A", "B", "C", 6});
+%! assert (a, "B");
+%! assert (b, [1, 2]);
+%! assert (c, 6);
+%! assert (rest, cell (0, 1));
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {"A", "B", "D", 6});
+%! assert (a, "B");
+%! assert (b, [1, 2]);
+%! assert (rest, {"D"; 6});
+
+## An argument after the last pair, and a name without a value.
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {"A", "some", 10});
+%! assert (a, "some");
+%! assert (rest, {10});
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {"D", "A"});
+%! assert (a, {3});
+%! assert (rest, {"D"; "A"});
+
+## A char matrix is not a name.
+%!test
+%! [a, b, c, rest] = parse_kwargs (names, defaults, {["A"; "B"], 1});
+%! assert (a, {3});
+%! assert (rest, {["A"; "B"]; 1});
+
+## Test input validation
+%!error <Invalid call> parse_kwargs ()
+%!error <Invalid call> parse_kwargs ({"A"}, {1})
+%!error <NAMES must be a cell array of strings>
+%! a = parse_kwargs ([1, 2, 3], {1}, {});
+%!error <DEFAULTS must be a cell array>
+%! a = parse_kwargs ({"A"}, 1, {});
+%!error <NAMES and DEFAULTS must have the same number of elements>
+%! [a, b] = parse_kwargs ({"A", "B"}, {1}, {});
+%!error <ARGS must be a cell array>
+%! a = parse_kwargs ({"A"}, {1}, 1);
+%!error <there must be one output for each of NAMES>
+%! a = parse_kwargs ({"A", "B"}, {1, 2}, {});
+%!error <there must be one output for each of NAMES>
+%! [a, b, c] = parse_kwargs ({"A"}, {1}, {});
+*/
 
 // Return TRUE if F and G are both names for the same file.
 

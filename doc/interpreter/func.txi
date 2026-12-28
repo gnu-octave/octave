@@ -812,6 +812,12 @@ checking for functions.
 
 @DOCSTRING(inputParser)
 
+For functions that only need the values of their name/value options, with
+defaults for the ones not given, @code{parse_kwargs} is simpler and faster.  It
+does not validate the values.
+
+@DOCSTRING(parse_kwargs)
+
 @node Function Files
 @section Function Files
 @cindex function file

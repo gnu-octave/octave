@@ -33,6 +33,7 @@
 #include <iosfwd>
 #include <string>
 #include <list>
+#include <vector>
 
 #include "dMatrix.h"
 #include "lo-utils.h"
@@ -102,6 +103,30 @@ private:
 
 extern OCTINTERP_API bool
 make_valid_name (std::string& str, const make_valid_name_options& options);
+
+//! Extract the values of name/value options from an argument list.
+//!
+//! The list is read from first to last.  The argument after the name of an
+//! option is always its value, and the case of names is ignored.  If an option
+//! is given more than once, the last value is used.
+//!
+//! @code{.cc}
+//! octave_value_list values = ovl (true, false);
+//! octave_value_list rest
+//!   = parse_kwargs (args, {"ConvertInfAndNaN", "PrettyPrint"}, values);
+//! @endcode
+//!
+//! @param args argument list
+//! @param names names of the options
+//! @param values default value of each option, replaced by the value in
+//!               @p args if there is one
+//!
+//! @return the arguments that are neither the name nor the value of an option.
+
+extern OCTINTERP_API octave_value_list
+parse_kwargs (const octave_value_list& args,
+              const std::vector<std::string>& names,
+              octave_value_list& values);
 
 extern OCTINTERP_API int almost_match (const std::string& std,
                                        const std::string& s,

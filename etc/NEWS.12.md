@@ -328,6 +328,7 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * `isenum`
 * `ismissing`
 * `makima`
+* `parse_kwargs`
 * `rmmissing`
 * `standardizeMissing`
 

@@ -39,6 +39,29 @@
 %! assert (isequal (jsondecode ('123.45'), 123.45));
 %! assert (isequal (jsondecode ('"hello there"'), 'hello there'));
 
+%% Numbers are decoded to the nearest double
+%!testif HAVE_RAPIDJSON <*69148>
+%! assert (isequal (jsondecode ('0.42451918914251396'), 0.42451918914251396));
+%! exp  = [(1:1000)' / 1003; 1.1 .^ (-5000:50:5000)'];
+%! json = ['[0', sprintf(',%.17g', exp), ']'];
+%! obs  = jsondecode (json);
+%! assert (isequal (obs, [0; exp]));
+
+%% Numbers with many digits that are too small for a double
+%!testif HAVE_RAPIDJSON <*69148>
+%! json = '[5.62784745499322e-336, -3.2924698271344816e-337, 1e-400]';
+%! obs  = jsondecode (json);
+%! assert (isequal (obs, [0; 0; 0]));
+
+%% The sign of zero is kept
+%!testif HAVE_RAPIDJSON
+%! assert (isequal (1 ./ jsondecode ('[0, -0, -0.0]'), [Inf; -Inf; -Inf]));
+
+%% Infinity and NaN, not enclosed in quotes
+%!testif HAVE_RAPIDJSON
+%! obs  = jsondecode ('[Infinity, -Infinity, NaN, Inf]');
+%! assert (isequaln (obs, [Inf; -Inf; NaN; Inf]));
+
 %%% Test 3: Decode Array of Booleans, Numbers, and Strings values
 
 %% vectors are always rendered as column vectors

@@ -27,6 +27,8 @@
 #  include "config.h"
 #endif
 
+#include <cmath>
+
 #include "defun.h"
 #include "error.h"
 #include "errwarn.h"
@@ -37,46 +39,40 @@
 #if defined (HAVE_RAPIDJSON)
 #  include <rapidjson/document.h>
 #  include <rapidjson/error/en.h>
+#  include <rapidjson/reader.h>
 #endif
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 #if defined (HAVE_RAPIDJSON)
 
+//! JSON document that converts the text of numbers to double by itself.
+//!
+//! By default, RapidJSON does not always find the nearest double.  With
+//! @c kParseFullPrecisionFlag it does, but version 1.1.0 then crashes for some
+//! numbers that are too small for a double.
+
+class json_document : public rapidjson::Document
+{
+public:
+
+  // Called for every number because of kParseNumbersAsStringsFlag.
+  bool RawNumber (const char *str, rapidjson::SizeType len, bool)
+  {
+    double val = 0;
+    string::parse_double (str, str + len, val);
+
+    // Stop at a number that is too large, but accept "Inf" and "Infinity".
+    if (std::isinf (val) && str[len-1] >= '0' && str[len-1] <= '9')
+      return false;
+
+    return Double (val);
+  }
+};
+
 static octave_value
 decode (const rapidjson::Value& val,
         const octave::make_valid_name_options *options);
-
-//! Decodes a numerical JSON value into a scalar number.
-//!
-//! @param val JSON value that is guaranteed to be a numerical value.
-//!
-//! @return @ref octave_value that contains the numerical value of @p val.
-//!
-//! @b Example:
-//!
-//! @code{.cc}
-//! rapidjson::Document d;
-//! d.Parse ("123");
-//! octave_value num = decode_number (d);
-//! @endcode
-
-static octave_value
-decode_number (const rapidjson::Value& val)
-{
-  if (val.IsUint ())
-    return octave_value (val.GetUint ());
-  else if (val.IsInt ())
-    return octave_value (val.GetInt ());
-  else if (val.IsUint64 ())
-    return octave_value (val.GetUint64 ());
-  else if (val.IsInt64 ())
-    return octave_value (val.GetInt64 ());
-  else if (val.IsDouble ())
-    return octave_value (val.GetDouble ());
-  else
-    error ("jsondecode: unidentified type");
-}
 
 //! Decodes a JSON object into a scalar struct.
 //!
@@ -133,8 +129,7 @@ decode_numeric_array (const rapidjson::Value& val)
   NDArray retval (dim_vector (val.Size (), 1));
   octave_idx_type index = 0;
   for (const auto& elem : val.GetArray ())
-    retval(index++) = elem.IsNull () ? octave_NaN
-                      : decode_number (elem).double_value ();
+    retval(index++) = elem.IsNull () ? octave_NaN : elem.GetDouble ();
   return retval;
 }
 
@@ -468,7 +463,7 @@ decode (const rapidjson::Value& val,
   if (val.IsBool ())
     return val.GetBool ();
   else if (val.IsNumber ())
-    return decode_number (val);
+    return val.GetDouble ();
   else if (val.IsString ())
     return val.GetString ();
   else if (val.IsObject ())
@@ -617,18 +612,36 @@ jsondecode ('@{"1": "one", "2": "two"@}', 'Prefix', 'm_')
     error ("jsondecode: JSON_TXT must be a character string");
 
   std::string json = args(0).string_value ();
-  rapidjson::Document d;
+  json_document d;
   // DOM is chosen instead of SAX as SAX publishes events to a handler that
   // decides what to do depending on the event only.  This will cause a
   // problem in decoding JSON arrays as the output may be an array or a cell
   // and that doesn't only depend on the event (startArray) but also on the
   // types of the elements inside the array.
-  d.Parse<rapidjson::kParseNanAndInfFlag> (json.c_str ());
+  rapidjson::Reader reader;
+  rapidjson::StringStream stream (json.c_str ());
 
-  if (d.HasParseError ())
-    error ("jsondecode: parse error at offset %u: %s\n",
-           static_cast<unsigned int> (d.GetErrorOffset ()) + 1,
-           rapidjson::GetParseError_En (d.GetParseError ()));
+  auto parse = [&] (rapidjson::Document&)
+  {
+    return ! reader.Parse<rapidjson::kParseNanAndInfFlag
+                          | rapidjson::kParseNumbersAsStringsFlag>
+                          (stream, d).IsError ();
+  };
+
+  d.Populate (parse);
+
+  if (reader.HasParseError ())
+    {
+      rapidjson::ParseErrorCode code = reader.GetParseErrorCode ();
+
+      // RawNumber is the only function that stops the parser.
+      if (code == rapidjson::kParseErrorTermination)
+        code = rapidjson::kParseErrorNumberTooBig;
+
+      error ("jsondecode: parse error at offset %u: %s\n",
+             static_cast<unsigned int> (reader.GetErrorOffset ()) + 1,
+             rapidjson::GetParseError_En (code));
+    }
 
   return decode (d, options);
 
@@ -650,6 +663,9 @@ Functional BIST tests are located in test/json/jsondecode_BIST.tst
 %! fail ("jsondecode ('1', 2)");
 %! fail ("jsondecode (1)", "JSON_TXT must be a character string");
 %! fail ("jsondecode ('12-')", "parse error at offset 3");
+%! fail ("jsondecode ('[1, 1e400]')", "at offset 5: Number too big");
+%! fail ("jsondecode ('[1, 1.8e308]')", "at offset 5: Number too big");
+%! fail ("jsondecode ('{\"a\": -18e307}')", "at offset 7: Number too big");
 
 */
 

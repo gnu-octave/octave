@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <limits>
 #include <string>
+#include <type_traits>
 
 #include "lo-ieee.h"
 #include "mx-base.h"
@@ -9696,12 +9697,294 @@ CPU time used is nonzero.
   return ovl (usr + sys, usr, sys);
 }
 
+// True if NAME abbreviates the option OPT, in any case.
+
+static bool
+is_option_abbrev (const std::string& name, const std::string& opt)
+{
+  if (name.empty () || name.size () > opt.size ())
+    return false;
+
+  for (std::size_t i = 0; i < name.size (); i++)
+    if (std::tolower (static_cast<unsigned char> (name[i])) != opt[i])
+      return false;
+
+  return true;
+}
+
+// True if NAME abbreviates one of the options of sort and issorted.
+
+static bool
+is_sort_option (const std::string& name)
+{
+  return (is_option_abbrev (name, "missingplacement")
+          || is_option_abbrev (name, "comparisonmethod"));
+}
+
+// Parse the "MissingPlacement" and "ComparisonMethod" name/value pairs from
+// ARGS(K) on into MP, "auto", "first" or "last", and CM, "auto", "abs" or
+// "real".  The last value given for an option counts.
+
+static void
+sort_options (const octave_value_list& args, int k, const char *who,
+              std::string& mp, std::string& cm)
+{
+  mp = "auto";
+  cm = "auto";
+
+  for (; k < args.length (); k += 2)
+    {
+      std::string name = args(k).xstring_value ("%s: option name must be a string", who);
+
+      bool is_mp = is_option_abbrev (name, "missingplacement");
+
+      if (! is_mp && ! is_option_abbrev (name, "comparisonmethod"))
+        error ("%s: invalid option '%s'", who, name.c_str ());
+
+      if (k + 1 >= args.length ())
+        error ("%s: option '%s' requires a value", who,
+               is_mp ? "MissingPlacement" : "ComparisonMethod");
+
+      std::string val = (args(k+1).is_string () ? args(k+1).string_value ()
+                                                : "");
+
+      for (auto& c : val)
+        c = std::tolower (static_cast<unsigned char> (c));
+
+      if (is_mp)
+        {
+          if (val != "auto" && val != "first" && val != "last")
+            error (R"(%s: 'MissingPlacement' must be "auto", "first", or "last")", who);
+
+          mp = val;
+        }
+      else
+        {
+          if (val != "auto" && val != "abs" && val != "real")
+            error (R"(%s: 'ComparisonMethod' must be "auto", "abs", or "real")", who);
+
+          cm = val;
+        }
+    }
+}
+
+// The missing values of V: NaN in a floating-point array, and none in an
+// array of any other type.
+
+static boolNDArray
+missing_mask (const octave_value& v)
+{
+  if (v.isfloat ())
+    return v.isnan ().bool_array_value ();
+
+  return boolNDArray (v.dims (), false);
+}
+
+static bool
+any_true (const boolNDArray& a)
+{
+  for (octave_idx_type i = 0; i < a.numel (); i++)
+    if (a(i))
+      return true;
+
+  return false;
+}
+
+// Move the missing values of each vector of the sorted S along dimension DIM
+// to its start (FIRST) or end, keeping their order and that of the others,
+// and carry the sort indices SIDX along.  MISS marks the missing values of
+// the array before it was sorted.  S may hold objects, so it is reordered by
+// indexing it as the interpreter does.
+
+static void
+place_missing (octave_value& s, Array<octave_idx_type>& sidx, int dim,
+               bool first, const boolNDArray& miss)
+{
+  const dim_vector dv = s.dims ();
+
+  if (dim >= dv.ndims () || dv.numel () == 0)
+    return;
+
+  octave_idx_type n = dv(dim);
+  octave_idx_type stride = 1;
+  for (int d = 0; d < dim; d++)
+    stride *= dv(d);
+  octave_idx_type outer = dv.numel () / (stride * n);
+
+  Array<octave_idx_type> perm (dv);
+  std::vector<octave_idx_type> lead, rest;
+
+  for (octave_idx_type hi = 0; hi < outer; hi++)
+    for (octave_idx_type lo = 0; lo < stride; lo++)
+      {
+        lead.clear ();
+        rest.clear ();
+
+        for (octave_idx_type j = 0; j < n; j++)
+          {
+            octave_idx_type p = lo + (j + hi * n) * stride;
+            octave_idx_type from = lo + (sidx(p) + hi * n) * stride;
+            (miss(from) == first ? lead : rest).push_back (p);
+          }
+
+        lead.insert (lead.end (), rest.begin (), rest.end ());
+
+        for (octave_idx_type j = 0; j < n; j++)
+          perm(lo + (j + hi * n) * stride) = lead[j];
+      }
+
+  std::list<octave_value_list> idx (1, ovl (octave_value (idx_vector (perm))));
+  s = s.subsref ("(", idx).reshape (dv);
+
+  Array<octave_idx_type> sorted_idx (dv);
+  for (octave_idx_type i = 0; i < sorted_idx.numel (); i++)
+    sorted_idx(i) = sidx(perm(i));
+  sidx = sorted_idx;
+}
+
+// The linear indices of the elements that the sort indices SIDX, positions
+// along dimension DIM of an array of dimensions DV, pick out.
+
+static Array<octave_idx_type>
+linear_sort_index (const Array<octave_idx_type>& sidx, const dim_vector& dv,
+                   int dim)
+{
+  octave_idx_type n = dv(dim);
+  octave_idx_type stride = 1;
+  for (int d = 0; d < dim; d++)
+    stride *= dv(d);
+
+  Array<octave_idx_type> lin (dv);
+  octave_idx_type outer = (lin.numel () == 0 ? 0 : lin.numel () / (stride * n));
+
+  const octave_idx_type *ps = sidx.data ();
+  octave_idx_type *pl = lin.rwdata ();
+
+  for (octave_idx_type hi = 0; hi < outer; hi++)
+    for (octave_idx_type j = 0; j < n; j++)
+      for (octave_idx_type lo = 0; lo < stride; lo++)
+        *pl++ = lo + (*ps++ + hi * n) * stride;
+
+  return lin;
+}
+
+// The magnitude of each element of the signed integer array A, in the
+// unsigned type of the same width, where the magnitude of the most negative
+// value fits, unlike in abs.
+
+template <typename NDA>
+static octave_value
+int_magnitude (const NDA& a)
+{
+  using T = typename NDA::element_type::val_type;
+  using U = std::make_unsigned_t<T>;
+
+  intNDArray<octave_int<U>> m (a.dims ());
+  for (octave_idx_type i = 0; i < a.numel (); i++)
+    {
+      T x = a(i).value ();
+      U u = static_cast<U> (x);
+      m(i) = (x < 0 ? static_cast<U> (-u) : u);
+    }
+
+  return octave_value (m);
+}
+
+// True if the comparison method CM orders the values KEY otherwise than sort
+// does by default: "abs" for real values of a signed type, "real" for complex
+// values.
+
+static bool
+method_changes_order (const octave_value& key, const std::string& cm)
+{
+  if (cm == "abs")
+    return (key.isnumeric () && ! key.iscomplex ()
+            && (key.isfloat () || key.is_int8_type () || key.is_int16_type ()
+                || key.is_int32_type () || key.is_int64_type ()));
+
+  return (cm == "real" && key.iscomplex ());
+}
+
+// Sort ARG, whose values are KEY, along dimension DIM in mode SMODE by the
+// comparison method CM, and return it with its sort indices in SIDX.  "abs"
+// orders real values by magnitude and values of equal magnitude by value, as
+// max and min do; "real" orders complex values by real part and then by
+// imaginary part.  Two stable sorts do it, the second, by the leading key, on
+// the order of the first.  The missing values are then placed as MP says.
+
+static octave_value
+sort_by_method (const octave_value& arg, const octave_value& key,
+                Array<octave_idx_type>& sidx, int dim, sortmode smode,
+                const std::string& cm, const std::string& mp)
+{
+  const dim_vector dv = arg.dims ();
+
+  octave_value lead, tie;
+
+  if (cm == "abs")
+    {
+      if (key.is_int8_type ())
+        lead = int_magnitude (key.int8_array_value ());
+      else if (key.is_int16_type ())
+        lead = int_magnitude (key.int16_array_value ());
+      else if (key.is_int32_type ())
+        lead = int_magnitude (key.int32_array_value ());
+      else if (key.is_int64_type ())
+        lead = int_magnitude (key.int64_array_value ());
+      else
+        lead = key.abs ();
+
+      tie = key;
+    }
+  else
+    {
+      lead = key.real ();
+      tie = key.imag ();
+    }
+
+  Array<octave_idx_type> sidx1;
+  tie.sort (sidx1, dim, smode);
+  Array<octave_idx_type> lin1 = linear_sort_index (sidx1, dv, dim);
+
+  Array<octave_idx_type> sidx2;
+  lead = lead.index_op (ovl (octave_value (idx_vector (lin1)))).reshape (dv);
+  lead.sort (sidx2, dim, smode);
+  Array<octave_idx_type> lin2 = linear_sort_index (sidx2, dv, dim);
+
+  sidx = Array<octave_idx_type> (dv);
+  Array<octave_idx_type> lin (dv);
+  for (octave_idx_type p = 0; p < lin.numel (); p++)
+    {
+      sidx(p) = sidx1(lin2(p));
+      lin(p) = lin1(lin2(p));
+    }
+
+  std::list<octave_value_list> idx (1, ovl (octave_value (idx_vector (lin))));
+  octave_value s = octave_value (arg).subsref ("(", idx).reshape (dv);
+
+  // Under "abs" and "auto", both sorts have already put the missing values
+  // where they belong.
+  if (key.isfloat () && (cm == "real" || mp != "auto"))
+    {
+      boolNDArray miss = missing_mask (key);
+
+      if (any_true (miss))
+        place_missing (s, sidx, dim,
+                       mp == "first" || (mp == "auto" && smode == DESCENDING),
+                       miss);
+    }
+
+  return s;
+}
+
 DEFUN (sort, args, nargout,
        doc: /* -*- texinfo -*-
 @deftypefn  {} {[@var{s}, @var{i}] =} sort (@var{x})
 @deftypefnx {} {[@var{s}, @var{i}] =} sort (@var{x}, @var{dim})
 @deftypefnx {} {[@var{s}, @var{i}] =} sort (@var{x}, @var{mode})
 @deftypefnx {} {[@var{s}, @var{i}] =} sort (@var{x}, @var{dim}, @var{mode})
+@deftypefnx {} {[@var{s}, @var{i}] =} sort (@dots{}, "MissingPlacement", @var{mp})
+@deftypefnx {} {[@var{s}, @var{i}] =} sort (@dots{}, "ComparisonMethod", @var{cm})
 Return a copy of @var{x} with the elements arranged in increasing order.
 
 For matrices, @code{sort} orders the elements within columns
@@ -9754,12 +10037,26 @@ sort ([1+i; 1; 1-i])
 @end group
 @end example
 
-NaN values are treated as being greater than any other value and are sorted
-to the end of the list.
+The option @qcode{"ComparisonMethod"} specifies how values are compared, as it
+does for @code{max} and @code{min}.  With @qcode{"auto"} (default), real values
+are compared by value and complex values as above.  With @qcode{"abs"}, all
+values are compared by magnitude, and real values of equal magnitude by value,
+so @code{sort ([2, -2, 1], "ComparisonMethod", "abs")} returns
+@code{[1, -2, 2]}; the magnitude of a signed integer is exact, so
+@code{int8 (-128)} sorts after @code{int8 (127)}.  With @qcode{"real"}, complex
+values are compared by real part, and those with equal real parts by imaginary
+part.  The option has no effect on character, logical, and cell arrays.
 
-The @code{sort} function may also be used to sort strings and cell arrays
-of strings, in which case ASCII dictionary order (uppercase 'A' precedes
-lowercase 'a') of the strings is used.
+NaN values are treated as being greater than any other value and are sorted
+to the end of the list.  The option @qcode{"MissingPlacement"} specifies their
+place: @qcode{"auto"} (default), puts them last in ascending order and first in
+descending order.  The options @qcode{"first"} or @qcode{"last"} put NaN values
+in the requested location regardless of sorting order.  For arrays without NaN
+values the option has no effect.
+
+The @code{sort} function may also be used to sort strings and cell arrays of
+strings, in which case ASCII dictionary order (uppercase 'A' precedes lowercase
+'a') of the strings is used.
 
 The sorting algorithm depends on the input type and whether sort indices are
 requested.
@@ -9768,45 +10065,38 @@ requested.
 {
   int nargin = args.length ();
 
-  if (nargin < 1 || nargin > 3)
+  if (nargin < 1 || nargin > 7)
     print_usage ();
 
   sortmode smode = ASCENDING;
   bool return_idx = (nargout > 1);
-  bool have_sortmode = (nargin > 1 && args(1).is_string ());
   octave_value arg = args(0);
 
   int dim = 0;
-  if (nargin > 1)
-    {
-      if (have_sortmode)
-        {
-          std::string mode = args(1).string_value ();
-          if (mode == "ascend")
-            smode = ASCENDING;
-          else if (mode == "descend")
-            smode = DESCENDING;
-          else
-            error (R"(sort: MODE must be either "ascend" or "descend")");
-        }
-      else
-        {
-          // Require dim to be positive real scalar.
-          if (! args(1).is_scalar_type () || args(1).iscomplex ()
-              || args(1).double_value () <= 0)
-            error ("sort: DIM must be a positive scalar integer");
+  bool have_dim = false;
+  bool have_sortmode = false;
+  int k = 1;
 
-          // Forbid fractional value input, also NaN input.
-          dim = args(1).strict_int_value ("sort: DIM must be a positive scalar integer") - 1;
-        }
+  if (k < nargin && ! args(k).is_string ())
+    {
+      // Require dim to be positive real scalar.
+      if (! args(k).is_scalar_type () || args(k).iscomplex ()
+          || args(k).double_value () < 1)
+        error ("sort: DIM must be a positive scalar integer");
+
+      // Forbid fractional value input, also NaN input.
+      dim = args(k).strict_int_value ("sort: DIM must be a positive scalar integer") - 1;
+      have_dim = true;
+      k++;
     }
 
-  if (nargin > 2)
+  if (k < nargin && args(k).is_string ()
+      && ! is_sort_option (args(k).string_value ()))
     {
-      if (have_sortmode)
-        error ("sort: DIM argument must precede MODE argument");
+      std::string mode = args(k).string_value ();
 
-      std::string mode = args(2).xstring_value ("sort: MODE must be a string");
+      for (auto& c : mode)
+        c = std::tolower (static_cast<unsigned char> (c));
 
       if (mode == "ascend")
         smode = ASCENDING;
@@ -9814,25 +10104,66 @@ requested.
         smode = DESCENDING;
       else
         error (R"(sort: MODE must be either "ascend" or "descend")");
+
+      have_sortmode = true;
+      k++;
     }
 
+  if (k < nargin && ! args(k).is_string ())
+    {
+      if (have_sortmode)
+        error ("sort: DIM argument must precede MODE argument");
+      else
+        error ("sort: MODE must be a string");
+    }
+
+  std::string mp, cm;
+  sort_options (args, k, "sort", mp, cm);
+
   const dim_vector dv = arg.dims ();
-  if (nargin == 1 || have_sortmode)
+  if (! have_dim)
     {
       dim = dv.first_non_singleton ();
     }
 
+  // Members of an enumeration class derived from a built-in class sort by
+  // their values, which also tell which members are missing.  Under "auto"
+  // sort already places missing values as Matlab does.
+  octave_value key = builtin_value_or_self (arg);
+
+  if (key.isobject () && (mp != "auto" || cm != "auto"))
+    error ("sort: '%s' is not supported for objects of class '%s'",
+           mp != "auto" ? "MissingPlacement" : "ComparisonMethod",
+           arg.class_name ().c_str ());
+
+  bool place = (mp != "auto" && key.isfloat ());
+
   octave_value_list retval (return_idx ? 2 : 1);
 
-  if (return_idx)
+  if (dim < dv.ndims () && method_changes_order (key, cm))
+    {
+      Array<octave_idx_type> sidx;
+
+      retval(0) = sort_by_method (arg, key, sidx, dim, smode, cm, mp);
+
+      if (return_idx)
+        retval(1) = idx_vector (sidx, dv(dim));
+    }
+  else if (return_idx || place)
     {
       Array<octave_idx_type> sidx;
 
       // NOTE: Can not change this to ovl() call because arg.sort changes sidx
       //       and objects are declared const in ovl prototype.
-      retval(0) = arg.sort (sidx, dim, smode);
+      octave_value sorted = arg.sort (sidx, dim, smode);
+
+      if (place)
+        place_missing (sorted, sidx, dim, mp == "first", missing_mask (key));
+
+      retval(0) = sorted;
       // Check for index dimension extent.  Set to 1 for dimension >= ndims ()
-      retval(1) = idx_vector (sidx, (dim < arg.ndims ()) ? dv(dim) : 1);
+      if (return_idx)
+        retval(1) = idx_vector (sidx, (dim < arg.ndims ()) ? dv(dim) : 1);
     }
   else
     retval = ovl (arg.sort (dim, smode));
@@ -10072,8 +10403,7 @@ requested.
 ## Test stable indexed counting sort path for 8-bit arrays
 %!test
 %! x = repmat (int8 ([-128, 0, 127, 0]), 1, 8);
-%! expected = int8 ([repmat(-128, 1, 8), zeros(1, 16), ...
-%!                   repmat(127, 1, 8)]);
+%! expected = int8 ([repmat(-128, 1, 8), zeros(1, 16), repmat(127, 1, 8)]);
 %! assert (sort (x), expected);
 %! [v, i] = sort (x);
 %! assert (v, expected);
@@ -10086,8 +10416,7 @@ requested.
 
 %!test
 %! x = repmat (uint8 ([0, 255, 128, 0]), 1, 8);
-%! expected = uint8 ([zeros(1, 16), repmat(128, 1, 8), ...
-%!                    repmat(255, 1, 8)]);
+%! expected = uint8 ([zeros(1, 16), repmat(128, 1, 8), repmat(255, 1, 8)]);
 %! assert (sort (x), expected);
 %! [v, i] = sort (x);
 %! assert (v, expected);
@@ -10279,20 +10608,112 @@ requested.
 %! assert (B, A);
 %! assert (idx, ones (2));
 
+## Modes in any case and MissingPlacement; values from Matlab R2024a
+%!assert (sort ([3, 1, 2], "Descend"), [3, 2, 1])
+%!assert (sort ([3, 1, 2], 2, "ASCEND"), [1, 2, 3])
+%!assert (sort ([3, NaN, 1], "descend"), [NaN, 3, 1])
+%!assert (sort ([3, NaN, 1], "MissingPlacement", "auto"), [1, 3, NaN])
+%!assert (sort ([3, NaN, 1], "MissingPlacement", "first"), [NaN, 1, 3])
+%!assert (sort ([3, NaN, 1], "descend", "MissingPlacement", "last"),
+%!        [3, 1, NaN])
+%!assert (sort ([3, NaN; 1, NaN], 1, "MissingPlacement", "first"),
+%!        [1, NaN; 3, NaN])
+%!assert (sort ([complex(1, NaN), 2, 1], "MissingPlacement", "first"),
+%!        [complex(1, NaN), 1, 2])
+%!assert (sort (int8 ([3, 1, 2]), "MissingPlacement", "first"),
+%!        int8 ([1, 2, 3]))
+%!assert (sort (single ([3, NaN, 1]), "MissingPlacement", "first"),
+%!        single ([NaN, 1, 3]))
+%!assert (sort (sparse ([3, NaN, 1]), "MissingPlacement", "first"),
+%!        sparse ([NaN, 1, 3]))
+%!test
+%! [s, i] = sort ([3, NaN, 1], "MissingPlacement", "first");
+%! assert (s, [NaN, 1, 3]);
+%! assert (i, [2, 3, 1]);
+
+## ComparisonMethod: real values of equal magnitude in order of value, as for
+## max and min (Matlab orders them by phase angle); other values as Matlab
+## R2024a
+%!assert (sort ([-2, 2, -1, 1, 3], "ComparisonMethod", "abs"),
+%!        [-1, 1, -2, 2, 3])
+%!test
+%! [s, i] = sort ([2, -2, 1, -1], "ComparisonMethod", "abs");
+%! assert (s, [-1, 1, -2, 2]);
+%! assert (i, [4, 3, 2, 1]);
+%!test
+%! [s, i] = sort ([2, -2, 1, -1], "descend", "ComparisonMethod", "abs");
+%! assert (s, [2, -2, 1, -1]);
+%! assert (i, [1, 2, 3, 4]);
+%!assert (sort ([-2, 2, -1, 1], "ComparisonMethod", "auto"), [-2, -1, 1, 2])
+%!assert (sort ([-2, 2, -1, 1], "ComparisonMethod", "real"), [-2, -1, 1, 2])
+%!test
+%! [s, i] = sort ([1+2i, 1-1i, 5i, 1, -1], "ComparisonMethod", "real");
+%! assert (s, [-1, 5i, 1-1i, 1, 1+2i]);
+%! assert (i, [5, 3, 2, 4, 1]);
+%!assert (sort ([1+2i, 1-1i, 5i, 1, -1], "descend", "ComparisonMethod", "real"),
+%!        [1+2i, 1, 1-1i, 5i, -1])
+%!assert (sort ([1i, -1, 1, -1i], "ComparisonMethod", "abs"), [-1i, 1, 1i, -1])
+%!assert (sort ([1i, -1, 1, -1i], "descend", "ComparisonMethod", "abs"),
+%!        [-1, 1i, 1, -1i])
+%!assert (sort ([NaN, -2, 2, 1], "ComparisonMethod", "abs"), [1, -2, 2, NaN])
+%!assert (sort ([NaN, -2, 2, 1], "ComparisonMethod", "abs",
+%!                               "MissingPlacement", "first"),
+%!        [NaN, 1, -2, 2])
+%!assert (sort ([NaN, -2, 2, 1], "descend", "ComparisonMethod", "abs"),
+%!        [NaN, 2, -2, 1])
+%!assert (sort ([complex(1, NaN), 2, -1], "ComparisonMethod", "real"),
+%!        [-1, 2, complex(1, NaN)])
+%!assert (sort ([complex(1,NaN), 2, -1], "descend", "ComparisonMethod", "real"),
+%!        [complex(1, NaN), 2, -1])
+%!assert (sort (int8 ([-3, 2, -1]), "ComparisonMethod", "abs"),
+%!        int8 ([-1, 2, -3]))
+%!test
+%! [s, i] = sort (int8 ([-128, 127, -127]), "ComparisonMethod", "abs");
+%! assert (s, int8 ([-127, 127, -128]));
+%! assert (i, [3, 2, 1]);
+%!assert (sort ([intmin("int64"), intmax("int64")], "ComparisonMethod", "abs"),
+%!        [intmax("int64"), intmin("int64")])
+%!assert (sort (single ([-2, 1]), "ComparisonMethod", "abs"), single ([1, -2]))
+%!assert (sort ([true, false, true], "ComparisonMethod", "abs"),
+%!        [false, true, true])
+%!assert (sort ("bca", "ComparisonMethod", "abs"), "abc")
+%!assert (sort ([2, -3; -1, 1], 2, "ComparisonMethod", "abs"), [2, -3; -1, 1])
+%!assert (sort ([2, -3; -1, 1], "ComparisonMethod", "abs"), [-1, 1; 2, -3])
+%!assert (sort ([2, -3; -1, 1], 3, "ComparisonMethod", "abs"), [2, -3; -1, 1])
+%!assert (sort (sparse ([0, -3, 2]), "ComparisonMethod", "abs"),
+%!        sparse ([0, 2, -3]))
+%!assert (sort ([-2, 1], "comparisonmethod", "ABS"), [1, -2])
+%!assert (sort ([-2, 1], "C", "abs"), [1, -2])
+%!assert (sort ([-2, 1], "ComparisonMethod", "abs", "ComparisonMethod", "real"),
+%!        [-2, 1])
+%!assert (sort ([-2, 1], "ComparisonMethod", "real", "ComparisonMethod", "abs"),
+%!        [1, -2])
+%!assert (sort ([NaN, -2; 2, 1], 2, "descend",
+%!              "ComparisonMethod", "abs", "MissingPlacement", "last"),
+%!        [-2, NaN; 2, 1])
+
+## Test input validation
 %!error <Invalid call> sort ()
-%!error <Invalid call> sort (1, 2, 3, 4)
-%!error <MODE must be either "ascend" or "descend"> sort (1, "foobar")
+%!error <Invalid call> sort (1, 2, 3, 4, 5, 6, 7, 8)
 %!error <DIM must be a positive scalar integer> sort (1, [1 2 3])
-%!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], -inf)
-%!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], 0)
 %!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], 1+i)
+%!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], -Inf)
+%!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], 0)
 %!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], 1.234)
 %!error <DIM must be a positive scalar integer> sort ([1 2; 3 4], NaN)
+%!error <MODE must be either "ascend" or "descend"> sort (1, "foobar")
+%!error <MODE must be either "ascend" or "descend"> sort (1, 1, "foobar")
 %!error <DIM argument must precede MODE argument> sort (1, "ascend", 1)
 %!error <MODE must be a string> sort (1, 1, 1)
-%!error <MODE must be either "ascend" or "descend"> sort (1, 1, "foobar")
-%!error <DIM must be a positive scalar integer> sort (1, 0)
-
+%!error <'MissingPlacement' must be "auto", "first", or "last">
+%! sort ([3, 1, 2], "MissingPlacement", "middle");
+%!error <option 'MissingPlacement' requires a value>
+%! sort (1, "MissingPlacement");
+%!error <'ComparisonMethod' must be "auto", "abs", or "real">
+%! sort ([2, -1], "ComparisonMethod", "foo");
+%!error <option 'ComparisonMethod' requires a value>
+%! sort (1, "ComparisonMethod");
+%!error <invalid option 'foo'> sort (1, "ascend", "foo", 1)
 */
 
 // Sort the rows of the matrix @var{a} according to the order
@@ -10342,7 +10763,7 @@ Called internally from @file{sortrows.m}.
 }
 
 static sortmode
-get_sort_mode_option (const octave_value& arg)
+get_sort_mode_option (const octave_value& arg, bool& strict)
 {
   // FIXME: we initialize to UNSORTED here to avoid a GCC warning
   //        about possibly using sortmode uninitialized.
@@ -10351,64 +10772,242 @@ get_sort_mode_option (const octave_value& arg)
 
   std::string mode = arg.xstring_value ("issorted: MODE must be a string");
 
-  if (mode == "ascend")
+  for (auto& c : mode)
+    c = std::tolower (static_cast<unsigned char> (c));
+
+  strict = (mode.compare (0, 6, "strict") == 0);
+  std::string base = (strict ? mode.substr (6) : mode);
+
+  if (base == "ascend")
     smode = ASCENDING;
-  else if (mode == "descend")
+  else if (base == "descend")
     smode = DESCENDING;
-  else if (mode == "either" || mode == "monotonic")
+  else if (base == "monotonic" || (base == "either" && ! strict))
     smode = UNSORTED;
   else
-    error (R"(issorted: MODE must be "ascend", "descend", "monotonic", or "either")");
+    error ("issorted: invalid MODE '%s'", mode.c_str ());
 
   return smode;
+}
+
+// True if two neighbouring elements of the vector A, or with BY_ROWS two
+// neighbouring rows of A, are equal.  Two NaN values are equal here, as two
+// missing values tie in a sort.
+
+static bool
+any_neighbours_equal (octave_value a, bool by_rows)
+{
+  octave_idx_type n = (by_rows ? a.rows () : a.numel ());
+
+  if (n < 2)
+    return false;
+
+  octave_idx_type nc = (by_rows ? a.columns () : 1);
+
+  if (a.iscellstr ())
+    {
+      const Array<std::string> c = a.cellstr_value ();
+
+      for (octave_idx_type r = 0; r < n - 1; r++)
+        {
+          bool same = true;
+
+          for (octave_idx_type j = 0; j < nc && same; j++)
+            same = (by_rows ? c(r, j) == c(r+1, j) : c(r) == c(r+1));
+
+          if (same)
+            return true;
+        }
+
+      return false;
+    }
+
+  octave_value lo (idx_vector (0, n - 1));
+  octave_value hi (idx_vector (1, n));
+  octave_value colon (octave_value::magic_colon_t);
+
+  octave_value x = a.index_op (by_rows ? ovl (lo, colon) : ovl (lo));
+  octave_value y = a.index_op (by_rows ? ovl (hi, colon) : ovl (hi));
+
+  boolNDArray eq = binary_op (octave_value::op_eq, x, y).bool_array_value ();
+
+  if (a.isfloat ())
+    {
+      boolNDArray nx = x.isnan ().bool_array_value ();
+      boolNDArray ny = y.isnan ().bool_array_value ();
+
+      for (octave_idx_type i = 0; i < eq.numel (); i++)
+        eq(i) = eq(i) || (nx(i) && ny(i));
+    }
+
+  if (! by_rows)
+    {
+      for (octave_idx_type i = 0; i < eq.numel (); i++)
+        if (eq(i))
+          return true;
+
+      return false;
+    }
+
+  for (octave_idx_type r = 0; r < n - 1; r++)
+    {
+      bool same = true;
+
+      for (octave_idx_type j = 0; j < nc && same; j++)
+        same = eq(r, j);
+
+      if (same)
+        return true;
+    }
+
+  return false;
+}
+
+// True if the column vector V is sorted in mode SMODE, ASCENDING or
+// DESCENDING, by the comparison method CM, with no two neighbouring elements
+// equal when STRICT, and its NaN values placed as MP says.
+
+static bool
+vector_is_sorted (const octave_value& v, sortmode smode, bool strict,
+                  const std::string& mp, const std::string& cm)
+{
+  bool tf;
+
+  if (method_changes_order (v, cm))
+    {
+      // Sorted if sorting by CM, which is stable, leaves V as it is.
+      Array<octave_idx_type> sidx;
+      sort_by_method (v, v, sidx, 0, smode, cm, mp);
+
+      tf = true;
+      for (octave_idx_type i = 0; i < sidx.numel () && tf; i++)
+        tf = (sidx(i) == i);
+    }
+  else if (mp == "auto" || ! v.isfloat ())
+    tf = (v.issorted (smode) != UNSORTED);
+  else
+    {
+      // The NaN values must sit together at the start or the end, and the
+      // rest must be sorted.
+      boolNDArray nan = missing_mask (v);
+      octave_idx_type n = nan.numel ();
+      octave_idx_type nn = nan.nnz ();
+      octave_idx_type from = (mp == "first" ? nn : 0);
+
+      tf = true;
+      for (octave_idx_type i = 0; i < n && tf; i++)
+        tf = (nan(i) == (mp == "first" ? i < nn : i >= n - nn));
+
+      if (tf && n - nn > 1)
+        {
+          idx_vector keep (from, from + n - nn);
+          octave_value rest =
+            octave_value (v).index_op (ovl (octave_value (keep)));
+
+          tf = (rest.issorted (smode) != UNSORTED);
+        }
+    }
+
+  // A missing value is not strictly ordered with anything.
+  return tf && ! (strict && (any_true (missing_mask (v))
+                             || any_neighbours_equal (v, false)));
 }
 
 DEFUN (issorted, args, ,
        doc: /* -*- texinfo -*-
 @deftypefn  {} {@var{tf} =} issorted (@var{A})
+@deftypefnx {} {@var{tf} =} issorted (@var{A}, @var{dim})
 @deftypefnx {} {@var{tf} =} issorted (@var{A}, @var{mode})
+@deftypefnx {} {@var{tf} =} issorted (@var{A}, @var{dim}, @var{mode})
 @deftypefnx {} {@var{tf} =} issorted (@var{A}, "rows", @var{mode})
-Return true if the vector @var{A} is sorted according to @var{mode}, which may
+@deftypefnx {} {@var{tf} =} issorted (@dots{}, "MissingPlacement", @var{mp})
+@deftypefnx {} {@var{tf} =} issorted (@dots{}, "ComparisonMethod", @var{cm})
+Return true if the array @var{A} is sorted according to @var{mode}, which may
 be either @qcode{"ascend"}, @qcode{"descend"}, @qcode{"either"}, or
-@qcode{"monotonic"} (@qcode{"either"} and @qcode{"monotonic"} are equivalent).
+@qcode{"monotonic"} (@qcode{"either"} and @qcode{"monotonic"} are equivalent).  The forms @qcode{"strictascend"}, @qcode{"strictdescend"} and
+@qcode{"strictmonotonic"} also require that no two neighbouring elements be
+equal, two NaN values counting as equal.
+
+Every vector of @var{A} along dimension @var{dim} must be sorted, and under
+@qcode{"monotonic"} all of them in the same direction.  @var{dim} defaults to
+the first dimension of @var{A} whose size is not 1, so a matrix is checked by
+columns; along a dimension beyond the last, @var{A} counts as sorted.  A cell
+array of strings must be a vector, and takes no @var{dim}.
 
 By default, @var{mode} is @qcode{"ascend"}.  NaNs are treated in the same manner
-as @code{sort}.
+as @code{sort}, and the option @qcode{"MissingPlacement"} sets their place as
+it does for @code{sort}: @qcode{"auto"}, the default, last in ascending order
+and first in descending order, or @qcode{"first"} or @qcode{"last"} in either.
+The option @qcode{"ComparisonMethod"}, @qcode{"auto"}, @qcode{"abs"}, or
+@qcode{"real"}, compares values as it does for @code{sort}.
 
 If the optional argument @qcode{"rows"} is supplied, check whether the matrix
 is sorted by rows as output by the function @code{sortrows} (with no options).
-@emph{Note:} the @qcode{"rows"} argument can not be used with sparse matrices.
+@emph{Note:} the @qcode{"rows"} argument can not be used with sparse matrices,
+nor with @qcode{"MissingPlacement"} or @qcode{"ComparisonMethod"}.
 
 @seealso{sort, sortrows}
 @end deftypefn */)
 {
   int nargin = args.length ();
 
-  if (nargin < 1 || nargin > 3)
+  if (nargin < 1 || nargin > 7)
     print_usage ();
 
   bool by_rows = false;
+  bool strict = false;
 
   sortmode smode = ASCENDING;
 
-  if (nargin > 1)
-    {
-      if (nargin == 3)
-        smode = get_sort_mode_option (args(2));
+  int k = 1;
+  int dim = -1;
 
-      std::string tmp = args(1).xstring_value ("issorted: second argument must be a string");
-      if (tmp == "rows")
-        by_rows = true;
-      else
-        smode = get_sort_mode_option (args(1));
+  if (k < nargin && (args(k).isnumeric () || args(k).islogical ()))
+    {
+      if (! args(k).is_scalar_type () || args(k).iscomplex ()
+          || args(k).double_value () < 1)
+        error ("issorted: DIM must be a positive integer");
+
+      // Forbid fractional value input, also NaN input.
+      dim = args(k).strict_int_value ("issorted: DIM must be a positive integer") - 1;
+      k++;
     }
+  else if (k < nargin)
+    {
+      std::string tmp = args(k).xstring_value ("issorted: second argument must be DIM or a string");
+      if (tmp == "rows")
+        {
+          by_rows = true;
+          k++;
+        }
+    }
+
+  if (k < nargin
+      && ! is_sort_option (args(k).xstring_value ("issorted: MODE must be a string")))
+    {
+      smode = get_sort_mode_option (args(k), strict);
+      k++;
+    }
+
+  std::string mp, cm;
+  sort_options (args, k, "issorted", mp, cm);
 
   octave_value retval;
 
-  octave_value arg = args(0);
+  // Members of an enumeration class derived from a built-in class are checked
+  // by their values.
+  octave_value arg = builtin_value_or_self (args(0));
 
   if (arg.isempty ())
     retval = true;
+  else if (arg.isobject ())
+    {
+      // An object of any other class is left to the class.
+      if (cm != "auto")
+        error ("issorted: 'ComparisonMethod' is not supported for objects of class '%s'", arg.class_name ().c_str ());
+
+      retval = arg.issorted (smode) != UNSORTED;
+    }
   else if (by_rows)
     {
       if (arg.issparse ())
@@ -10417,14 +11016,71 @@ is sorted by rows as output by the function @code{sortrows} (with no options).
       if (arg.ndims () != 2)
         error ("issorted: A must be a 2-D object");
 
-      retval = arg.is_sorted_rows (smode) != UNSORTED;
+      if (mp != "auto")
+        error (R"(issorted: "MissingPlacement" cannot be used with "rows")");
+
+      if (cm != "auto")
+        error (R"(issorted: "ComparisonMethod" cannot be used with "rows")");
+
+      retval = (arg.is_sorted_rows (smode) != UNSORTED
+                && ! (strict && (any_true (missing_mask (arg))
+                                 || any_neighbours_equal (arg, true))));
     }
   else
     {
-      if (! arg.dims ().isvector ())
-        error ("issorted: needs a vector");
+      if (arg.iscell () && (dim >= 0 || ! arg.dims ().isvector ()))
+        error ("issorted: a cell array must be a vector, without DIM");
 
-      retval = args(0).issorted (smode) != UNSORTED;
+      const dim_vector dv = arg.dims ();
+      int nd = dv.ndims ();
+
+      if (dim < 0)
+        dim = dv.first_non_singleton ();
+
+      bool tf = true;
+
+      if (dim < nd && dv(dim) > 1)
+        {
+          // Bring DIM first and make each vector along it a column.
+          octave_value m = arg;
+          octave_idx_type n = dv(dim);
+          octave_idx_type nv = dv.numel () / n;
+
+          if (dim != 0)
+            {
+              Array<int> perm (dim_vector (1, nd));
+              perm(0) = dim;
+              for (int d = 0, j = 1; d < nd; d++)
+                if (d != dim)
+                  perm(j++) = d;
+              m = m.permute (perm);
+            }
+
+          m = m.reshape (dim_vector (n, nv));
+
+          octave_value colon (octave_value::magic_colon_t);
+
+          auto all_sorted = [&] (sortmode md)
+          {
+            for (octave_idx_type j = 0; j < nv; j++)
+              {
+                octave_value v
+                  = m.index_op (ovl (colon, octave_value (j + 1.0)));
+
+                if (! vector_is_sorted (v, md, strict, mp, cm))
+                  return false;
+              }
+
+            return true;
+          };
+
+          if (smode == UNSORTED)
+            tf = all_sorted (ASCENDING) || all_sorted (DESCENDING);
+          else
+            tf = all_sorted (smode);
+        }
+
+      retval = tf;
     }
 
   return retval;
@@ -10489,14 +11145,116 @@ is sorted by rows as output by the function @code{sortrows} (with no options).
 %!assert (issorted ("", "descend"))
 %!assert (issorted ("", "rows", "descend"))
 
+## Strict modes, modes in any case and MissingPlacement; values from Matlab
+## R2024a
+%!assert (! issorted ([1, 2, 2], "strictascend"))
+%!assert (issorted ([1, 2, 3], "strictascend"))
+%!assert (! issorted ([3, 2, 2], "strictdescend"))
+%!assert (issorted ([3, 2, 1], "strictmonotonic"))
+%!assert (! issorted ([1, 1], "strictmonotonic"))
+%!assert (issorted ([1, 2], "ASCEND"))
+%!assert (issorted ([1, NaN], "ascend"))
+%!assert (issorted ([NaN, 1], "descend"))
+%!assert (! issorted ([NaN, NaN], "strictascend"))
+%!assert (issorted ([NaN, 1], "MissingPlacement", "first"))
+%!assert (issorted ([1, NaN], "descend", "MissingPlacement", "last"))
+%!assert (! issorted ([3, 1, 2], "monotonic"))
+%!assert (! issorted ([1, 2; 1, 2], "rows", "strictascend"))
+%!assert (issorted ([1, 2; 1, 3], "rows", "strictascend"))
+%!assert (! issorted ({"a", "a"}, "strictascend"))
+%!assert (! issorted ([1, NaN], "strictascend"))
+%!assert (! issorted ([1, 2, NaN], "strictascend"))
+%!assert (! issorted ([NaN, 2, 1], "strictdescend"))
+%!assert (! issorted ([NaN, 1, 2], "strictascend", "MissingPlacement", "first"))
+%!assert (! issorted ([1, 2, NaN], "strictmonotonic"))
+%!assert (! issorted ([1, 2; 0, NaN], 2, "strictascend"))
+
+## Matrices and arrays along a dimension; values from Matlab R2024a
+%!assert (! issorted ([1, 2; 0, 3]))
+%!assert (issorted ([1, 2; 3, 4]))
+%!assert (issorted (ones (2, 2)))
+%!assert (issorted ([1, 2; 0, 3], 2))
+%!assert (! issorted ([1, 2; 0, 3], 1))
+%!assert (! issorted ([1, 2; 0, 3], 2, "descend"))
+%!assert (issorted ([2, 1; 3, 0], 2, "descend"))
+%!assert (! issorted ([1, 2; 1, 3], 1, "strictascend"))
+%!assert (issorted ([1, 2; 0, 3], 2, "strictascend"))
+%!assert (! issorted ([1, 2; 3, 1], 2, "monotonic"))
+%!assert (! issorted ([1, 2; 3, 1], 2, "strictmonotonic"))
+%!assert (! issorted ([NaN, 1; 2, 3], 1))
+%!assert (issorted ([NaN, 1; 2, 3], 1, "MissingPlacement", "first"))
+%!assert (issorted ([NaN, 1; 2, 3], 2, "MissingPlacement", "first"))
+%!assert (issorted ([1, 2; 0, 3], 3))
+%!assert (issorted (5, 2))
+%!assert (issorted (zeros (3, 0), 1))
+%!test
+%! B = cat (3, [1, 2; 3, 4], [0, 5; 6, 7]);
+%! assert (issorted (B));
+%! assert (! issorted (B, 3));
+%! assert (issorted (B, 2));
+%!assert (issorted (["ab"; "cd"]))
+%!assert (! issorted (["ba"; "cd"], 2))
+%!assert (issorted (sparse ([1, 2; 0, 3]), 2))
+%!assert (! issorted (sparse ([1, 2; 0, 3])))
+%!assert (issorted (int8 ([1, 2; 0, 3]), 2))
+%!assert (issorted ([true, false; true, true], 1))
+%!assert (issorted ([3, 2, 1], 1e10))
+%!assert (issorted ([3, 2, 1], Inf))
+
+## ComparisonMethod: real values of equal magnitude in order of value, as for
+## sort; other values as Matlab R2024a
+%!assert (issorted ([-1, 1, -2, 2], "ComparisonMethod", "abs"))
+%!assert (! issorted ([1, -1, 2, -2], "ComparisonMethod", "abs"))
+%!assert (issorted ([-1, 1], "strictascend", "ComparisonMethod", "abs"))
+%!assert (! issorted ([1, 1], "strictascend", "ComparisonMethod", "abs"))
+%!assert (issorted ([2, -1], "descend", "ComparisonMethod", "abs"))
+%!assert (! issorted ([-2, 1, 3], "monotonic", "ComparisonMethod", "abs"))
+%!assert (issorted ([3, -2, 1], "monotonic", "ComparisonMethod", "abs"))
+%!assert (issorted ([1+1i, 1+2i, 2-1i], "ComparisonMethod", "real"))
+%!assert (! issorted ([1+2i, 1+1i], "ComparisonMethod", "real"))
+%!assert (issorted ([1i, -1], "ComparisonMethod", "abs"))
+%!assert (! issorted ([-1, 1i], "ComparisonMethod", "abs"))
+%!assert (! issorted ([NaN, -2, 1],
+%!                    "ComparisonMethod", "abs", "MissingPlacement", "first"))
+%!assert (issorted ([NaN, 1, -2],
+%!                  "ComparisonMethod", "abs", "MissingPlacement", "first"))
+%!assert (issorted ([2, -3; -1, 1], 2, "ComparisonMethod", "abs"))
+%!assert (! issorted ([2, -3; 1, -1], 1, "ComparisonMethod", "abs"))
+%!assert (issorted (int8 ([127, -128]), "ComparisonMethod", "abs"))
+%!assert (issorted (sparse ([0, 2, -3]), "ComparisonMethod", "abs"))
+%!assert (issorted ([-2, NaN; 2, 1], 2, "descend",
+%!                  "ComparisonMethod", "abs", "MissingPlacement", "last"))
+
 ## Test input validation
-%!error issorted ()
-%!error issorted (1,2,3,4)
-%!error <second argument must be a string> issorted (1, 2)
-%!error <second argument must be a string> issorted (1, {"rows"})
+%!error <Invalid call> issorted ()
+%!error <Invalid call> issorted (1, 2, 3, 4, 5, 6, 7, 8)
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], [1, 2])
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], 1+i)
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], 0)
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], -Inf)
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], 1.5)
+%!error <DIM must be a positive integer> issorted ([1, 2; 0, 3], NaN)
+%!error <second argument must be DIM or a string> issorted (1, {"rows"})
+%!error <MODE must be a string> issorted (1, 2, 3)
+%!error <issorted: invalid MODE 'up'> issorted ([1, 2], "up")
+%!error <option name must be a string> issorted (1, 2, "ascend", 4)
+%!error <invalid option 'foo'> issorted (1, "ascend", "foo", 1)
+%!error <option 'MissingPlacement' requires a value>
+%! issorted (1, "MissingPlacement");
+%!error <'MissingPlacement' must be "auto", "first", or "last">
+%! issorted ([1, 2], "MissingPlacement", "middle");
+%!error <'ComparisonMethod' must be "auto", "abs", or "real">
+%! issorted ([1, 2; 3, 4], "ComparisonMethod", "imag");
 %!error <sparse matrices not yet supported> issorted (sparse ([1 2 3]), "rows")
 %!error <A must be a 2-D object> issorted (rand (2,2,2), "rows")
-%!error <needs a vector> issorted (ones (2,2))
+%!error <"MissingPlacement" cannot be used with "rows">
+%! issorted ([1, 2; 3, 4], "rows", "MissingPlacement", "first");
+%!error <"ComparisonMethod" cannot be used with "rows">
+%! issorted ([1, 2; 3, 4], "rows", "ComparisonMethod", "abs");
+%!error <a cell array must be a vector, without DIM>
+%! issorted ({"a", "c"; "b", "d"});
+%!error <a cell array must be a vector, without DIM>
+%! issorted ({"a", "b"}, 2);
 */
 
 DEFUN (nth_element, args, ,

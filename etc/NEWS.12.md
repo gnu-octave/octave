@@ -345,6 +345,16 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `urlwrite`, a `"Timeout"` of `Inf` now sets the longest timeout,
   2147.483647 seconds, as in `weboptions`.
 
+* `sort` and `issorted` accept their modes in any case, the option
+  `"MissingPlacement"` to put `NaN` first or last, and the option
+  `"ComparisonMethod"` to compare values by magnitude (`"abs"`) or by real
+  part (`"real"`), as `max` and `min` do; `issorted` also accepts
+  `"strictascend"`, `"strictdescend"` and `"strictmonotonic"`.
+
+* `issorted` accepts matrices and N-D arrays, which it checks along their
+  first dimension whose size is not 1, or along `dim` in `issorted (A, dim)`.
+  It refused anything but a vector before.
+
 ### Alphabetical list of new functions added in Octave 12
 
 * `diagnostics_show_caret`

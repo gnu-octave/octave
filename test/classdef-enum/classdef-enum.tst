@@ -1470,6 +1470,33 @@
 %! assert (sort (m, 2) == [Level.Low, Level.High; Level.Low, Level.High]);
 %!assert (issorted ([Level.Low, Level.High]))
 %!assert (issorted ([Level.High, Level.Low]), false)
+
+## sort and issorted take members by value, MissingPlacement and the strict
+## modes included; values from Matlab R2024a
+%!assert (issorted ([Level.Low, Level.High], "strictascend"))
+%!test
+%! [s, i] = sort ([DblNaNEnum.Two, DblNaNEnum.Bad, DblNaNEnum.One],
+%!                "MissingPlacement", "first");
+%! assert (cellstr (s), {"Bad", "One", "Two"});
+%! assert (i, [2, 3, 1]);
+%!assert (cellstr (sort ([DblNaNEnum.Two, DblNaNEnum.Bad, DblNaNEnum.One],
+%!                       "descend", "MissingPlacement", "last")),
+%!        {"Two", "One", "Bad"})
+%!assert (issorted ([DblNaNEnum.One, DblNaNEnum.Bad]))
+%!assert (! issorted ([DblNaNEnum.One, DblNaNEnum.Bad], "strictascend"))
+%!assert (issorted ([DblNaNEnum.Bad, DblNaNEnum.One],
+%!                  "MissingPlacement", "first"))
+%!assert (! issorted ([DblNaNEnum.One, DblNaNEnum.Two;
+%!                     DblNaNEnum.Two, DblNaNEnum.One], 1))
+%!error <'MissingPlacement' is not supported for objects of class 'Color'>
+%! sort ([Color.Red, Color.Blue], "MissingPlacement", "first");
+%!assert (cellstr (sort ([DblNaNEnum.Two, DblNaNEnum.Bad, DblNaNEnum.One],
+%!                       "ComparisonMethod", "abs")), {"One", "Two", "Bad"})
+%!assert (issorted ([DblNaNEnum.One, DblNaNEnum.Two], "ComparisonMethod", "abs"))
+%!error <'ComparisonMethod' is not supported for objects of class 'Color'>
+%! sort ([Color.Red, Color.Blue], "ComparisonMethod", "abs");
+%!error <'ComparisonMethod' is not supported for objects of class 'Color'>
+%! issorted ([Color.Red, Color.Blue], "ComparisonMethod", "abs");
 %!assert (sortrows ([Level.High; Level.Low]) == [Level.Low; Level.High])
 %!assert (sortrows ([Level.High; Level.Low], -1) == [Level.High; Level.Low])
 %!test

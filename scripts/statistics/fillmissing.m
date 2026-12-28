@@ -338,12 +338,12 @@ function [B, idx] = fillmissing (A, varargin)
       switch (propname)
 
         case "samplepoints"
-          ## val must be a sorted, unique, numeric vector the same size
+          ## val must be a sorted, unique, real vector the same size
           ## as size (A,dim).
-          if (! (isnumeric (propval) && isvector (propval)
+          if (! (isnumeric (propval) && isreal (propval) && isvector (propval)
                  && (numel (propval) == sz_A_dim) && issorted (propval)
                  && (numel (propval) == numel (unique (propval)))))
-            error ("fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length %d", sz_A_dim);
+            error ("fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length %d", sz_A_dim);
           endif
           samplepoints = propval(:);
           standard_samplepoints = all (diff (samplepoints, 1, 1) == 1);
@@ -394,9 +394,10 @@ function [B, idx] = fillmissing (A, varargin)
           missing_locs = propval;
 
         case "maxgap"
-          ## val must be positive numeric scalar.
-          if (! (isnumeric (propval) && isscalar (propval) && propval > 0))
-            error ("fillmissing: 'MaxGap' must be a positive numeric scalar");
+          ## val must be a positive real scalar.
+          if (! (isnumeric (propval) && isreal (propval) && isscalar (propval)
+                 && propval > 0))
+            error ("fillmissing: 'MaxGap' must be a positive real scalar");
           endif
 
           if (! isempty (missing_locs))
@@ -731,18 +732,24 @@ function [B, idx] = fillmissing (A, varargin)
         endif
 
       case {"movmean", "movmedian"}
-        ## Check window size versus smallest sample gaps.
-        ## If window smaller, nothing to do, break out early.
-        if ((isscalar (window_size) ...
-             && (window_size/2 >= min (diff (samplepoints))))
-            ||
-            (isvector (window_size) ...
-             && (sum (window_size) >= min (diff (samplepoints)))))
+        ## Check window size versus smallest sample gaps.  If window smaller,
+        ## nothing to do, break out early.  With 'missinglocations', a marked
+        ## value becomes NaN if there is nothing in its window.
+        if (missinglocations
+            || (isscalar (window_size)
+                && (window_size/2 >= min (diff (samplepoints))))
+            || (isvector (window_size)
+                && (sum (window_size) >= min (diff (samplepoints)))))
+
+          ## Matlab compatibility: A column marked entirely is left unchanged.
+          missing_locs &= ! all (missing_locs, 1);
 
           switch (method)
             case "movmean"
               if (sz_A_dim > 1)
-                allmissing = (missing_locs | endgap_locs)(:,:);
+                ## A NaN that 'missinglocations' does not mark is no value to
+                ## average either.
+                allmissing = (missing_locs | endgap_locs | isnan (A))(:,:);
 
                 ## Create temporary flattened array for processing,
                 A_sum = A(:,:);
@@ -808,28 +815,17 @@ function [B, idx] = fillmissing (A, varargin)
                                & samplepoints_shift <= window_size(2), [1,3,2]);
                   endif
 
-                  if (missinglocations)
-                    ## NaNs left in A_sum will cause all sums to produce NaN
-
-                    ## FIXME: when sum can handle nanflag, the 'else' path
-                    ## should be able to be made to handle the vectorized
-                    ## summation even with 'missinglocations'.
-                    A_nan = isnan (A_sum);
-                    A_tmp = A_sum .* samplepoints_slice_windows;
-                    A_tmp(! samplepoints_slice_windows & A_nan) = 0;
-                    A_sum = permute (sum (A_tmp, 1), [3,2,1]);
-
-                  else
-                    A_sum = ...
-                      permute (sum (A_sum .* samplepoints_slice_windows, 1), [3,2,1]);
-                  endif
+                  ## An Inf outside of a window counts as 0, but Inf * 0 is NaN.
+                  A_tmp = A_sum .* samplepoints_slice_windows;
+                  A_tmp(! samplepoints_slice_windows & isinf (A_sum)) = 0;
+                  A_sum = permute (sum (A_tmp, 1), [3,2,1]);
 
                   A_sum_count = ...
                     permute (sum (! allmissing & samplepoints_slice_windows, 1), [3,2,1]);
                 endif
 
                 ## Build fill values.
-                fill_vals = A(missing_locs);  # Prefill to include missing vals.
+                fill_vals = NaN (nnz (missing_locs), 1);  # for empty windows
                 fillable_gaps = missing_locs(:,:) & A_sum_count;
                 fill_vals(fillable_gaps(missing_locs(:,:))) = ...
                   A_sum(fillable_gaps) ./ A_sum_count(fillable_gaps);
@@ -884,10 +880,7 @@ function [B, idx] = fillmissing (A, varargin)
           if (idx_flag)
             ## Matlab compatibility: NaNs filled back in by movmean and
             ## movmedian should *not* show as filled.
-            idx(fillable_gaps) = true;
-            still_nan = missing_locs;
-            still_nan(missing_locs) = isnan (fill_vals);
-            idx(still_nan) = false;
+            idx(missing_locs) = ! isnan (fill_vals);
           endif
 
         endif
@@ -981,16 +974,15 @@ function [B, idx] = fillmissing (A, varargin)
             cellfun_subsref (gap_locations, false, {samplepoints_expand});
 
           ## Build [row,column] locations array for windows around each gap.
-          ## FIXME: This code is not readable.  It would be preferable to
-          ## define a nested function here (which has access to variables in
-          ## enclosing scope) and then call cellfun() with the nested function.
+          ## X holds the sample points of one gap.  Its window is the rows
+          ## within reach before the first of them and after the last.
+          window_rows = @(x) ...
+            find ((samplepoints >= x(1) + window_size(1) & samplepoints < x(1))
+                  | (samplepoints > x(end)
+                     & samplepoints <= x(end) + window_size(2)));
           window_points_r_c = cell (numel (gapsizes), 2);
-          window_points_r_c(:,1) = cellfun (@(x) ...
-                ([1:sz_A_dim]')((samplepoints<x(1) & samplepoints >= ...
-                    max (x(1) + window_size(1), samplepoints(1))) | ...
-                     (samplepoints>x(end) & samplepoints <= ...
-                       min (x(end) + window_size(2), samplepoints(end)))), ...
-                         gap_sample_values, "UniformOutput", false);
+          window_points_r_c(:,1) = cellfun (window_rows, gap_sample_values, ...
+                                            "UniformOutput", false);
           window_points_r_c(:,2) = cellfun ( ...
                @(x,y) (fix ((x(1)-1)/sz_A_dim)+1)(ones (size (y))), ...
                  gap_locations, window_points_r_c(:,1), "UniformOutput",false);
@@ -1181,27 +1173,24 @@ function [B, idx] = fillmissing (A, varargin)
 
               if (any (endgap_locs(:)))
 
+                ## Number of data points in each column up to each row.
+                ## Its first row equal to K is the row of data point K.
+                n_points = cumsum (interp_locs, 1);
+                n_total = n_points(end,:);
+                n_points = n_points(:,:);
+
                 ## Process front endgaps:
                 front_gap_locs = logical (cumprod (endgap_locs, 1));
                 fill_vals_front = [];
 
                 if (any (front_gap_locs(:)))
-                  front_gapsizes = ...
-                    (sum (front_gap_locs, 1))(any (front_gap_locs,1))(:);
-                  ## Collect first data point after gap & expand to gapsize.
-                  ## FIXME: Very difficult to understand code here.
-                  front_interppoint_1 = ...
-                    repelems (find (diff ([zero_padding; front_gap_locs], 1, 1)
-                              == -1), ...
-                              [1:numel(front_gapsizes); front_gapsizes'])';
-                  ## Collect second data point after gap & expand to gapsize.
-                  front_interppoint_2 = ...
-                    repelems (find (diff ([zero_padding;
-                                          ((cumsum (interp_locs, 1) .* ...
-                                            any (front_gap_locs, 1)) == 2)],
-                                          1, 1)
-                              == 1), ...
-                              [1:numel(front_gapsizes); front_gapsizes'])';
+                  ## Linear indices of the first two data points in the column
+                  ## of each gap element.
+                  [~, row_1] = max (n_points == 1, [], 1);
+                  [~, row_2] = max (n_points == 2, [], 1);
+                  [~, col] = find (front_gap_locs(:,:));
+                  front_interppoint_1 = (col - 1) * sz_A_dim + row_1(col)(:);
+                  front_interppoint_2 = (col - 1) * sz_A_dim + row_2(col)(:);
                   front_interp_Avals = ...
                     A([front_interppoint_1, front_interppoint_2]);
                   front_interp_sampvals = ...
@@ -1232,22 +1221,13 @@ function [B, idx] = fillmissing (A, varargin)
                 fill_vals_back = [];
 
                 if (any (back_gap_locs(:)))
-                  back_gapsizes = ...
-                    (sum (back_gap_locs, 1))(any (back_gap_locs,1))(:);
-
-                  ## Collect last data point before gap & expand to gapsize.
-                  back_interppoint_2 = ...
-                    repelems (find ([diff(back_gap_locs, 1, 1); zero_padding] == 1), ...
-                              [1:numel(back_gapsizes); back_gapsizes'])';
-
-                  ## Collect 2nd to last data point before gap & expand to gap.
-                  ## FIXME: Code to difficult to understand
-                  back_interppoint_1 = ...
-                    repelems (find ((diff ([zero_padding; ...
-                              ((cumsum (interp_locs(dim_idx_flip{:}), 1) .* ...
-                                 any (back_gap_locs, 1)) == 2)], ...
-                                   1, 1) == 1)(dim_idx_flip{:})), ...
-                              [1:numel(back_gapsizes); back_gapsizes'])';
+                  ## Linear indices of the last two data points in the column
+                  ## of each gap element.
+                  [~, row_1] = max (n_points == n_total - 1, [], 1);
+                  [~, row_2] = max (n_points == n_total, [], 1);
+                  [~, col] = find (back_gap_locs(:,:));
+                  back_interppoint_1 = (col - 1) * sz_A_dim + row_1(col)(:);
+                  back_interppoint_2 = (col - 1) * sz_A_dim + row_2(col)(:);
 
                   ## Build linear interpolant vectors.
                   back_interp_Avals = ...
@@ -2589,6 +2569,59 @@ endfunction
 %! assert (A, {"", "foo", ""});
 %! assert (idx, logical ([0, 0, 0]));
 
+## The moving mean skips an unmarked NaN, and gives NaN if nothing is left in
+## the window.  Values from Matlab R2024a.
+%!test
+%! A = [NaN, 5, 4, 7, 8];
+%! mloc = logical ([0, 1, 0, 0, 0]);
+%! assert (fillmissing (A, "movmean", 3, "missinglocations", mloc),
+%!         [NaN, 4, 4, 7, 8]);
+%! assert (fillmissing (A, "movmean", 3.1, "missinglocations", mloc),
+%!         [NaN, 4, 4, 7, 8]);
+%!test
+%! A = [1, 2, 5, 6, 7];
+%! mloc = logical ([0, 0, 1, 1, 1]);
+%! assert (fillmissing (A, "movmean", 3, "missinglocations", mloc),
+%!         [1, 2, 2, NaN, NaN]);
+%! assert (fillmissing (A, "movmean", 3.1, "missinglocations", mloc),
+%!         [1, 2, 2, NaN, NaN]);
+
+## A marked value becomes NaN if the window reaches no other element, but a
+## column that is marked entirely is left unchanged.  Values from Matlab R2024a.
+%!test
+%! A = [1, 4; 2, 5; 3, 6];
+%! mloc = logical ([0, 0; 0, 1; 0, 1]);
+%! assert (fillmissing (A, "movmean", 0.5, "missinglocations", mloc),
+%!         [1, 4; 2, NaN; 3, NaN]);
+%! [B, idx] = fillmissing (A, "movmean", 3, "missinglocations", true (3, 2));
+%! assert (B, A);
+%! assert (idx, false (3, 2));
+%!test
+%! A = [1, 4; 2, 5; 3, 6];
+%! mloc = logical ([0, 0; 0, 1; 0, 1]);
+%! assert (fillmissing (A, "movmedian", 0.5, "missinglocations", mloc),
+%!         [1, 4; 2, NaN; 3, NaN]);
+%! [B, idx] = fillmissing (A, "movmedian", 3, "missinglocations", true (3, 2));
+%! assert (B, A);
+%! assert (idx, false (3, 2));
+
+## The second output marks the filled column, not the first one.
+%!test
+%! A = [1, 4; 2, NaN; 3, 6];
+%! [B, idx] = fillmissing (A, "movmedian", 3);
+%! assert (B, [1, 4; 2, 5; 3, 6]);
+%! assert (idx, logical ([0, 0; 0, 1; 0, 0]));
+
+## An Inf outside of the window does not affect the moving mean.  Values from
+## Matlab R2024a.
+%!test
+%! A = [2, 4, NaN, 6, 8, Inf];
+%! assert (fillmissing (A, "movmean", 3), [2, 4, 5, 6, 8, Inf]);
+%! assert (fillmissing (A, "movmean", 3.5), [2, 4, 5, 6, 8, Inf]);
+%! assert (fillmissing (A, "movmean", 3.5, "missinglocations", isnan (A)),
+%!         [2, 4, 5, 6, 8, Inf]);
+%! assert (fillmissing (A, "movmean", 7.5), [2, 4, Inf, 6, 8, Inf]);
+
 ## Logical and integer arrays have no standard missing value, so only what
 ## 'MissingLocations' marks is filled.
 %!assert (fillmissing (logical ([1, 0, 1, 0, 1]), "constant", true), ...
@@ -2805,19 +2838,21 @@ endfunction
 %! fillmissing (1, "constant", 1, 2, {"abc"}, 4);
 %!error <fillmissing: parameter NAME must be a character vector>
 %! fillmissing (1, "constant", 1, 2, ["abc"; "def"], 4);
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 3>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
 %! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", {1, 2, 3});
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 3>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
 %! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", "abc");
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 4>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 4>
 %! fillmissing ([1, 2, 3, 4], "constant", 1, 2, "samplepoints", [1, 2; 3, 4]);
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 3>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
 %! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", [1, 2]);
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 3>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
 %! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", [3, 1, 2]);
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 3>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
 %! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", [1, 1, 2]);
-%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, numeric vector of length 1>
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 3>
+%! fillmissing ([1, 2, 3], "constant", 1, 2, "samplepoints", [1i, 2i, 3i]);
+%!error <fillmissing: 'SamplePoints' must be a sorted, non-repeating, real vector of length 1>
 %! fillmissing ([1, 2, 3], "constant", 1, 1, "samplepoints", [1, 2, 3]);
 %!error <fillmissing: 'EndValues' method 'linear' is only valid for numeric input>
 %! fillmissing ("abc", "next", "endvalues", "linear");
@@ -2837,16 +2872,18 @@ endfunction
 %! fillmissing (1, "constant", 1, 2, "missinglocations", "a");
 %!error <fillmissing: 'MissingLocations' must be a logical array of the same size as A>
 %! fillmissing (1, "constant", 1, 2, "missinglocations", [true, false]);
-%!error <fillmissing: 'MaxGap' must be a positive numeric scalar>
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
 %! fillmissing (1, "constant", 1, 2, "maxgap", true);
-%!error <fillmissing: 'MaxGap' must be a positive numeric scalar>
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
 %! fillmissing (1, "constant", 1, 2, "maxgap", "a");
-%!error <fillmissing: 'MaxGap' must be a positive numeric scalar>
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
 %! fillmissing (1, "constant", 1, 2, "maxgap", [1, 2]);
-%!error <fillmissing: 'MaxGap' must be a positive numeric scalar>
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
 %! fillmissing (1, "constant", 1, 2, "maxgap", -1);
-%!error <fillmissing: 'MaxGap' must be a positive numeric scalar>
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
 %! fillmissing (1, "constant", 1, 2, "maxgap", 0);
+%!error <fillmissing: 'MaxGap' must be a positive real scalar>
+%! fillmissing (1, "constant", 1, 2, "maxgap", 5+1i);
 %!error <fillmissing: 'MissingLocations' and 'MaxGap' cannot be used together>
 %! fillmissing (1, "constant", 1, 2, "missinglocations", false, "maxgap", 1);
 %!error <fillmissing: the 'replacevalues' option is only for tables, which Octave does not have>

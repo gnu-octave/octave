@@ -91,7 +91,7 @@ function [R, tf] = rmmissing (A, varargin)
   for i = 1:2:numel (args)
     name = args{i};
     value = args{i+1};
-    if (! ischar (name))
+    if (! (ischar (name) && isrow (name)))
       error ("rmmissing: parameter NAME must be a character vector");
     endif
     switch (lower (name))
@@ -236,6 +236,8 @@ endfunction
 %! rmmissing ([1, 2, 3], "MinNumMissing");
 %!error <rmmissing: parameter NAME must be a character vector>
 %! rmmissing ([1, 2, 3], 1, 2, 3);
+%!error <rmmissing: parameter NAME must be a character vector>
+%! rmmissing ([1, 2, 3], ["MinNumMissing   "; "MissingLocations"], 1);
 %!error <rmmissing: 'MinNumMissing' must be a non-negative integer>
 %! rmmissing ([1, 2; 3, 4], "MinNumMissing", [1, 2, 3]);
 %!error <rmmissing: 'MinNumMissing' must be a non-negative integer>

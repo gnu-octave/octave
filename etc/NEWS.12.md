@@ -101,7 +101,7 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `classdef` object is saved as `[]` with a warning, as Matlab does with
   objects that it cannot save.  The warning ID is
   "Octave:save:java-unsupported" if disabling the warning is desired.
-  "Previously, `save` wrote an entry that loaded as an empty Java object, and a
+  Previously, `save` wrote an entry that loaded as an empty Java object, and a
   Java object aborted a save to a MAT-file.  `load` reads the entries of files
   written by earlier versions as `[]`, with a warning.  The warning ID is
   "Octave:load:java-unsupported" if disabling the warning is desired.

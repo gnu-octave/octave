@@ -188,6 +188,7 @@ make_filter_list (const event_manager::filter_list& lst)
 
 qt_interpreter_events::qt_interpreter_events (base_qobject& oct_qobj)
   : interpreter_events (), m_octave_qobj (oct_qobj),
+    m_cerr_buf (std::cerr.rdbuf ()),
     m_uiwidget_creator (), m_result (), m_mutex (),
     m_waitcondition (),
     m_readline_mutex (), m_readline_cond (),
@@ -1827,8 +1828,11 @@ void
 qt_interpreter_events::display_exception (const execution_exception& ee,
     bool beep)
 {
+  // Bypass std::cerr only if it is not redirected, so that evalc can
+  // capture the message.
   if (m_octave_qobj.experimental_terminal_widget ()
-      && m_octave_qobj.have_terminal_window ())
+      && m_octave_qobj.have_terminal_window ()
+      && std::cerr.rdbuf () == m_cerr_buf)
     {
       // Output the exception message
       std::ostringstream buf;

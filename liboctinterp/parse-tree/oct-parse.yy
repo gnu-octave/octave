@@ -6542,6 +6542,17 @@ function itself.
 %! str = evalc ("error ('foo')", "warning ('bar')");
 %! assert (str(1:13), "warning: bar\n");
 
+## Error in a callback, displayed without stopping the evaluation
+%!testif ; ! isempty (available_graphics_toolkits ())
+%! beep_on_error (false, "local");
+%! hf = figure ("visible", "off", "closerequestfcn", "error ('foo')");
+%! unwind_protect
+%!   str = evalc ("close (hf)");
+%!   assert (strncmp (str, "error: foo\n", 11));
+%! unwind_protect_cleanup
+%!   delete (hf);
+%! end_unwind_protect
+
 %!error evalc ("switch = 13;")
 
 */

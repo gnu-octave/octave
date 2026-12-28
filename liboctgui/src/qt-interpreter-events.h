@@ -31,6 +31,7 @@
 #include <atomic>
 #include <deque>
 #include <functional>
+#include <iosfwd>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -473,6 +474,9 @@ private:
   bool m_output_drained = false;
 
   base_qobject& m_octave_qobj;
+
+  // The buffer of std::cerr when it is not redirected.
+  std::streambuf *const m_cerr_buf;
 
   QUIWidgetCreator m_uiwidget_creator;
 

@@ -93,14 +93,14 @@ encode_numeric (T& writer, const octave_value& obj,
     {
       double value = obj.scalar_value ();
 
-      // Detect floating point numbers which are actually integers by checking
-      // whether the number and the integer portion of the number are the same
-      // to within eps.
+      // Write floating point numbers which are actually integers without a
+      // decimal point, provided that they fit in a 64-bit integer.
       // FIXME: If value > 999999, MATLAB will encode it in scientific
       // notation, but rapidJSON will output all digits.
-      if (fabs (trunc (value) - value) < std::numeric_limits<double>::epsilon ())
+      constexpr double limit = 9223372036854775808.0;  // 2^63
 
-        writer.Int64 (value);
+      if (trunc (value) == value && value >= -limit && value < limit)
+        writer.Int64 (static_cast<int64_t> (value));
       // Possibly write NULL for non-finite values (-Inf, Inf, NaN, NA)
       else if (ConvertInfAndNaN && ! octave::math::isfinite (value))
         writer.Null ();
@@ -111,14 +111,14 @@ encode_numeric (T& writer, const octave_value& obj,
     {
       if (obj.is_uint64_type ())
         {
-          uint64_t value = obj.uint64_value ();
+          uint64_t value = obj.uint64_scalar_value ().value ();
           writer.Uint64 (value);
         }
       else
         {
           // Write all other integers as 64-bit values and let RapidJSON
           // determine number of digits to keep.
-          int64_t value = obj.int64_value ();
+          int64_t value = obj.int64_scalar_value ().value ();
           writer.Int64 (value);
         }
     }
@@ -335,7 +335,19 @@ encode_array (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN,
               const dim_vector& original_dims, int level = 0,
               bool is_logical = false)
 {
-  NDArray array = obj.array_value ();
+  // Complex scalars are encoded by this function as well.
+  if (obj.iscomplex ())
+    error ("jsonencode: complex numbers are not supported");
+
+  // A double cannot hold every 64-bit integer.
+  octave_value array;
+  if (obj.is_int64_type ())
+    array = obj.int64_array_value ();
+  else if (obj.is_uint64_type ())
+    array = obj.uint64_array_value ();
+  else
+    array = obj.array_value ();
+
   // is_logical is assigned at level 0.  I think this is better than changing
   // many places in the code, and it makes the function more modular.
   if (level == 0)
@@ -346,15 +358,17 @@ encode_array (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN,
       writer.StartArray ();
       writer.EndArray ();
     }
-  else if (array.isvector ())
+  else if (array.dims ().isvector ())
     {
       writer.StartArray ();
       for (octave_idx_type i = 0; i < array.numel (); ++i)
         {
+          octave_value elt = array.fast_elem_extract (i);
+
           if (is_logical)
-            encode_numeric (writer, bool (array(i)), ConvertInfAndNaN);
+            writer.Bool (elt.bool_value ());
           else
-            encode_numeric (writer, array(i), ConvertInfAndNaN);
+            encode_numeric (writer, elt, ConvertInfAndNaN);
         }
       writer.EndArray ();
     }
@@ -377,8 +391,8 @@ encode_array (T& writer, const octave_value& obj, const bool& ConvertInfAndNaN,
             for (int i = level; i < ndims - 1; ++i)
               writer.StartArray ();
 
-          encode_array (writer, array.as_row (), ConvertInfAndNaN,
-                        original_dims, level + 1, is_logical);
+          encode_array (writer, array.reshape (dim_vector (1, array.numel ())),
+                        ConvertInfAndNaN, original_dims, level + 1, is_logical);
 
           if (level != 0)
             for (int i = level; i < ndims - 1; ++i)

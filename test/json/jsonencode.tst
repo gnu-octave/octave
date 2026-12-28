@@ -39,6 +39,55 @@
 %! assert (isequal (jsonencode (Inf, 'ConvertInfAndNaN', false), 'Infinity'));
 %! assert (isequal (jsonencode (-Inf, 'ConvertInfAndNaN', false), '-Infinity'));
 
+%% Numbers that do not fit in a 64-bit integer
+%!testif HAVE_RAPIDJSON <*69147>
+%! assert (isequal (str2double (jsonencode (2^63)), 2^63));
+%! assert (isequal (str2double (jsonencode (-2^63 - 2048)), -2^63 - 2048));
+%! assert (isequal (str2double (jsonencode (1e300)), 1e300));
+%! assert (isequal (str2double (jsonencode (-realmax)), -realmax));
+%! assert (isequal (str2double (jsonencode (single (2^70))), 2^70));
+%! assert (isequal (jsondecode (jsonencode ([1e19, 1])), [1e19; 1]));
+
+%% The largest integers that fit are written with all their digits
+%!testif HAVE_RAPIDJSON <*69147>
+%! % Matlab uses scientific notation.
+%! assert (isequal (jsonencode (2^63 - 1024), '9223372036854774784'));
+%! assert (isequal (jsonencode (-2^63), '-9223372036854775808'));
+
+%% Numbers closer to an integer than eps
+%!testif HAVE_RAPIDJSON <*69147>
+%! assert (isequal (str2double (jsonencode (1e-17)), 1e-17));
+%! assert (isequal (str2double (jsonencode (-realmin)), -realmin));
+%! assert (isequal (str2double (jsonencode (1 - eps / 2)), 1 - eps / 2));
+%! assert (isequal (jsondecode (jsonencode ([1e-17, 1])), [1e-17; 1]));
+
+%% 64-bit integers that a double cannot hold
+%!testif HAVE_RAPIDJSON <*69147>
+%! a = int64 (2^53) + 1;
+%! b = intmax ('uint64') - 1;
+%! assert (isequal (jsonencode (a), '9007199254740993'));
+%! assert (isequal (jsonencode (b), '18446744073709551614'));
+%! assert (isequal (jsonencode ({-a}), '[-9007199254740993]'));
+%! assert (isequal (jsonencode ([a, 1]), '[9007199254740993,1]'));
+%! assert (isequal (jsonencode ([b; 1]), '[18446744073709551614,1]'));
+%! assert (isequal (jsonencode ([a, 1; 2, 3]), '[[9007199254740993,1],[2,3]]'));
+%! assert (isequal (jsonencode (cat (3, [b; 1], [2; 3])), ...
+%!                  '[[[18446744073709551614,2]],[[1,3]]]'));
+%! assert (isequal (jsonencode (reshape ([b, 1], 1, 1, 2)), ...
+%!                  '[18446744073709551614,1]'));
+
+%% Complex numbers are an error, whatever their imaginary part
+%!testif HAVE_RAPIDJSON <*69147>
+%! msg = 'complex numbers are not supported';
+%! fail ('jsonencode (1+2i)', msg);
+%! fail ('jsonencode (complex (1, 0))', msg);
+%! fail ('jsonencode (single ([1+2i, 3]))', msg);
+%! fail ('jsonencode (ones (2, 2, 2) * 1i)', msg);
+%! fail ('jsonencode (complex (zeros (0, 0), zeros (0, 0)))', msg);
+%! fail ('jsonencode (sparse ([1+2i, 0]))', msg);
+%! fail ('jsonencode ({1, 2i})', msg);
+%! fail ("jsonencode (struct ('a', 1i))", msg);
+
 %%% Test 2: encode character vectors and arrays
 
 %!testif HAVE_RAPIDJSON

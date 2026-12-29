@@ -108,8 +108,15 @@
 %! x = containers.Map;
 %! assert (isobject (x));
 
-%!assert <*52096> (isempty (meta.class.fromName ("__nonexi$tent_cl@$$__")))
-%!assert <*52096> (isempty (meta.package.fromName ("__nonexi$tent_p@ck@ge__")))
+%!test <*52096>
+%! cls = meta.class.fromName ("__nonexi$tent_cl@$$__");
+%! assert (class (cls), "meta.class");
+%! assert (size (cls), [0, 0]);
+
+%!test <*52096>
+%! pkg = meta.package.fromName ("__nonexi$tent_p@ck@ge__");
+%! assert (class (pkg), "meta.package");
+%! assert (size (pkg), [0, 0]);
 
 %% Test overloaded subsref and subsasgn functions.
 %% (bug #54783, bug #54966, and bug #55223)

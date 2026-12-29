@@ -125,7 +125,12 @@ class_fromName (const octave_value_list& args, int /* nargout */)
 
   std::string name = args(0).xstring_value ("fromName: CLASS_NAME must be a string");
 
-  retval(0) = to_ov (lookup_class (name, false));
+  cdef_class cls = lookup_class (name, false);
+
+  if (cls.ok ())
+    retval(0) = to_ov (cls);
+  else
+    retval(0) = to_ov (empty_meta_class ());
 
   return retval;
 }
@@ -437,7 +442,12 @@ package_fromName (const octave_value_list& args, int /* nargout */)
 
   std::string name = args(0).xstring_value ("fromName: PACKAGE_NAME must be a string");
 
-  retval(0) = to_ov (lookup_package (name, false));
+  cdef_package pkg = lookup_package (name, false);
+
+  if (pkg.ok ())
+    retval(0) = to_ov (pkg);
+  else
+    retval(0) = to_ov (empty_meta_package ());
 
   return retval;
 }

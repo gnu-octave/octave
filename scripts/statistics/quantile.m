@@ -222,7 +222,7 @@ function q = quantile (x, p = [], dim, method = 5)
 
   if (nargin < 3)
     ## Find the first non-singleton dimension.
-    (dim = find (size (x) > 1, 1)) || (dim = 1);
+    (dim = find (size (x) != 1, 1)) || (dim = 1);
 
     ## Return immediately for an empty matrix.
     if (empty_x)

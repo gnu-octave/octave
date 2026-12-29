@@ -351,7 +351,7 @@ function [z, c, s] = normalize (x, varargin)
 
     if (isempty (dim))
       ## Operate on first non-singleton dimension.
-      (dim = find (size (x) > 1, 1)) || (dim = 1);
+      (dim = find (size (x) != 1, 1)) || (dim = 1);
     endif
 
     ## Perform normalization based on specified methods

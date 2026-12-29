@@ -65,6 +65,7 @@
 
 %{
 
+#include "oct-string.h"
 #include "unistd-wrappers.h"
 
 #include "text-engine.h"
@@ -98,10 +99,13 @@ NUM (({D}+\.?{D}*)|(\.{D}+))
 %}
 
 <NUM_MODE>{NUM} {
-    int nread = sscanf (yytext, "%lf", &(yylval->num));
+    const char *end = yytext + yyleng;
 
-    if (nread == 1)
+    if (octave::string::parse_double (yytext, end, yylval->num) == end)
       return NUM;
+
+    yyless (0);
+    BEGIN (INITIAL);
   }
 
 <NUM_MODE>[, \t]+ { }

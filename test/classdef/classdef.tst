@@ -3094,11 +3094,12 @@
 %! assert (a, {"foo_value_class method"});
 %! assert (which ("foo_value_class/amount", "-all"), {f});
 
-## cellfun with classdef objects
-%!test <53811>
-%! assert (cellfun ('numel', {class_bug53811, class_bug53811}), [6, 6]);
+## cellfun with classdef objects: the accelerated name 'numel' ignores an
+## overloaded numel method, a function handle calls it
+%!test <*53811>
+%! assert (cellfun ('numel', {class_bug53811, class_bug53811}), [1, 1]);
 
-%!test <53811>
+%!test <*53811>
 %! assert (cellfun (@numel, {class_bug53811, class_bug53811}), [6, 6]);
 
 ## Handle objects compare as the same object and are ordered by creation

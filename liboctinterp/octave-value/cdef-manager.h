@@ -142,6 +142,9 @@ public:
   find_method (const std::string& class_name,
                const std::string& name) const;
 
+  static octave_value_list
+  handle_eq (const octave_value_list& args, int nargout);
+
 private:
 
   friend class interpreter;

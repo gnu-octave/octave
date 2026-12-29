@@ -79,6 +79,21 @@ function tf = isequal (x, varargin)
     tf = size_equal (x, varargin{:});
   endif
 
+  ## Compare handle objects by identity, then by their properties.
+  if (tf && isa (x, "handle"))
+    if (two_args)
+      tf = __isequal_handles__ (@isequal, x, y);
+    else
+      for i = 1:nvarargin
+        tf = __isequal_handles__ (@isequal, x, varargin{i});
+        if (! tf)
+          break;
+        endif
+      endfor
+    endif
+    return;
+  endif
+
   ## From here on, compare any objects as if they were structures.
   if (tf && isobject (x))
     ## Locally suppress class-to-struct warning.  We know what we are doing.

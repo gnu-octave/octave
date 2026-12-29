@@ -307,8 +307,8 @@ handle_compare (const octave_value_list& args, const char *name,
   return ovl (retval);
 }
 
-static octave_value_list
-handle_eq (const octave_value_list& args, int /* nargout */)
+octave_value_list
+cdef_manager::handle_eq (const octave_value_list& args, int /* nargout */)
 {
   return handle_compare (args, "eq", "operator ==",
                          true, false, false, false);

@@ -2294,6 +2294,16 @@ Undocumented internal function.
   return to_ov (lookup_package (cname));
 }
 
+DEFUN (__same_handle__, args, ,
+       doc: /* -*- texinfo -*-
+@deftypefn {} {@var{tf} =} __same_handle__ (@var{h1}, @var{h2})
+Undocumented internal function.
+@end deftypefn */)
+{
+  // Call the eq of handle directly, bypassing any eq method of the class.
+  return cdef_manager::handle_eq (args, 1);
+}
+
 DEFUN (metaclass, args, ,
        doc: /* -*- texinfo -*-
 @deftypefn {} {@var{metaclass_obj} =} metaclass (obj)

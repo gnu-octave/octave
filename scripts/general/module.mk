@@ -70,6 +70,7 @@ FCN_FILE_DIRS += \
   %reldir%/xor.m
 
 %canon_reldir%_PRIVATE_FCN_FILES = \
+  %reldir%/private/__isequal_handles__.m \
   %reldir%/private/__splinen__.m
 
 %canon_reldir%dir = $(fcnfiledir)/general

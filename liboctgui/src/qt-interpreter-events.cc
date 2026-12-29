@@ -28,8 +28,11 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cstdint>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -420,14 +423,14 @@ qt_interpreter_events::edit_variable (const std::string& expr,
 void
 qt_interpreter_events::executing_finish_script (bool active)
 {
-  QMutexLocker lock (&m_readline_mutex);
+  std::unique_lock lock (m_readline_mutex);
   m_executing_finish_script = active;
 }
 
 bool
 qt_interpreter_events::confirm_shutdown ()
 {
-  QMutexLocker autolock (&m_shutdown_mutex);
+  std::unique_lock autolock (m_shutdown_mutex);
   if (m_readline_shutting_down.load ())
     return true;
 
@@ -516,7 +519,7 @@ qt_interpreter_events::debug_cd_or_addpath_error (const std::string& file,
 uint8NDArray
 qt_interpreter_events::get_named_icon (const std::string& name)
 {
-  QMutexLocker autolock (&m_mutex);
+  std::unique_lock autolock (m_mutex);
 
   Q_EMIT get_named_icon_signal (QString::fromStdString (name));
 
@@ -560,7 +563,7 @@ qt_interpreter_events::get_named_icon (const std::string& name)
 void
 qt_interpreter_events::get_named_icon_slot (const QString& name)
 {
-  QMutexLocker autolock (&m_mutex);
+  std::unique_lock autolock (m_mutex);
 
   gui_settings settings;
 
@@ -575,7 +578,7 @@ qt_interpreter_events::gui_preference (const std::string& key,
 {
   QString pref_value;
 
-  QMutexLocker autolock (&m_mutex);
+  std::unique_lock autolock (m_mutex);
 
   // Emit the signal for changing or getting a preference
   Q_EMIT gui_preference_signal (QString::fromStdString (key),
@@ -618,7 +621,7 @@ qt_interpreter_events::get_input_from_terminal (const std::string& prompt)
       && m_octave_qobj.have_terminal_window ())
     {
       // currently only works with experimental terminal widget
-      QMutexLocker autolock (&m_mutex);
+      std::unique_lock autolock (m_mutex);
 
       Q_EMIT get_input_from_terminal_signal (QString::fromStdString (prompt));
 
@@ -652,6 +655,34 @@ void qt_interpreter_events::finished_input_from_terminal (const QString& input)
 }
 
 #if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
+
+static constexpr std::size_t PTY_NAME_SIZE = 1024;
+static constexpr std::size_t PTY_READ_SIZE = 4096;
+static constexpr std::size_t EOF_BATCH_SIZE = 256;
+static constexpr int INTERRUPT_DELAY_MS = 20;
+
+static ssize_t
+read_terminal (int fd, std::span<char> buf, std::size_t limit = SIZE_MAX)
+{
+  std::size_t count = std::min (buf.size (), limit);
+  ssize_t n;
+  do
+    n = ::read (fd, buf.data (), count);
+  while (n < 0 && errno == EINTR);
+
+  return n;
+}
+
+static ssize_t
+write_terminal (int fd, std::span<const char> buf)
+{
+  ssize_t n;
+  do
+    n = ::write (fd, buf.data (), buf.size ());
+  while (n < 0 && errno == EINTR);
+
+  return n;
+}
 
 // The shell opens its own blocking handle to the slave.  Both handles in
 // Octave are nonblocking, including the one used to check for type-ahead.
@@ -712,9 +743,9 @@ struct qt_interpreter_events::terminal_input
 
   std::string start ()
   {
-    char name[1024];
+    std::array<char, PTY_NAME_SIZE> name;
     struct termios mode;
-    if (! open () || ::ttyname_r (slave, name, sizeof (name)) != 0
+    if (! open () || ::ttyname_r (slave, name.data (), name.size ()) != 0
         || ::tcgetattr (slave, &mode) < 0)
       return {};
 
@@ -743,7 +774,7 @@ struct qt_interpreter_events::terminal_input
     if (::tcsetattr (slave, TCSANOW, &mode) < 0)
       return {};
 
-    return name;
+    return name.data ();
   }
 
   bool wants_write () const
@@ -757,11 +788,8 @@ struct qt_interpreter_events::terminal_input
   {
     if (! interrupted && offset < pending.size ())
       {
-        ssize_t n;
-        do
-          n = ::write (master, pending.data () + offset,
-                       pending.size () - offset);
-        while (n < 0 && errno == EINTR);
+        auto bytes = std::span (pending).subspan (offset);
+        ssize_t n = write_terminal (master, bytes);
 
         if (n > 0)
           offset += n;
@@ -804,7 +832,7 @@ struct qt_interpreter_events::terminal_input
       {
         sending_eof = true;
         if (offset == 0)
-          pending.assign (256, mode.c_cc[VEOF]);
+          pending.assign (EOF_BATCH_SIZE, mode.c_cc[VEOF]);
         send ();
         return;
       }
@@ -869,29 +897,25 @@ struct qt_interpreter_events::terminal_input
                                      std::string_view replay = {})
   {
     std::string bytes;
-    char buf[4096];
+    std::array<char, PTY_READ_SIZE> buf;
     bool lines = true;
     for (;;)
       {
-        ssize_t n = ::read (slave, buf, sizeof (buf));
+        ssize_t n = read_terminal (slave, buf);
         if (n > 0)
-          bytes.append (buf, n);
+          bytes.append (buf.data (), n);
         else if (n == 0 && lines)
           bytes += '\0';
-        else if (n < 0 && errno == EINTR)
-          continue;
         else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
           return {};
         else if (! replay.empty ())
           {
             // The reference has no other reader or writer.
             // Each pass must make progress without waiting for a Qt event.
-            while (::read (master, buf, sizeof (buf)) > 0)
+            while (read_terminal (master, buf) > 0)
               ;
 
-            do
-              n = ::write (master, replay.data (), replay.size ());
-            while (n < 0 && errno == EINTR);
+            n = write_terminal (master, replay);
             if (n <= 0)
               return {};
             replay.remove_prefix (n);
@@ -963,7 +987,7 @@ qt_interpreter_events::child_terminal (bool active)
     {
       std::shared_ptr<terminal_input> input;
       {
-        QMutexLocker lock (&m_readline_mutex);
+        std::unique_lock lock (m_readline_mutex);
         input = std::move (m_child_input);
         if (! input)
           return {};
@@ -991,10 +1015,10 @@ qt_interpreter_events::child_terminal (bool active)
     return {};
 
   {
-    QMutexLocker lock (&m_readline_mutex);
+    std::unique_lock lock (m_readline_mutex);
     if (m_readline_quit || m_readline_eof)
       return "/dev/null";
-    QMutexLocker output_lock (&m_output_mutex);
+    std::unique_lock output_lock (m_output_mutex);
     m_terminal_fd = input->master;
     m_child_input = input;
   }
@@ -1003,7 +1027,7 @@ qt_interpreter_events::child_terminal (bool active)
   // A short command may have finished before this request is delivered.
   QMetaObject::invokeMethod (this, [this, weak = std::weak_ptr (input)] ()
   {
-    QMutexLocker lock (&m_readline_mutex);
+    std::unique_lock lock (m_readline_mutex);
     auto terminal = weak.lock ();
     if (! terminal || terminal != m_child_input || terminal->master < 0)
       return;
@@ -1024,13 +1048,13 @@ qt_interpreter_events::child_terminal (bool active)
     connect (terminal->writer, &QSocketNotifier::activated, reader,
              [this, terminal] ()
     {
-      QMutexLocker guard (&m_readline_mutex);
+      std::unique_lock guard (m_readline_mutex);
       if (m_child_input != terminal)
         return;
 
       if (terminal->sending_eof)
         {
-          QMutexLocker output_lock (&m_output_mutex);
+          std::unique_lock output_lock (m_output_mutex);
           terminal->end_input (false);
           m_terminal_fd = terminal->master;
         }
@@ -1051,20 +1075,18 @@ qt_interpreter_events::drain_terminal_echo (std::unique_lock<QMutex>& lock)
   // output queue's worth, even if the terminal never goes idle.
   int fd = m_terminal_fd;
   unsigned int generation = m_output_generation;
-  int remaining = MAX_OUTPUT_BYTES;
+  std::array<char, PTY_READ_SIZE> buf;
+  std::size_t remaining = MAX_OUTPUT_BYTES;
   while (fd >= 0 && fd == m_terminal_fd && remaining > 0
          && ! m_output_closed && generation == m_output_generation)
     {
-      char buf[4096];
-      ssize_t n = ::read (fd, buf, std::min<int> (sizeof (buf), remaining));
-      if (n < 0 && errno == EINTR)
-        continue;
+      ssize_t n = read_terminal (fd, buf, remaining);
       if (n <= 0)
         break;
 
       remaining -= n;
-      queue_output (lock, std::string_view (buf, n), console_lexer::Input,
-                    generation);
+      queue_output (lock, std::string_view (buf.data (), n),
+                    console_lexer::Input, generation);
     }
 }
 
@@ -1074,7 +1096,7 @@ void
 qt_interpreter_events::readline_begin (const std::string& prompt)
 {
   {
-    QMutexLocker autolock (&m_readline_mutex);
+    std::unique_lock autolock (m_readline_mutex);
     // A Ctrl-D typed during execution can be read by kbhit, but must never
     // signal EOF at the next prompt.  A partial raw key is also owned by kbhit
     // (e.g., the trailing bytes of UTF-8 or an arrow).
@@ -1134,7 +1156,7 @@ qt_interpreter_events::readline_end (const std::string& final_line,
                                      bool interrupted)
 {
   {
-    QMutexLocker autolock (&m_readline_mutex);
+    std::unique_lock autolock (m_readline_mutex);
 
     m_readline_session_active = false;
     // Mouse positions and selections belong to this prompt.
@@ -1148,7 +1170,7 @@ qt_interpreter_events::readline_end (const std::string& final_line,
     return;
 
   {
-    QMutexLocker autolock (&m_readline_end_mutex);
+    std::unique_lock autolock (m_readline_end_mutex);
 
     if (m_readline_shutting_down.load ())
       return;
@@ -1161,7 +1183,7 @@ qt_interpreter_events::readline_end (const std::string& final_line,
                        { Q_EMIT readline_end_signal (line, interrupted); });
 
   {
-    QMutexLocker autolock (&m_readline_end_mutex);
+    std::unique_lock autolock (m_readline_end_mutex);
 
     while (! m_readline_end_finished && ! m_readline_shutting_down.load ())
       m_readline_end_cond.wait (&m_readline_end_mutex);
@@ -1171,7 +1193,7 @@ qt_interpreter_events::readline_end (const std::string& final_line,
 void
 qt_interpreter_events::finish_readline_end ()
 {
-  QMutexLocker autolock (&m_readline_end_mutex);
+  std::unique_lock autolock (m_readline_end_mutex);
   m_readline_end_finished = true;
   m_readline_end_cond.wakeAll ();
 }
@@ -1179,7 +1201,7 @@ qt_interpreter_events::finish_readline_end ()
 bool
 qt_interpreter_events::readline_input_available (bool more_input)
 {
-  QMutexLocker autolock (&m_readline_mutex);
+  std::unique_lock autolock (m_readline_mutex);
   if (m_readline_input_queue.empty ())
     return more_input && (m_readline_eof || m_readline_quit);
 
@@ -1192,7 +1214,7 @@ readline_input_event
 qt_interpreter_events::readline_wait_for_input (int timeout_ms,
                                                 bool defer_paste)
 {
-  QMutexLocker autolock (&m_readline_mutex);
+  std::unique_lock autolock (m_readline_mutex);
 
   while (m_readline_input_queue.empty () && ! m_readline_eof
          && ! m_readline_quit)
@@ -1228,14 +1250,14 @@ qt_interpreter_events::readline_wait_for_input (int timeout_ms,
 bool
 qt_interpreter_events::acknowledge_readline_quit ()
 {
-  QMutexLocker lock (&m_readline_mutex);
+  std::unique_lock lock (m_readline_mutex);
   return std::exchange (m_readline_quit, false) && ! m_readline_eof;
 }
 
 int
 qt_interpreter_events::readline_read_key (int timeout_ms)
 {
-  QMutexLocker autolock (&m_readline_mutex);
+  std::unique_lock autolock (m_readline_mutex);
 
   QDeadlineTimer deadline (timeout_ms);
 
@@ -1275,7 +1297,7 @@ qt_interpreter_events::readline_read_key (int timeout_ms)
 void
 qt_interpreter_events::enqueue_readline_input (readline_input_event event)
 {
-  QMutexLocker autolock (&m_readline_mutex);
+  std::unique_lock autolock (m_readline_mutex);
   if (m_readline_eof
       || (! m_readline_session_active
           && (is_interrupt_key (event)
@@ -1375,14 +1397,14 @@ qt_interpreter_events::discard_readline_input ()
 bool
 qt_interpreter_events::readline_line_cancelled ()
 {
-  QMutexLocker lock (&m_readline_mutex);
+  std::unique_lock lock (m_readline_mutex);
   return std::exchange (m_readline_line_cancelled, std::nullopt).value_or (false);
 }
 
 void
 qt_interpreter_events::interrupt_interpreter ()
 {
-  QMutexLocker lock (&m_readline_mutex);
+  std::unique_lock lock (m_readline_mutex);
   discard_readline_input ();
 
 #if defined (HAVE_QSCINTILLA) && ! defined (Q_OS_WIN32)
@@ -1392,11 +1414,11 @@ qt_interpreter_events::interrupt_interpreter ()
       // If it exits, these stay with Readline.  Programs that ignore the
       // interrupt (e.g., TeX) must still be able to read an answer.
       m_child_input->discard (true);
-      QTimer::singleShot (20, this,
+      QTimer::singleShot (INTERRUPT_DELAY_MS, this,
                           [this, weak = std::weak_ptr (m_child_input)] ()
       {
-        QMutexLocker guard (&m_readline_mutex);
-        auto input = weak.lock (); 
+        std::unique_lock guard (m_readline_mutex);
+        auto input = weak.lock ();
         if (input && input == m_child_input && input->interrupted)
           {
             input->interrupted = false;
@@ -1437,7 +1459,7 @@ qt_interpreter_events::interrupt_interpreter ()
 void
 qt_interpreter_events::request_terminal_quit (bool gui_closing)
 {
-  QMutexLocker lock (&m_readline_mutex);
+  std::unique_lock lock (m_readline_mutex);
   if (m_readline_eof)
     return;
 
@@ -1446,7 +1468,7 @@ qt_interpreter_events::request_terminal_quit (bool gui_closing)
   // Release readers without interrupting a command that is still running.
   if (m_child_input)
     {
-      QMutexLocker output_lock (&m_output_mutex);
+      std::unique_lock output_lock (m_output_mutex);
       m_child_input->end_input (gui_closing);
       m_terminal_fd = m_child_input->master;
     }
@@ -1473,7 +1495,7 @@ qt_interpreter_events::request_terminal_quit (bool gui_closing)
     }
   else if (! m_readline_waiting && ! m_executing_finish_script)
     {
-      QMutexLocker shutdown_lock (&m_shutdown_mutex);
+      std::unique_lock shutdown_lock (m_shutdown_mutex);
       if (m_shutdown_decision.has_value ())
         {
           // Publish the interrupt before releasing the prompt or a blocked
@@ -1487,7 +1509,7 @@ qt_interpreter_events::request_terminal_quit (bool gui_closing)
 void
 qt_interpreter_events::post_readline_eof ()
 {
-  QMutexLocker autolock (&m_readline_mutex);
+  std::unique_lock autolock (m_readline_mutex);
   m_readline_input_queue.clear ();
   m_raw_key_bytes.clear ();
   m_readline_eof = true;
@@ -1498,7 +1520,7 @@ void
 qt_interpreter_events::readline_shutdown_input ()
 {
   {
-    QMutexLocker autolock (&m_shutdown_mutex);
+    std::unique_lock autolock (m_shutdown_mutex);
     m_readline_shutting_down.store (true);
     m_shutdown_cond.wakeAll ();
   }
@@ -1524,7 +1546,7 @@ qt_interpreter_events::readline_shutdown_input ()
           {
             queue_action ([this] ()
             {
-              QMutexLocker guard (&m_output_mutex);
+              std::unique_lock guard (m_output_mutex);
               m_output_drained = true;
               m_output_space.wakeAll ();
             });
@@ -1535,13 +1557,13 @@ qt_interpreter_events::readline_shutdown_input ()
   }
 
   {
-    QMutexLocker autolock (&m_readline_end_mutex);
+    std::unique_lock autolock (m_readline_end_mutex);
     m_readline_end_finished = true;
     m_readline_end_cond.wakeAll ();
   }
 
   {
-    QMutexLocker autolock (&m_gui_ready_mutex);
+    std::unique_lock autolock (m_gui_ready_mutex);
     m_gui_ready = true;
     m_gui_ready_cond.wakeAll ();
   }
@@ -1550,7 +1572,7 @@ qt_interpreter_events::readline_shutdown_input ()
 bool
 qt_interpreter_events::wait_for_gui_ready (int timeout_ms)
 {
-  QMutexLocker autolock (&m_gui_ready_mutex);
+  std::unique_lock autolock (m_gui_ready_mutex);
   if (! m_gui_ready)
     m_gui_ready_cond.wait (&m_gui_ready_mutex, timeout_ms);
   return m_gui_ready;
@@ -1570,7 +1592,7 @@ qt_interpreter_events::gui_startup_directory ()
 void
 qt_interpreter_events::notify_gui_ready ()
 {
-  QMutexLocker autolock (&m_gui_ready_mutex);
+  std::unique_lock autolock (m_gui_ready_mutex);
   m_gui_ready = true;
   m_gui_ready_cond.wakeAll ();
 }
@@ -1598,7 +1620,7 @@ qt_interpreter_events::schedule_console_delivery ()
       {
         deliver_console_item ();
 
-        QMutexLocker lock (&m_output_mutex);
+        std::unique_lock lock (m_output_mutex);
         m_delivery_scheduled = false;
         if (! m_console_queue.empty ())
           schedule_console_delivery ();
@@ -1609,7 +1631,7 @@ qt_interpreter_events::schedule_console_delivery ()
 void
 qt_interpreter_events::post_console_action (std::function<void ()> action)
 {
-  QMutexLocker lock (&m_output_mutex);
+  std::unique_lock lock (m_output_mutex);
   queue_action (std::move (action));
 }
 
@@ -1623,7 +1645,7 @@ qt_interpreter_events::queue_action (std::function<void ()> action)
 void
 qt_interpreter_events::listen_for_output (self_listener& listener)
 {
-  QMutexLocker lock (&m_output_mutex);
+  std::unique_lock lock (m_output_mutex);
   m_output_listener = &listener;
   connect (&listener, &self_listener::ready_read, this,
            [this, &listener] (std::size_t index)
@@ -1634,7 +1656,7 @@ qt_interpreter_events::listen_for_output (self_listener& listener)
            }, Qt::DirectConnection);
   connect (&listener, &self_listener::stopping, this, [this, &listener] ()
   {
-    QMutexLocker guard (&m_output_mutex);
+    std::unique_lock guard (m_output_mutex);
     if (m_output_listener == &listener)
       m_output_listener = nullptr;
     m_output_space.wakeAll ();
@@ -1768,7 +1790,7 @@ qt_interpreter_events::deliver_console_item ()
 {
   console_item next;
   {
-    QMutexLocker lock (&m_output_mutex);
+    std::unique_lock lock (m_output_mutex);
     if (m_console_queue.empty ())  // Ctrl-C can discard a scheduled block.
       return;
 
@@ -1798,7 +1820,7 @@ qt_interpreter_events::deliver_console_item ()
 void
 qt_interpreter_events::discard_console_output ()
 {
-  QMutexLocker lock (&m_output_mutex);
+  std::unique_lock lock (m_output_mutex);
   ++m_output_generation;
   std::erase_if (m_console_queue, [this] (const console_item& item)
   {
@@ -1876,7 +1898,7 @@ void
 qt_interpreter_events::file_remove (const std::string& old_name,
                                     const std::string& new_name)
 {
-  QMutexLocker autolock (&m_mutex);
+  std::unique_lock autolock (m_mutex);
 
   // Emit the signal for the editor for closing the file if it is open
   Q_EMIT file_remove_signal (QString::fromStdString (old_name),
@@ -2090,7 +2112,7 @@ qt_interpreter_events::confirm_shutdown_octave ()
   // The modal dialog runs a nested GUI event loop.
   bool decision = m_octave_qobj.confirm_shutdown ();
 
-  QMutexLocker autolock (&m_shutdown_mutex);
+  std::unique_lock autolock (m_shutdown_mutex);
   m_shutdown_decision = decision;
   m_shutdown_cond.wakeAll ();
 }
@@ -2108,7 +2130,7 @@ void
 qt_interpreter_events::gui_preference_slot (const QString& key,
                                             const QString& value)
 {
-  QMutexLocker autolock (&m_mutex);
+  std::unique_lock autolock (m_mutex);
 
   gui_settings settings;
 

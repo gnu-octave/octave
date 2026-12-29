@@ -2804,6 +2804,12 @@
 %! obj.value = 3;
 
 
+## Calling 'methods (self)' in a method
+%!test <*51659>
+%! obj = class_bug51659 ();
+%! assert (obj.test_method (), {'class_bug51659'; 'delete'; 'eq'; 'ge'; 'gt';
+%!                             'le'; 'lt'; 'ne'; 'test_method'});
+
 ## Calling 'methods (obj)' in a constructor
 %!test <*51659>
 %! [obj, all_methods] = class_bug51659A ();
@@ -2837,13 +2843,13 @@
 %!                           'gt'; 'le'; 'lt'; 'ne'; 'stub_method'});
 
 ## Calling 'properties (obj)' in a property assignment
-%!test <51659>
-%! [obj, all_properties] = class_bug51659D ();
+%!test <*51659>
+%! obj = class_bug51659D ();
 %! assert (obj.all_properties, {'all_properties'});
 
 ## Previous test, but with handle classes
-%!test <51659>
-%! [obj, all_properties] = class_bug51659D ();
+%!test <*51659>
+%! obj = class_bug51659D_handle ();
 %! assert (obj.all_properties, {'all_properties'});
 
 ## General issues with atfolder classes

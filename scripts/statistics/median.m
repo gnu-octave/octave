@@ -700,10 +700,10 @@ endfunction
 %!assert (median (ones (1, 0, 3)), NaN (1, 1, 3))
 
 ## Tests for per-element Inf handling in even-length median
-%!assert (median ([-Inf, 2; 1, 3], 1), [-Inf, 2.5]);
-%!assert (median ([-Inf, Inf; Inf, -Inf], 1), [NaN, NaN]);
-%!assert (median ([1, Inf, 3; 5, 7, 9], 1), [3, Inf, 6]);
-%!assert (median (int64 ([10, 20; 30, 40]), 1), int64 ([20, 30]));
+%!assert (median ([-Inf, 2; 1, 3], 1), [-Inf, 2.5])
+%!assert (median ([-Inf, Inf; Inf, -Inf], 1), [NaN, NaN])
+%!assert (median ([1, Inf, 3; 5, 7, 9], 1), [3, Inf, 6])
+%!assert (median (int64 ([10, 20; 30, 40]), 1), int64 ([20, 30]))
 
 ## Test all NaN vectors and arrays
 %!assert <*65405> (median ([NaN, NaN], 1, "omitnan"), [NaN, NaN])

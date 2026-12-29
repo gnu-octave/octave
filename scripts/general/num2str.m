@@ -251,8 +251,8 @@ endfunction
 %!test <*46770>
 %! y = num2str (x);
 %! assert (rows (y) == 3);
-%! assert (y, ["8  1  6 -8 -1 -6"
-%!             "3  5  7 -3 -5 -7"
+%! assert (y, ["8  1  6 -8 -1 -6";
+%!             "3  5  7 -3 -5 -7";
 %!             "4  9  2 -4 -9 -2"]);
 
 ## complex case

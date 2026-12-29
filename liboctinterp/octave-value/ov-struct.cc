@@ -1909,7 +1909,7 @@ orderfields, isstruct, structfun}
 
 %!test <*67255>  # Test empty string as field name
 %! s.('') = 3;
-%! assert (struct ('', 3), s)
+%! assert (struct ('', 3), s);
 */
 
 DEFUN (isstruct, args, ,

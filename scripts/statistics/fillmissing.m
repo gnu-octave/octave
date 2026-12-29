@@ -2194,7 +2194,7 @@ endfunction
 %! y= x;
 %! y(isnan (x)) = 99;
 %! y(8) = 8;
-%! assert (fillmissing (x, @fillfcn, 3, "endvalues", 99), y)
+%! assert (fillmissing (x, @fillfcn, 3, "endvalues", 99), y);
 %! y = x;
 %! y([1, 2, 5, 6, 8, 10, 18, 20, 21]) = [4, 11, 11, 6, 11, 7, 18, 20, 21];
 %! assert (fillmissing (x, @fillfcn, 3, 2), y);
@@ -2669,13 +2669,13 @@ endfunction
 %!                         "missinglocations", logical ([1, 0, 1, 0, 1]));
 %! assert (idx, logical ([1, 0, 1, 0, 1]));
 %! [~, idx] = fillmissing (x, @(x,y,z) false (size (z)), 3);
-%! assert (idx, logical ([0, 0, 0, 0, 0]))
+%! assert (idx, logical ([0, 0, 0, 0, 0]));
 %! [~, idx] = fillmissing (x, @(x,y,z) false (size (z)), 3, ...
 %!                         "missinglocations", logical ([1, 0, 1, 0, 1]));
-%! assert (idx, logical ([1, 0, 1, 0, 1]))
+%! assert (idx, logical ([1, 0, 1, 0, 1]));
 %! [~, idx] = fillmissing (x, @(x,y,z) false (size (z)), [2 0], ...
 %!                         "missinglocations", logical ([1, 0, 1, 0, 1]));
-%! assert (idx, logical ([1, 0, 1, 0, 1]))
+%! assert (idx, logical ([1, 0, 1, 0, 1]));
 
 %!assert (fillmissing (int32 ([1, 2, 3, 4, 5]), "constant", 0), ...
 %!        int32 ([1, 2, 3, 4, 5]))

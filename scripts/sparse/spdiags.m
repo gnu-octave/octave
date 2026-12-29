@@ -136,8 +136,8 @@ endfunction
 %!test
 %! [B,d] = spdiags (magic (3));
 %! assert (d, [-2 -1 0 1 2]');
-%! assert (B, [4 3 8 0 0
-%!             0 9 5 1 0
+%! assert (B, [4 3 8 0 0;
+%!             0 9 5 1 0;
 %!             0 0 2 7 6]);
 %! B = spdiags (magic (3), [-2 1]);
 %! assert (B, [4 0; 0 1; 0 7]);

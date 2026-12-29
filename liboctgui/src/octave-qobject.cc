@@ -494,7 +494,7 @@ base_qobject::start_main_thread ()
   // initializing and executing the interpreter until the main event
   // loop begins executing.
 
-  // With the old terminal widget, we defer initializing and executing
+  // With the legacy terminal widget, we defer initializing and executing
   // the interpreter until after the main window and QApplication are
   // running to prevent race conditions.
 
@@ -525,8 +525,8 @@ base_qobject::exec ()
   return status;
 }
 
-// Provided for convenience.  Will be removed once we eliminate the
-// old terminal widget.
+// Provided for convenience.
+// Will be removed once we eliminate the legacy terminal widget.
 bool
 base_qobject::experimental_terminal_widget () const
 {

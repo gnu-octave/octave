@@ -139,7 +139,7 @@ interpreter_qobject::interrupt ()
 void
 interpreter_qobject::pause ()
 {
-  // FIXME: Should we make this action work with the old terminal
+  // FIXME: Should we make this action work with the legacy terminal
   // widget?
 
   if (m_octave_qobj.experimental_terminal_widget ())
@@ -157,7 +157,7 @@ interpreter_qobject::pause ()
 void
 interpreter_qobject::stop ()
 {
-  // FIXME: Should we make this action work with the old terminal
+  // FIXME: Should we make this action work with the legacy terminal
   // widget?
 
   if (m_octave_qobj.experimental_terminal_widget ())
@@ -175,7 +175,7 @@ interpreter_qobject::stop ()
 void
 interpreter_qobject::resume ()
 {
-  // FIXME: Should we make this action work with the old terminal
+  // FIXME: Should we make this action work with the legacy terminal
   // widget?
 
   if (m_octave_qobj.experimental_terminal_widget ())

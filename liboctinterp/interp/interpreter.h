@@ -527,8 +527,8 @@ public:
   std::string PS4 (const std::string& s);
   void set_PS4 (const std::string& s);
 
-  // Provided for convenience.  Will be removed once we eliminate the
-  // old terminal widget.
+  // Provided for convenience.
+  // Will be removed once we eliminate the legacy terminal widget.
   bool experimental_terminal_widget () const;
 
   void handle_exception (const execution_exception& ee);

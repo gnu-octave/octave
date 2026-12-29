@@ -61,7 +61,7 @@ public:
   // if we had a common interface for the old and new terminal
   // widgets.
 
-  // Only valid if using the old terminal widget.
+  // Only valid if using the legacy terminal widget.
   QTerminal * get_qterminal ();
 
   // Only valid if using the new terminal widget.

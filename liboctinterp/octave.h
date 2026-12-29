@@ -304,8 +304,8 @@ public:
 
   void forced_interactive (bool arg) { m_options.forced_interactive (arg); }
 
-  // Provided for convenience.  Will be removed once we eliminate the
-  // old terminal widget.
+  // Provided for convenience.
+  // Will be removed once we eliminate the legacy terminal widget.
   bool experimental_terminal_widget () const;
 
   static application * app () { return s_instance; }

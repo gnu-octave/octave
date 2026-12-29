@@ -318,6 +318,16 @@ Return true if Octave was invoked with the @w{@env{--traditional}}@ option.
   return ovl (interp.traditional ());
 }
 
+DEFMETHOD (__legacy_terminal__, interp, , ,
+           doc: /* -*- texinfo -*-
+@deftypefn {} {@var{tf} =} __legacy_terminal__ ()
+Return true if Octave is using the legacy terminal in the GUI Command Window.
+@end deftypefn */)
+{
+  return ovl (application::is_gui_running ()
+              && ! interp.experimental_terminal_widget ());
+}
+
 temporary_file_list::~temporary_file_list ()
 {
   cleanup ();
@@ -2253,8 +2263,8 @@ interpreter::set_PS4 (const std::string& s)
   m_evaluator.set_PS4 (s);
 }
 
-// Provided for convenience.  Will be removed once we eliminate the
-// old terminal widget.
+// Provided for convenience.
+// Will be removed once we eliminate the legacy terminal widget.
 bool
 interpreter::experimental_terminal_widget () const
 {

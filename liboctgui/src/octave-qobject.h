@@ -118,8 +118,8 @@ public:
   // The Qt QApplication.
   QApplication * qapplication () { return m_qapplication; };
 
-  // Provided for convenience.  Will be removed once we eliminate the
-  // old terminal widget.
+  // Provided for convenience.
+  // Will be removed once we eliminate the legacy terminal widget.
   bool experimental_terminal_widget () const;
 
   // Provided for convenience.
@@ -206,7 +206,7 @@ public Q_SLOTS:
   void execute_command (const QString& command);
 
   // Note: START_GUI and CLOSE_GUI don't currently perform any work
-  // with the old terminal widget.
+  // with the legacy terminal widget.
   void start_gui (bool gui_app);
   void close_gui ();
 

@@ -350,8 +350,8 @@ application::forced_interactive ()
   return s_instance ? s_instance->m_options.forced_interactive () : false;
 }
 
-// Provided for convenience.  Will be removed once we eliminate the
-// old terminal widget.
+// Provided for convenience.
+// Will be removed once we eliminate the legacy terminal widget.
 bool
 application::experimental_terminal_widget () const
 {

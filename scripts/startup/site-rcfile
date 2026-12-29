@@ -6,7 +6,7 @@
 ## This file contains commands that should be executed each time Octave starts
 ## for every user at this site.
 
-if (ispc () && isguirunning ())
+if (ispc () && isguirunning () && __legacy_terminal__ ())
   try
     is_windows_console_host = ...
       strcmp (winqueryreg ("HKEY_CURRENT_USER", 'Console\%%Startup', "DelegationConsole"), ...

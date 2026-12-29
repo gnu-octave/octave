@@ -36,7 +36,7 @@
 #  include "command-widget.h"
 #endif
 
-// This header is only needed for the old terminal widget.
+// This header is only needed for the legacy terminal widget.
 #include "QTerminal.h"
 
 #include "gui-preferences-cs.h"
@@ -56,7 +56,7 @@ terminal_dock_widget::terminal_dock_widget (QWidget *p,
   init_control_d_shortcut_behavior ();
 
   // FIXME: we could do this in a better way, but improving it doesn't
-  // matter much if we will eventually be removing the old terminal.
+  // matter much if we will eventually be removing the legacy terminal.
   if (m_experimental_terminal_widget)
     {
 #if defined (HAVE_QSCINTILLA)

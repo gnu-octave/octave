@@ -1046,7 +1046,7 @@ main_window::notice_settings (bool update_by_worker)
     update_default_encoding (new_default_encoding);
 
   // Set cursor blinking depending on the settings
-  // Cursor blinking: consider old terminal related setting if not yet set
+  // Cursor blinking: consider legacy terminal related setting if not yet set
   // TODO: This pref. can be deprecated / removed if Qt adds support for
   //       getting the cursor blink preferences from all OS environments
   bool cursor_blinking;

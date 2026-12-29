@@ -29,7 +29,7 @@
 //
 // TODO:
 //    * We might want to filter output so that terminal escape sequences
-//      are processed (see the Unix version of the old terminal widget)
+//      are processed (see the Unix version of the legacy terminal widget)
 //    * Maybe the self_listener could use a QString object instead
 //      of a character array + length buffer?
 //    * See also https://github.com/dmikushin/stdcapture and the stack

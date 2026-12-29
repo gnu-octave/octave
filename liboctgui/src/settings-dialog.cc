@@ -237,7 +237,7 @@ settings_dialog::read_settings (bool first)
   //       delays from the start (bug #54607).
   cb_use_native_file_dialogs->setChecked (settings.bool_value (global_use_native_dialogs));
 
-  // Cursor blinking: consider old terminal related setting if not yet set
+  // Cursor blinking: consider legacy terminal related setting if not yet set
   // FIXME: This pref. can be deprecated / removed if Qt adds support for
   //       getting the cursor blink preferences from all OS environments
   if (settings.contains (global_cursor_blinking.settings_key ()))
@@ -247,7 +247,7 @@ settings_dialog::read_settings (bool first)
     }
   else
     {
-      // Pref. does not exist, so take old terminal related pref.
+      // Pref. does not exist, so take legacy terminal related pref.
       cb_cursor_blinking->setChecked (settings.bool_value (cs_cursor_blinking));
     }
 

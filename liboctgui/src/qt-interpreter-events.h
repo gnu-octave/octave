@@ -113,7 +113,7 @@ public:
 
   ~qt_interpreter_events () = default;
 
-  // Note: these functions currently do nothing with the old terminal
+  // Note: these functions currently do nothing with the legacy terminal
   // widget.
   void start_gui (bool gui_app = false);
   void close_gui ();
@@ -188,7 +188,7 @@ public:
 
   void execute_command_in_terminal (const std::string& command);
 
-  // Note: this function currently does nothing with the old terminal
+  // Note: this function currently does nothing with the legacy terminal
   // widget.
   std::string get_input_from_terminal (const std::string& prompt);
 
@@ -242,7 +242,7 @@ public:
 
   void unregister_documentation (const std::string& file);
 
-  // Note: this function currently does nothing with the old terminal
+  // Note: this function currently does nothing with the legacy terminal
   // widget.
   void interpreter_output (const std::string& msg);
 
@@ -324,7 +324,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
 
-  // Note: these signals are not currently used by the old terminal widget.
+  // Note: these signals are not currently used by the legacy terminal widget.
   void start_gui_signal (bool gui_app);
   void close_gui_signal ();
 

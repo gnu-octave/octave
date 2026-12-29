@@ -29,6 +29,8 @@
 #include "octave-config.h"
 
 #include <stack>
+#include <utility>
+#include <vector>
 
 #include "filepos.h"
 #include "token.h"
@@ -39,7 +41,11 @@ class OCTINTERP_API tree_delimiter_list
 {
 public:
 
-  typedef std::pair<token, token> element_type;
+  using element_type = std::pair<token, token>;
+
+  // Use std::vector because some std::deque implementations allocate
+  // storage even when the stack is empty.
+  using stack_type = std::stack<element_type, std::vector<element_type>>;
 
   OCTAVE_DEFAULT_CONSTRUCT_COPY_MOVE_DELETE (tree_delimiter_list)
 
@@ -49,7 +55,7 @@ public:
 
   void push (const token& open_delim, const token& close_delim)
   {
-    m_delimiters.push (element_type (open_delim, close_delim));
+    m_delimiters.emplace (open_delim, close_delim);
   }
 
   filepos beg_pos () const
@@ -88,11 +94,11 @@ public:
     return elt.second.trailing_comments ();
   }
 
-  std::stack<element_type> delims () const { return m_delimiters; }
+  stack_type delims () const { return m_delimiters; }
 
 private:
 
-  std::stack<element_type> m_delimiters;
+  stack_type m_delimiters;
 };
 
 OCTAVE_END_NAMESPACE(octave)

@@ -664,6 +664,11 @@ help_system::which (const std::string& name_arg,
 
   if (cls.ok ())
     {
+      // A member named as the class, without its namespace, is the
+      // constructor.
+
+      bool is_ctor = (nm == prefix.substr (prefix.rfind ('.') + 1));
+
       // FIXME: Should we only find public methods here?
 
       // A method in its own file is loaded on first use, and until then the
@@ -677,7 +682,21 @@ help_system::which (const std::string& name_arg,
         ov_meth = meth.get_function (true);
 
       if (get_which_info_from_fcn (nm, ov_meth, file, type))
-        return file;
+        {
+          type = (is_ctor ? "class constructor" : "class method");
+
+          return file;
+        }
+
+      // A class without a constructor of its own has a default one.
+
+      if (is_ctor)
+        {
+          file = cls.file_name ();
+          type = "class constructor";
+
+          return file;
+        }
 
       // FIXME: Should we only find public properties here?
 

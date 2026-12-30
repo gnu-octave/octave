@@ -147,3 +147,51 @@
 %! assert (imeth (AtInline ()), 4);
 %! assert (which ("@AtInline/AtInline"),
 %!         file_in_loadpath (fullfile ("@AtInline", "AtInline.m")));
+
+## help names a class as a class, since it prints the help of the class, and
+## names its constructor and its methods as such.  which names a class by its
+## constructor, as Matlab does.
+%!test <*65259>
+%! str = evalc ("help CtorCls");
+%! assert (! isempty (strfind (str, "'CtorCls' is a class from the file")));
+%! assert (! isempty (strfind (str, "limaword")));
+%! assert (isempty (strfind (str, "novemberword")));
+%!test <*65259>
+%! str = evalc ("help CtorCls.CtorCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+%! assert (! isempty (strfind (str, "novemberword")));
+%!test <*65259>
+%! str = evalc ("help CtorCls/CtorCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+%! assert (! isempty (strfind (str, "novemberword")));
+%!test <*65259>
+%! str = evalc ("help CtorCls>CtorCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+%! assert (! isempty (strfind (str, "novemberword")));
+%!test <*65259>
+%! str = evalc ("help @AtCls/AtCls");
+%! assert (! isempty (strfind (str, "'@AtCls/AtCls' is a class from the file")));
+%! assert (! isempty (strfind (str, "deltaword")));
+%!test <*65259>
+%! str = evalc ("help CtorCls.cmeth");
+%! assert (! isempty (strfind (str, "is a class method from the file")));
+%! assert (! isempty (strfind (str, "oscarword")));
+%!test <*65259>
+%! str = evalc ("which CtorCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+
+## A class without a constructor of its own has a default one, also in a
+## namespace.
+%!test <*65259>
+%! str = evalc ("help PlainCls.PlainCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+%! assert (! isempty (strfind (str, "default constructor")));
+%!test <*65259>
+%! str = evalc ("which pk.NsCls.NsCls");
+%! assert (! isempty (strfind (str, "is a class constructor from the file")));
+
+## A variable hides the class, as it does for which.
+%!test <*65259>
+%! CtorCls = 1;
+%! str = evalc ("help CtorCls");
+%! assert (! isempty (strfind (str, "'CtorCls' is a variable")));

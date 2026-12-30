@@ -1,5 +1,6 @@
 help_name_forms_TEST_FILES = \
   %reldir%/help-name-forms.tst \
+  %reldir%/CtorCls.m \
   %reldir%/PlainCls.m \
   %reldir%/subfun.m \
   %reldir%/@AtCls/AtCls.m \

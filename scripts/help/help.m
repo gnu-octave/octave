@@ -126,7 +126,18 @@ function retval = help (name)
 
     if (nargout == 0)
       if (! any (strcmp (name, {'./', '.\', '...'})))
-        evalin ("caller", ['which ("' undo_string_escapes(name) '")']);
+        ## The text for a class name is the help of the class, not of its
+        ## constructor, which is what 'which' reports for the name.  The
+        ## name of a class has no separator, except in the form @CLASS/CLASS.
+        qname = undo_string_escapes (name);
+        m = __which__ (name);
+        isclass = strcmp (m.type, "class constructor") ...
+                  && (name(1) == "@" || ! any (ismember (name, "./>")));
+        if (isclass && ! evalin ("caller", ['exist ("' qname '", "var")']))
+          printf ("'%s' is a class from the file %s\n", name, m.file);
+        else
+          evalin ("caller", ['which ("' qname '")']);
+        endif
       endif
       printf ("\n%s\n%s", text, __additional_help_message__ ());
     else

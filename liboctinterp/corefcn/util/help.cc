@@ -1332,7 +1332,15 @@ help_system::raw_help_from_symbol_table (const std::string& name, std::string& h
     {
       // FIXME: Should we only find public methods here?
 
-      octave_value ov_meth = cls.get_method (nm);
+      // A method in its own file is loaded on first use, and until then the
+      // class holds a placeholder with no file.  Load it as a call would.
+
+      cdef_method meth = cls.find_method (nm);
+
+      octave_value ov_meth;
+
+      if (meth.ok ())
+        ov_meth = meth.get_function (true);
 
       if (get_help_from_fcn (nm, ov_meth, help, what, symbol_found))
         {

@@ -3070,6 +3070,13 @@
 %! assert (r, {w});
 %! assert (a, {"pkg_bug54941.class_bug54941 method"});
 
+## help reads the help text of an external method of a class in a namespace
+## even before it is first called (no test calls report_documented)
+%!test
+%! [txt, fmt] = get_help_text ("pkg_bug54941.class_bug54941.report_documented");
+%! assert (strtrim (txt), "Report the square root of two.");
+%! assert (fmt, "plain text");
+
 ## which -all lists the methods of the same name of classes of the same name
 ## in different namespaces
 %!test <*32088>

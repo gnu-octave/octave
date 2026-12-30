@@ -704,14 +704,7 @@ public:
   }
 
   octave_value get (const std::string& pname) const
-  {
-    Cell val = m_map.contents (pname);
-
-    if (val.numel () < 1)
-      error ("get: unknown slot: %s", pname.c_str ());
-
-    return val(0, 0);
-  }
+  { return m_map.contents (pname); }
 
   void set_property (octave_idx_type idx, const std::string& pname,
                      const octave_value& pval)

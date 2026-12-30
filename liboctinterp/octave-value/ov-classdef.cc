@@ -1713,12 +1713,35 @@ octave_classdef::builtin_type () const
   return btyp_unknown;
 }
 
+//! The truth value of an object, as in Matlab: what the logical method of its
+//! class returns for it, or without one the value of an object whose class
+//! derives from a built-in class.  It is an error for any other object.
 bool
 octave_classdef::is_true () const
 {
-  octave_value val = builtin_value ();
+  octave::cdef_method meth = m_object.get_class ().find_method ("logical");
 
-  return val.is_defined () ? val.is_true () : octave_base_value::is_true ();
+  if (meth.ok ())
+    {
+      if (meth.check_access ())
+        {
+          octave_value_list retval
+            = meth.execute (ovl (octave::to_ov (m_object)), 1, true, "logical");
+
+          if (retval.length () > 0 && retval(0).islogical ()
+              && ! retval(0).isobject ())
+            return retval(0).is_true ();
+        }
+    }
+  else
+    {
+      octave_value val = builtin_value ();
+
+      if (val.is_defined ())
+        return val.is_true ();
+    }
+
+  err_invalid_conversion (class_name () + " object", "logical value");
 }
 
 octave_value

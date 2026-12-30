@@ -1002,6 +1002,12 @@ It is also possible to overload built-in or inherited methods, like the
 @code{disp} function in the example above to tell Octave how objects of
 @code{some_class} should be displayed (@pxref{Class Methods}).
 
+An object used as a condition, in @code{if}, @code{while}, or @code{until}, or
+as an operand of @code{&&} or @code{||}, is converted by the @code{logical}
+method of its class, which must return a logical value.  It is an error if the
+class has no such method, unless it derives from a built-in class
+(@pxref{Enumerations}).
+
 In general, the first argument in a method definition is always the object that
 it is called from.  Class methods can either be called by passing the object as
 the first argument to that method or by calling the object followed by a dot

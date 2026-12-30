@@ -3699,3 +3699,82 @@
 %!error <invalid function handle, unable to find function for @no_such_namespace_bug62001.ls>
 %! f = str2func ("no_such_namespace_bug62001.ls");
 %! f ();
+
+## An object as a condition or an operand of && and || is converted by the
+## logical method of its class, its own or inherited
+%!function r = __if_branch__ (obj)
+%!  if (obj)
+%!    r = "true";
+%!  else
+%!    r = "false";
+%!  endif
+%!endfunction
+%!assert <*69085> (__if_branch__ (class_logical_result (true)), "true")
+%!assert <*69085> (__if_branch__ (class_logical_result (false)), "false")
+%!assert <*69085> (__if_branch__ (class_logical_result_sub (true)), "true")
+%!test <*69085>
+%! obj = class_logical_result (true);
+%! n = 0;
+%! while (obj)
+%!   n += 1;
+%!   obj.val = (n < 3);
+%! endwhile
+%! assert (n, 3);
+%!test <*69085>
+%! obj = class_logical_result (false);
+%! n = 0;
+%! do
+%!   n += 1;
+%!   obj.val = (n == 3);
+%!   if (n > 3)
+%!     break;
+%!   endif
+%! until (obj)
+%! assert (n, 3);
+%!assert <*69085> (class_logical_result (true) && true, true)
+%!assert <*69085> (true && class_logical_result (true), true)
+%!assert <*69085> (class_logical_result (false) && true, false)
+%!assert <*69085> (class_logical_result (true) || false, true)
+%!assert <*69085> (false || class_logical_result (false), false)
+
+## An array counts as true when it is not empty and all its elements are true
+%!assert <*69085> (__if_branch__ (class_logical_result ([true, true])), "true")
+%!assert <*69085> (__if_branch__ (class_logical_result ([true, false])), "false")
+%!assert <*69085> (__if_branch__ (class_logical_result (logical ([]))), "false")
+%!test <*69085>
+%! a = class_logical_result (true);
+%! b = class_logical_result (false);
+%! assert (__if_branch__ ([a, a]), "true");
+%! assert (__if_branch__ ([a, b]), "false");
+%! assert ([a, a] && true, true);
+
+## An operand that does not decide the result is not converted
+%!assert <*69085> (false && class_display_plain (), false)
+%!assert <*69085> (true || class_display_plain (), true)
+
+## No logical method, one that cannot be accessed, or a result of another class
+## (bug #69085)
+%!error <invalid conversion from class_display_plain object to logical value>
+%! __if_branch__ (class_display_plain ());
+%!error <invalid conversion from class_display_plain object to logical value>
+%! while (class_display_plain ())
+%!   break;
+%! endwhile
+%!error <invalid conversion from class_display_plain object to logical value>
+%! class_display_plain () && true;
+%!error <invalid conversion from class_display_plain object to logical value>
+%! false || class_display_plain ();
+%!error <invalid conversion from containers.Map object to logical value>
+%! __if_branch__ (containers.Map ());
+%!error <invalid conversion from class_logical_private object to logical value>
+%! __if_branch__ (class_logical_private ());
+%!error <invalid conversion from class_logical_result object to logical value>
+%! __if_branch__ (class_logical_result (5));
+%!error <invalid conversion from class_logical_result object to logical value>
+%! __if_branch__ (class_logical_result (class_logical_result (true)));
+
+## An error in the logical method is reported as it is (bug #69085)
+%!error <vertical dimensions mismatch|horizontal dimensions mismatch>
+%! a = class_logical_result (true);
+%! b = class_logical_result ([true; true]);
+%! __if_branch__ ([a, b]);

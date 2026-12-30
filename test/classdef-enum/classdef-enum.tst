@@ -1438,6 +1438,12 @@
 %! x = 1:Color.Red;
 %!assert (IntColon.A:IntColon.B, "own colon")
 
+## The logical method of the class comes before the value of the member
+%!assert <*69085> (IntLogical.Zero && true, true)
+%!assert <*69085> (IntLogical.One && true, false)
+%!error <invalid conversion from Color object to logical value>
+%! Color.Red && true;
+
 ## The bit functions work on the values, as the methods of the built-in class
 ## do in Matlab.
 %!assert (bitand (Level.High, 2), int32 (2))

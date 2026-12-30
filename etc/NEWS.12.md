@@ -242,6 +242,12 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   the members of an enumeration class derived from a built-in class, and reject
   any other object.
 
+* A `classdef` object used as a condition in `if`, `while`, or `until`, or as
+  an operand of `&&` or `||`, is now converted by the `logical` method of its
+  class, as in Matlab.  Previously, the method was not called and the object
+  always counted as false.  An object whose class has no `logical` method and
+  does not derive from a built-in class is now an error.
+
 * A `classdef` subclass can no longer declare a property that a superclass
   already declares, except to implement an abstract property, or when the
   superclass property is private (its `GetAccess` private and its `SetAccess`

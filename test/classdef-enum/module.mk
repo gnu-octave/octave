@@ -38,6 +38,7 @@ classdef_enum_TEST_FILES = \
   %reldir%/IntCtorOtherVar.m \
   %reldir%/IntCtorTwice.m \
   %reldir%/IntHandle.m \
+  %reldir%/IntLogical.m \
   %reldir%/IntMixin.m \
   %reldir%/IntNotEnum.m \
   %reldir%/IntNoValue.m \

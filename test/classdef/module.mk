@@ -146,6 +146,9 @@ classdef_TEST_FILES = \
   %reldir%/class_empty_vprop.m \
   %reldir%/class_immutable_property_sub.m \
   %reldir%/class_immutable_property_super.m \
+  %reldir%/class_logical_private.m \
+  %reldir%/class_logical_result.m \
+  %reldir%/class_logical_result_sub.m \
   %reldir%/class_methods_abstract.m \
   %reldir%/class_methods_ctor_hidden.m \
   %reldir%/class_methods_ctor_private.m \

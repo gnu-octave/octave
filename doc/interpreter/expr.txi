@@ -965,6 +965,8 @@ of how Octave treats that syntax.
 @opindex *
 @DOCSTRING(mtimes)
 
+@DOCSTRING(pagemtimes)
+
 @opindex +
 @DOCSTRING(plus)
 

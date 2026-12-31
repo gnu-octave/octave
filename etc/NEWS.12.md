@@ -369,6 +369,7 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * `ismissing`
 * `issortedrows`
 * `makima`
+* `pagemtimes`
 * `parse_kwargs`
 * `rmmissing`
 * `standardizeMissing`

@@ -10000,14 +10000,13 @@ sort ([1, 2; 2, 3; 3, 1])
 @end group
 @end example
 
-If the optional argument @var{dim} is given, then the matrix is sorted
-along the dimension defined by @var{dim}.  The optional argument @var{mode}
-defines the order in which the values will be sorted.  Valid values of
-@var{mode} are @qcode{"ascend"} or @qcode{"descend"}.
+If the optional argument @var{dim} is given, then the matrix is sorted along the
+dimension defined by @var{dim}.  The optional argument @var{mode} defines the
+order in which the values will be sorted.  Valid values of @var{mode} are
+@qcode{"ascend"} (default) or @qcode{"descend"}.
 
-The @code{sort} function may also be used to produce a matrix
-containing the original row indices of the elements in the sorted
-matrix.  For example:
+The @code{sort} function may also be used to produce a matrix containing the
+original row indices of the elements in the sorted matrix.  For example:
 
 @example
 @group
@@ -10021,8 +10020,8 @@ matrix.  For example:
 @end group
 @end example
 
-For equal elements, the indices are such that equal elements are listed
-in the order in which they appeared in the original list.
+For equal elements, the indices are such that equal elements are listed in the
+order in which they appeared in the original list.
 
 Sorting of complex entries is done first by magnitude
 (@w{@code{abs (@var{z})}})@ and for any ties by phase angle
@@ -10039,13 +10038,14 @@ sort ([1+i; 1; 1-i])
 
 The option @qcode{"ComparisonMethod"} specifies how values are compared, as it
 does for @code{max} and @code{min}.  With @qcode{"auto"} (default), real values
-are compared by value and complex values as above.  With @qcode{"abs"}, all
-values are compared by magnitude, and real values of equal magnitude by value,
-so @code{sort ([2, -2, 1], "ComparisonMethod", "abs")} returns
-@code{[1, -2, 2]}; the magnitude of a signed integer is exact, so
-@code{int8 (-128)} sorts after @code{int8 (127)}.  With @qcode{"real"}, complex
-values are compared by real part, and those with equal real parts by imaginary
-part.  The option has no effect on character, logical, and cell arrays.
+are compared by value and complex values by magnitude and then by phase angle to
+break ties.  With @qcode{"abs"}, all values are compared by magnitude, and for
+real numbers their value to break ties, so
+@code{sort ([2, -2, 1], "ComparisonMethod", "abs")} returns @code{[1, -2, 2]};
+the magnitude of a signed integer is exact, so @code{int8 (-128)} sorts after
+@code{int8 (127)}.  With @qcode{"real"}, complex values are compared by real
+part, and those with equal real parts use their imaginary part to break ties.
+This option has no effect on character, logical, and cell arrays.
 
 NaN values are treated as being greater than any other value and are sorted
 to the end of the list.  The option @qcode{"MissingPlacement"} specifies their
@@ -10923,16 +10923,18 @@ DEFUN (issorted, args, ,
 @deftypefnx {} {@var{tf} =} issorted (@dots{}, "MissingPlacement", @var{mp})
 @deftypefnx {} {@var{tf} =} issorted (@dots{}, "ComparisonMethod", @var{cm})
 Return true if the array @var{A} is sorted according to @var{mode}, which may
-be either @qcode{"ascend"}, @qcode{"descend"}, @qcode{"either"}, or
-@qcode{"monotonic"} (@qcode{"either"} and @qcode{"monotonic"} are equivalent).  The forms @qcode{"strictascend"}, @qcode{"strictdescend"} and
+be either @qcode{"ascend"} (default), @qcode{"descend"}, @qcode{"either"}, or
+@qcode{"monotonic"} (@qcode{"either"} and @qcode{"monotonic"} are equivalent).
+The forms @qcode{"strictascend"}, @qcode{"strictdescend"}, and
 @qcode{"strictmonotonic"} also require that no two neighbouring elements be
 equal, two NaN values counting as equal.
 
 Every vector of @var{A} along dimension @var{dim} must be sorted, and under
 @qcode{"monotonic"} all of them in the same direction.  @var{dim} defaults to
-the first dimension of @var{A} whose size is not 1, so a matrix is checked by
-columns; along a dimension beyond the last, @var{A} counts as sorted.  A cell
-array of strings must be a vector, and takes no @var{dim}.
+the first non-singleton dimension of @var{A} so a matrix is checked by columns.
+The function returns true if the specified dimension @var{dim} is larger than
+the number of dimensions in @var{A}.  A cell array of strings must be a vector,
+and cannot specify a dimension.
 
 By default, @var{mode} is @qcode{"ascend"}.  NaNs are treated in the same manner
 as @code{sort}, and the option @qcode{"MissingPlacement"} sets their place as
@@ -10946,7 +10948,7 @@ is sorted by rows as output by the function @code{sortrows} (with no options).
 @emph{Note:} the @qcode{"rows"} argument can not be used with sparse matrices,
 nor with @qcode{"MissingPlacement"} or @qcode{"ComparisonMethod"}.
 
-@seealso{sort, sortrows}
+@seealso{issortedrows, sort, sortrows}
 @end deftypefn */)
 {
   int nargin = args.length ();

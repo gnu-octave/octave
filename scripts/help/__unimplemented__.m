@@ -937,7 +937,6 @@ function rlist = missing_functions ()
   "isprotected",
   "isregular",
   "issimplified",
-  "issortedrows",
   "isStringScalar",
   "istall",
   "istimetable",

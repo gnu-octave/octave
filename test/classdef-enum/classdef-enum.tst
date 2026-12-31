@@ -158,7 +158,7 @@
 %!   assert (isequal (s.r, r));
 %!   assert (isequal (s.d, d));
 %!   assert (int32 (s.d), int32 ([10, 1, 10]));
-%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%!   assert (s.a, [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
 %!   unlink (f);
 %! end_unwind_protect
@@ -173,7 +173,7 @@
 %!   assert (isequal (s.r, r));
 %!   assert (isequal (s.d, d));
 %!   assert (int32 (s.d), int32 ([10, 1, 10]));
-%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%!   assert (s.a, [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
 %!   unlink (f);
 %! end_unwind_protect
@@ -188,7 +188,7 @@
 %!   assert (isequal (s.r, r));
 %!   assert (isequal (s.d, d));
 %!   assert (int32 (s.d), int32 ([10, 1, 10]));
-%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%!   assert (s.a, [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
 %!   unlink (f);
 %! end_unwind_protect
@@ -281,7 +281,7 @@
 %!   assert (isequal (s.r, r));
 %!   assert (isequal (s.d, d));
 %!   assert (int32 (s.d), int32 ([10, 1, 10]));
-%!   assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%!   assert (s.a, [LevelAlias.Off, LevelAlias.Off]);
 %! unwind_protect_cleanup
 %!   unlink (f);
 %! end_unwind_protect
@@ -497,8 +497,8 @@
 %! unwind_protect
 %!   save ("-v6", f, "a", "x", "k", "b");
 %!   s = load (f);
-%!   assert (s.x == OnOff.On);
-%!   assert (s.k{1} == OnOff.Off);
+%!   assert (s.x, OnOff.On);
+%!   assert (s.k{1}, OnOff.Off);
 %!   assert (s.b, 2);
 %! unwind_protect_cleanup
 %!   unlink (f);
@@ -510,7 +510,7 @@
 %! unwind_protect
 %!   save ("-v7", f, "x", "b");
 %!   s = load (f);
-%!   assert (s.x == OnOff.On);
+%!   assert (s.x, OnOff.On);
 %!   assert (s.b, 2);
 %! unwind_protect_cleanup
 %!   unlink (f);
@@ -824,7 +824,7 @@
 %! assert (isequal (s.r, [Color.Red, Color.Red; Color.Blue, Color.Green]));
 %! assert (isequal (s.d, [Level.High, Level.Low, Level.High]));
 %! assert (int32 (s.d), int32 ([10, 1, 10]));
-%! assert (s.a == [LevelAlias.Off, LevelAlias.Off]);
+%! assert (s.a, [LevelAlias.Off, LevelAlias.Off]);
 %! assert (class (s.e), "Color");
 %! assert (size (s.e), [0, 3]);
 %! assert (size (s.n), [1, 2, 2]);
@@ -888,7 +888,7 @@
 %!   cd ("changed-enum");
 %!   clear classes;
 %!   s = load (fullfile ("..", "mat-enum-level.mat"));
-%!   assert (s.x == SaveLevel.High);
+%!   assert (s.x, SaveLevel.High);
 %!   assert (int32 (s.x), int32 (20));
 %! unwind_protect_cleanup
 %!   cd ("..");
@@ -1458,16 +1458,17 @@
 %!test
 %! s = sort ([Level.High, Level.Low]);
 %! assert (class (s), "Level");
-%! assert (s == [Level.Low, Level.High]);
+%! assert (s, [Level.Low, Level.High]);
 %!test
 %! [~, i] = sort ([Level.High, Level.Low]);
 %! assert (i, [2, 1]);
-%!assert (sort ([Level.Low, Level.High], "descend") == [Level.High, Level.Low])
-%!assert (sort ([Rank.Three, Rank.One, Rank.Two]) == [Rank.One, Rank.Two, Rank.Three])
+%!assert (sort ([Level.Low, Level.High], "descend"), [Level.High, Level.Low])
+%!assert (sort ([Rank.Three, Rank.One, Rank.Two]),
+%!        [Rank.One, Rank.Two, Rank.Three])
 %!test
 %! m = [Level.High, Level.Low; Level.Low, Level.High];
-%! assert (sort (m) == [Level.Low, Level.Low; Level.High, Level.High]);
-%! assert (sort (m, 2) == [Level.Low, Level.High; Level.Low, Level.High]);
+%! assert (sort (m), [Level.Low, Level.Low; Level.High, Level.High]);
+%! assert (sort (m, 2), [Level.Low, Level.High; Level.Low, Level.High]);
 %!assert (issorted ([Level.Low, Level.High]))
 %!assert (issorted ([Level.High, Level.Low]), false)
 
@@ -1497,35 +1498,40 @@
 %! sort ([Color.Red, Color.Blue], "ComparisonMethod", "abs");
 %!error <'ComparisonMethod' is not supported for objects of class 'Color'>
 %! issorted ([Color.Red, Color.Blue], "ComparisonMethod", "abs");
-%!assert (sortrows ([Level.High; Level.Low]) == [Level.Low; Level.High])
-%!assert (sortrows ([Level.High; Level.Low], -1) == [Level.High; Level.Low])
+%!error <'MissingPlacement' is not supported for objects of class 'Color'>
+%! sortrows ([Color.Blue; Color.Red], "MissingPlacement", "first");
+%!assert (cellstr (sortrows ([DblNaNEnum.Two; DblNaNEnum.Bad; DblNaNEnum.One],
+%!                           "MissingPlacement", "first")),
+%!        {"Bad"; "One"; "Two"})
+%!assert (sortrows ([Level.High; Level.Low]), [Level.Low; Level.High])
+%!assert (sortrows ([Level.High; Level.Low], -1), [Level.High; Level.Low])
 %!test
 %! x = cat (3, Level.High, Level.Low);
 %! [s, i] = sort (x, 3);
 %! assert (class (s), "Level");
-%! assert (s(1,1,1) == Level.Low);
-%! assert (s(1,1,2) == Level.High);
+%! assert (s(1,1,1), Level.Low);
+%! assert (s(1,1,2), Level.High);
 %! assert (i, cat (3, 2, 1));
 %!test
 %! c = num2cell ([Level.Low, Level.High]);
 %! assert (class (c{1}), "Level");
-%! assert (c{2} == Level.High);
+%! assert (c{2}, Level.High);
 %!test
 %! q = unique ([Level.High, Level.Low, Level.High]);
 %! assert (class (q), "Level");
-%! assert (q == [Level.Low, Level.High]);
+%! assert (q, [Level.Low, Level.High]);
 %!test
 %! [m, f, c] = mode ([Level.High, Level.Low, Level.High]);
 %! assert (class (m), "Level");
-%! assert (m == Level.High);
+%! assert (m, Level.High);
 %! assert (f, 2);
 %! assert (class (c{1}), "Level");
-%!assert (mode ([Level.Low, Level.High]) == Level.Low)
+%!assert (mode ([Level.Low, Level.High]), Level.Low)
 %!assert (mode ([10, 10, 1], Level.Low), [10, 10, 1])
 %!test
 %! m = median ([Level.High, Level.Low, Level.High]);
 %! assert (class (m), "Level");
-%! assert (m == Level.High);
+%! assert (m, Level.High);
 %!assert (median ([Level.Low, Level.High]), int32 (6))
 %!assert (median ([Rank.One, Rank.Three]), int32 (2))
 %!test
@@ -1545,7 +1551,7 @@
 %!test
 %! x = Level.High;
 %! x(3) = Level.High;
-%! assert (x == [Level.High, Level.Low, Level.High]);
+%! assert (x, [Level.High, Level.Low, Level.High]);
 
 ## Calling the class converts a number to the member with that value, once
 ## the built-in class has converted it, and so do concatenation and indexed
@@ -1561,11 +1567,11 @@
 %!test
 %! y = [Level.Low, 10];
 %! assert (class (y), "Level");
-%! assert (y == [Level.Low, Level.High]);
+%! assert (y, [Level.Low, Level.High]);
 %!test
 %! e = [Level.Low, Level.Low];
 %! e(2) = 10;
-%! assert (e == [Level.Low, Level.High]);
+%! assert (e, [Level.Low, Level.High]);
 %!error <input does not correspond to a member of the enumeration class 'Level'>
 %! x = Level (3);
 %!error <input does not correspond to a member of the enumeration class 'Level'>
@@ -1641,20 +1647,21 @@
 ## The set functions take numbers that are values of members, and return
 ## members sorted by value, or in the order of their arguments with "stable".
 ## Given text, they return names.
-%!assert (union (Level.High, Level.Low) == [Level.Low, Level.High])
-%!assert (union ([Rank.Three, Rank.One], Rank.Two) == [Rank.One, Rank.Two, Rank.Three])
-%!assert (union ([Rank.Three, Rank.One], Rank.Two, "stable")
-%!        == [Rank.Three, Rank.One, Rank.Two])
-%!assert (union ([Level.High, Level.Low], [1, 10]) == [Level.Low, Level.High])
-%!assert (intersect ([Level.High, Level.Low], 10) == Level.High)
-%!assert (setdiff ([Level.Low, Level.High], 1) == Level.High)
+%!assert (union (Level.High, Level.Low), [Level.Low, Level.High])
+%!assert (union ([Rank.Three, Rank.One], Rank.Two),
+%!        [Rank.One, Rank.Two, Rank.Three])
+%!assert (union ([Rank.Three, Rank.One], Rank.Two, "stable"),
+%!        [Rank.Three, Rank.One, Rank.Two])
+%!assert (union ([Level.High, Level.Low], [1, 10]), [Level.Low, Level.High])
+%!assert (intersect ([Level.High, Level.Low], 10),  Level.High)
+%!assert (setdiff ([Level.Low, Level.High], 1), Level.High)
 %!test
 %! s = setxor ([Level.Low, Level.High], [10, 1]);
 %! assert (class (s), "Level");
 %! assert (size (s), [1, 0]);
 %!test
 %! [c, ia, ib] = intersect ([Level.High, Level.Low], [1, 10]);
-%! assert (c == [Level.Low, Level.High]);
+%! assert (c, [Level.Low, Level.High]);
 %! assert (ia, [2; 1]);
 %! assert (ib, [1; 2]);
 %!assert (union (Level.High, "Low"), {"High", "Low"})

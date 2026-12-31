@@ -351,9 +351,14 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   part (`"real"`), as `max` and `min` do; `issorted` also accepts
   `"strictascend"`, `"strictdescend"` and `"strictmonotonic"`.
 
-* `issorted` accepts matrices and N-D arrays, which it checks along their
-  first dimension whose size is not 1, or along `dim` in `issorted (A, dim)`.
-  It refused anything but a vector before.
+* `issorted` accepts matrices and N-D arrays, which it checks along the first
+  non-singleton dimension , or along `dim` in `issorted (A, dim)`.  The
+  function previously only accepted vectors.
+
+* `sortrows` accepts a sorting direction, `"ascend"` or `"descend"` in any
+  case or a cell array with one for each column, which overrides the sign of a
+  column number; the option `"MissingPlacement"` to put rows with `NaN` first
+  or last; and the option `"ComparisonMethod"`.
 
 ### Alphabetical list of new functions added in Octave 12
 
@@ -362,6 +367,7 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
 * `fillmissing`
 * `isenum`
 * `ismissing`
+* `issortedrows`
 * `makima`
 * `parse_kwargs`
 * `rmmissing`

@@ -120,6 +120,8 @@ its elements may have, @pxref{Status of Variables}.
 
 @DOCSTRING(issorted)
 
+@DOCSTRING(issortedrows)
+
 @DOCSTRING(nth_element)
 
 @DOCSTRING(tril)

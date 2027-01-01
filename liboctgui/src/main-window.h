@@ -296,8 +296,6 @@ private:
   void construct_help_menu (QMenuBar *p);
   void construct_documentation_menu (QMenu *p);
 
-  void construct_news_menu (QMenuBar *p);
-
   void construct_tool_bar ();
 
   void configure_shortcuts ();

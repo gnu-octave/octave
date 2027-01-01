@@ -2362,8 +2362,6 @@ main_window::construct_menu_bar ()
 
   construct_help_menu (menu_bar);
 
-  construct_news_menu (menu_bar);
-
 #if defined (HAVE_QSCINTILLA)
   // call the editor to add actions which should also be available in the
   // editor's menu and tool bar
@@ -2740,21 +2738,15 @@ main_window::construct_help_menu (QMenuBar *p)
 
   m_about_octave_action = add_action (help_menu, QIcon (),
                                       tr ("About Octave"), SLOT (show_about_octave ()));
-}
-
-void
-main_window::construct_news_menu (QMenuBar *p)
-{
-  QMenu *news_menu = m_add_menu (p, tr ("&News"));
 
   m_release_notes_action
-    = news_menu->addAction (QIcon (), tr ("Release Notes"),
+    = help_menu->addAction (QIcon (), tr ("Release Notes"),
                             [this] () { Q_EMIT show_release_notes_signal (); });
   addAction (m_release_notes_action);
   m_release_notes_action->setShortcutContext (Qt::ApplicationShortcut);
 
   m_current_news_action
-    = news_menu->addAction (QIcon (), tr ("Community News"),
+    = help_menu->addAction (QIcon (), tr ("Community News"),
                             [this] () { Q_EMIT show_community_news_signal (-1); });
   addAction (m_current_news_action);
   m_current_news_action->setShortcutContext (Qt::ApplicationShortcut);

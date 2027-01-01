@@ -43,14 +43,15 @@ class OCTINTERP_API type_info
 {
 public:
 
-  typedef octave_value (*unary_class_op_fcn) (const octave_value&);
+  typedef octave_value_list (*unary_class_op_fcn)
+    (const octave_value&, int nargout);
 
   typedef octave_value (*unary_op_fcn) (const octave_base_value&);
 
   typedef void (*non_const_unary_op_fcn) (octave_base_value&);
 
-  typedef octave_value (*binary_class_op_fcn)
-    (const octave_value&, const octave_value&);
+  typedef octave_value_list (*binary_class_op_fcn)
+    (const octave_value&, const octave_value&, int nargout);
 
   typedef octave_value (*binary_op_fcn)
     (const octave_base_value&, const octave_base_value&);

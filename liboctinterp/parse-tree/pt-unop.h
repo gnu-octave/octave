@@ -112,10 +112,7 @@ public:
 
   octave_value evaluate (tree_evaluator&, int nargout = 1);
 
-  octave_value_list evaluate_n (tree_evaluator& tw, int nargout = 1)
-  {
-    return ovl (evaluate (tw, nargout));
-  }
+  octave_value_list evaluate_n (tree_evaluator& tw, int nargout = 1);
 
   void accept (tree_walker& tw)
   {
@@ -151,10 +148,7 @@ public:
 
   octave_value evaluate (tree_evaluator&, int nargout = 1);
 
-  octave_value_list evaluate_n (tree_evaluator& tw, int nargout = 1)
-  {
-    return ovl (evaluate (tw, nargout));
-  }
+  octave_value_list evaluate_n (tree_evaluator& tw, int nargout = 1);
 
   void accept (tree_walker& tw)
   {

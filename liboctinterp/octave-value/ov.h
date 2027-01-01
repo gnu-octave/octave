@@ -1619,12 +1619,20 @@ private:
 };
 
 // Non-member unary and binary operations on octave_value objects.
+//
+// The versions with a NARGOUT argument return every value of an overloaded
+// operator method that is called for NARGOUT outputs.  The other versions
+// call such a method for one output.
 
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 extern OCTINTERP_API octave_value
 unary_op (type_info& ti, octave_value::unary_op op,
           const octave_value& a);
+
+extern OCTINTERP_API octave_value_list
+unary_op (type_info& ti, octave_value::unary_op op,
+          const octave_value& a, int nargout);
 
 extern OCTINTERP_API octave_value
 unary_op (octave_value::unary_op op, const octave_value& a);
@@ -1633,9 +1641,17 @@ extern OCTINTERP_API octave_value
 binary_op (type_info& ti, octave_value::binary_op op,
            const octave_value& a, const octave_value& b);
 
+extern OCTINTERP_API octave_value_list
+binary_op (type_info& ti, octave_value::binary_op op,
+           const octave_value& a, const octave_value& b, int nargout);
+
 extern OCTINTERP_API octave_value
 binary_op (type_info& ti, octave_value::compound_binary_op op,
            const octave_value& a, const octave_value& b);
+
+extern OCTINTERP_API octave_value_list
+binary_op (type_info& ti, octave_value::compound_binary_op op,
+           const octave_value& a, const octave_value& b, int nargout);
 
 extern OCTINTERP_API octave_value
 binary_op (octave_value::binary_op op, const octave_value& a,
@@ -1656,6 +1672,10 @@ cat_op (const octave_value& a, const octave_value& b,
 extern OCTINTERP_API octave_value
 colon_op (const octave_value& base, const octave_value& increment,
           const octave_value& limit, bool is_for_cmd_expr = false);
+
+extern OCTINTERP_API octave_value_list
+colon_op (const octave_value& base, const octave_value& increment,
+          const octave_value& limit, bool is_for_cmd_expr, int nargout);
 
 inline octave_value
 colon_op (const octave_value& base, const octave_value& limit,

@@ -2728,13 +2728,7 @@ binary_op (type_info& ti, octave_value::binary_op op,
       || t1 == octave_classdef::static_type_id ()
       || t2 == octave_classdef::static_type_id ())
     {
-      type_info::binary_class_op_fcn f = ti.lookup_binary_class_op (op);
-
-      if (! f)
-        err_binary_op (octave_value::binary_op_as_string (op),
-                       v1.class_name (), v2.class_name ());
-
-      retval = f (v1, v2);
+      retval = binary_op (ti, op, v1, v2, 1).first_or_nil_ov ();
     }
   else
     {
@@ -2849,6 +2843,30 @@ binary_op (type_info& ti, octave_value::binary_op op,
   return retval;
 }
 
+octave_value_list
+binary_op (type_info& ti, octave_value::binary_op op,
+           const octave_value& v1, const octave_value& v2, int nargout)
+{
+  int t1 = v1.type_id ();
+  int t2 = v2.type_id ();
+
+  if (t1 == octave_class::static_type_id ()
+      || t2 == octave_class::static_type_id ()
+      || t1 == octave_classdef::static_type_id ()
+      || t2 == octave_classdef::static_type_id ())
+    {
+      type_info::binary_class_op_fcn f = ti.lookup_binary_class_op (op);
+
+      if (! f)
+        err_binary_op (octave_value::binary_op_as_string (op),
+                       v1.class_name (), v2.class_name ());
+
+      return f (v1, v2, nargout);
+    }
+
+  return ovl (binary_op (ti, op, v1, v2));
+}
+
 octave_value
 binary_op (octave_value::binary_op op, const octave_value& v1,
            const octave_value& v2)
@@ -2858,51 +2876,83 @@ binary_op (octave_value::binary_op op, const octave_value& v1,
   return binary_op (ti, op, v1, v2);
 }
 
+// Do the unary operation of a compound one.  A class method is called without
+// the list of outputs of the assignment, as they are not outputs of OP.
+
 static octave_value
+decompose_unary_op (type_info& ti, octave_value::unary_op op,
+                    const octave_value& v)
+{
+  if (! v.isobject ())
+    return unary_op (ti, op, v);
+
+  tree_evaluator& tw = __get_evaluator__ ();
+
+  unwind_action act ([&tw] (const std::list<octave_lvalue> *lvl)
+  {
+    tw.set_lvalue_list (lvl);
+  }, tw.lvalue_list ());
+  tw.set_lvalue_list (nullptr);
+
+  return unary_op (ti, op, v);
+}
+
+static octave_value_list
 decompose_binary_op (type_info& ti, octave_value::compound_binary_op op,
-                     const octave_value& v1, const octave_value& v2)
+                     const octave_value& v1, const octave_value& v2,
+                     int nargout)
 {
   switch (op)
     {
     case octave_value::op_trans_mul:
-      return binary_op (octave_value::op_mul,
-                        unary_op (octave_value::op_transpose, v1), v2);
+      return binary_op (ti, octave_value::op_mul,
+                        decompose_unary_op (ti, octave_value::op_transpose, v1),
+                        v2, nargout);
 
     case octave_value::op_mul_trans:
-      return binary_op (ti, octave_value::op_mul,
-                        v1, unary_op (octave_value::op_transpose, v2));
+      return binary_op (ti, octave_value::op_mul, v1,
+                        decompose_unary_op (ti, octave_value::op_transpose, v2),
+                        nargout);
 
     case octave_value::op_herm_mul:
       return binary_op (ti, octave_value::op_mul,
-                        unary_op (octave_value::op_hermitian, v1), v2);
+                        decompose_unary_op (ti, octave_value::op_hermitian, v1),
+                        v2, nargout);
 
     case octave_value::op_mul_herm:
-      return binary_op (ti, octave_value::op_mul,
-                        v1, unary_op (octave_value::op_hermitian, v2));
+      return binary_op (ti, octave_value::op_mul, v1,
+                        decompose_unary_op (ti, octave_value::op_hermitian, v2),
+                        nargout);
 
     case octave_value::op_trans_ldiv:
       return binary_op (ti, octave_value::op_ldiv,
-                        unary_op (octave_value::op_transpose, v1), v2);
+                        decompose_unary_op (ti, octave_value::op_transpose, v1),
+                        v2, nargout);
 
     case octave_value::op_herm_ldiv:
       return binary_op (ti, octave_value::op_ldiv,
-                        unary_op (octave_value::op_hermitian, v1), v2);
+                        decompose_unary_op (ti, octave_value::op_hermitian, v1),
+                        v2, nargout);
 
     case octave_value::op_el_not_and:
       return binary_op (ti, octave_value::op_el_and,
-                        unary_op (octave_value::op_not, v1), v2);
+                        decompose_unary_op (ti, octave_value::op_not, v1),
+                        v2, nargout);
 
     case octave_value::op_el_not_or:
       return binary_op (ti, octave_value::op_el_or,
-                        unary_op (octave_value::op_not, v1), v2);
+                        decompose_unary_op (ti, octave_value::op_not, v1),
+                        v2, nargout);
 
     case octave_value::op_el_and_not:
-      return binary_op (ti, octave_value::op_el_and,
-                        v1, unary_op (octave_value::op_not, v2));
+      return binary_op (ti, octave_value::op_el_and, v1,
+                        decompose_unary_op (ti, octave_value::op_not, v2),
+                        nargout);
 
     case octave_value::op_el_or_not:
-      return binary_op (ti, octave_value::op_el_or,
-                        v1, unary_op (octave_value::op_not, v2));
+      return binary_op (ti, octave_value::op_el_or, v1,
+                        decompose_unary_op (ti, octave_value::op_not, v2),
+                        nargout);
 
     default:
       error ("invalid compound operator");
@@ -2923,12 +2973,7 @@ binary_op (type_info& ti, octave_value::compound_binary_op op,
       || t1 == octave_classdef::static_type_id ()
       || t2 == octave_classdef::static_type_id ())
     {
-      type_info::binary_class_op_fcn f = ti.lookup_binary_class_op (op);
-
-      if (f)
-        retval = f (v1, v2);
-      else
-        retval = decompose_binary_op (ti, op, v1, v2);
+      retval = binary_op (ti, op, v1, v2, 1).first_or_nil_ov ();
     }
   else
     {
@@ -2937,10 +2982,33 @@ binary_op (type_info& ti, octave_value::compound_binary_op op,
       if (f)
         retval = f (v1.get_rep (), v2.get_rep ());
       else
-        retval = decompose_binary_op (ti, op, v1, v2);
+        retval = decompose_binary_op (ti, op, v1, v2, 1).first_or_nil_ov ();
     }
 
   return retval;
+}
+
+octave_value_list
+binary_op (type_info& ti, octave_value::compound_binary_op op,
+           const octave_value& v1, const octave_value& v2, int nargout)
+{
+  int t1 = v1.type_id ();
+  int t2 = v2.type_id ();
+
+  if (t1 == octave_class::static_type_id ()
+      || t2 == octave_class::static_type_id ()
+      || t1 == octave_classdef::static_type_id ()
+      || t2 == octave_classdef::static_type_id ())
+    {
+      type_info::binary_class_op_fcn f = ti.lookup_binary_class_op (op);
+
+      if (f)
+        return f (v1, v2, nargout);
+      else
+        return decompose_binary_op (ti, op, v1, v2, nargout);
+    }
+
+  return ovl (binary_op (ti, op, v1, v2));
 }
 
 octave_value
@@ -3482,41 +3550,8 @@ colon_op (const octave_value& base, const octave_value& increment_arg,
           const octave_value& limit, bool is_for_cmd_expr)
 {
   if (base.isobject () || increment_arg.isobject () || limit.isobject ())
-    {
-      octave_value_list tmp1;
-
-      if (increment_arg.is_defined ())
-        {
-          tmp1(2) = limit;
-          tmp1(1) = increment_arg;
-          tmp1(0) = base;
-        }
-      else
-        {
-          tmp1(1) = limit;
-          tmp1(0) = base;
-        }
-
-      interpreter& interp = __get_interpreter__ ();
-
-      symbol_table& symtab = interp.get_symbol_table ();
-
-      // Only a colon method of the class that dispatch selects defines the
-      // colon operator for objects: the built-in colon function would call
-      // this function again.
-
-      std::string dispatch_type = get_dispatch_type (tmp1);
-
-      octave_value fcn = symtab.find_method ("colon", dispatch_type);
-
-      if (fcn.is_undefined ())
-        error ("colon method not defined for class %s",
-               dispatch_type.c_str ());
-
-      octave_value_list tmp2 = interp.feval (fcn, tmp1, 1);
-
-      return tmp2(0);
-    }
+    return colon_op (base, increment_arg, limit, is_for_cmd_expr,
+                     1).first_or_nil_ov ();
 
   octave_value increment
     = increment_arg.is_defined () ? increment_arg : octave_value (1.0);
@@ -3586,6 +3621,48 @@ colon_op (const octave_value& base, const octave_value& increment_arg,
   return octave_value ();
 }
 
+octave_value_list
+colon_op (const octave_value& base, const octave_value& increment_arg,
+          const octave_value& limit, bool is_for_cmd_expr, int nargout)
+{
+  if (base.isobject () || increment_arg.isobject () || limit.isobject ())
+    {
+      octave_value_list tmp1;
+
+      if (increment_arg.is_defined ())
+        {
+          tmp1(2) = limit;
+          tmp1(1) = increment_arg;
+          tmp1(0) = base;
+        }
+      else
+        {
+          tmp1(1) = limit;
+          tmp1(0) = base;
+        }
+
+      interpreter& interp = __get_interpreter__ ();
+
+      symbol_table& symtab = interp.get_symbol_table ();
+
+      // Only a colon method of the class that dispatch selects defines the
+      // colon operator for objects: the built-in colon function would call
+      // this function again.
+
+      std::string dispatch_type = get_dispatch_type (tmp1);
+
+      octave_value fcn = symtab.find_method ("colon", dispatch_type);
+
+      if (fcn.is_undefined ())
+        error ("colon method not defined for class %s",
+               dispatch_type.c_str ());
+
+      return interp.feval (fcn, tmp1, nargout);
+    }
+
+  return ovl (colon_op (base, increment_arg, limit, is_for_cmd_expr));
+}
+
 OCTAVE_NORETURN static void
 err_unary_op_conv (const std::string& on)
 {
@@ -3603,12 +3680,7 @@ unary_op (type_info& ti, octave_value::unary_op op,
   if (t == octave_class::static_type_id ()
       || t == octave_classdef::static_type_id ())
     {
-      type_info::unary_class_op_fcn f = ti.lookup_unary_class_op (op);
-
-      if (! f)
-        err_unary_op (octave_value::unary_op_as_string (op), v.class_name ());
-
-      retval = f (v);
+      retval = unary_op (ti, op, v, 1).first_or_nil_ov ();
     }
   else
     {
@@ -3640,6 +3712,26 @@ unary_op (type_info& ti, octave_value::unary_op op,
     }
 
   return retval;
+}
+
+octave_value_list
+unary_op (type_info& ti, octave_value::unary_op op,
+          const octave_value& v, int nargout)
+{
+  int t = v.type_id ();
+
+  if (t == octave_class::static_type_id ()
+      || t == octave_classdef::static_type_id ())
+    {
+      type_info::unary_class_op_fcn f = ti.lookup_unary_class_op (op);
+
+      if (! f)
+        err_unary_op (octave_value::unary_op_as_string (op), v.class_name ());
+
+      return f (v, nargout);
+    }
+
+  return ovl (unary_op (ti, op, v));
 }
 
 octave_value

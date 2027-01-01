@@ -137,6 +137,7 @@ include bug-67096/module.mk
 include bug-67403/module.mk
 include bug-67964/module.mk
 include bug-68121/module.mk
+include bug-69134/module.mk
 include class-concat/module.mk
 include classdef-breakpoints/module.mk
 include classdef-enum/module.mk

@@ -52,10 +52,11 @@ OCTAVE_BEGIN_NAMESPACE(octave)
 //! @param a operand
 //! @param op operator
 //! @param opname operator name
+//! @param nargout number of output arguments requested from a class method
 
-static octave_value
+static octave_value_list
 oct_unop_default (const octave_value& a, octave_value::unary_op op,
-                  const std::string& opname)
+                  const std::string& opname, int nargout)
 {
   std::string class_name = a.class_name ();
 
@@ -68,14 +69,7 @@ oct_unop_default (const octave_value& a, octave_value::unary_op op,
   if (meth.is_defined ())
     {
       // Call overloaded unary class operator.
-      octave_value_list tmp
-        = interp.feval (meth.function_value (), ovl (a), 1);
-
-      // Return first element if present.
-      if (tmp.length () > 0)
-        return tmp(0);
-
-      return octave_value ();
+      return interp.feval (meth.function_value (), ovl (a), nargout);
     }
 
   // Matlab compatibility: If (conjugate) transpose is not overloaded and
@@ -91,15 +85,15 @@ oct_unop_default (const octave_value& a, octave_value::unary_op op,
       if (a.is_classdef_object ())
         {
           auto result_obj = a.classdef_object_value ()->get_object_ref ().transpose ();
-          return new octave_classdef (result_obj);
+          return ovl (octave_value (new octave_classdef (result_obj)));
         }
       else
         {
           OCTAVE_CAST_BASE_VALUE (const octave_class&, v, a.get_rep ());
 
-          return octave_value (v.map_value ().transpose (),
-                               v.class_name (),
-                               v.parent_class_name_list ());
+          return ovl (octave_value (v.map_value ().transpose (),
+                                    v.class_name (),
+                                    v.parent_class_name_list ()));
         }
     }
 
@@ -109,7 +103,7 @@ oct_unop_default (const octave_value& a, octave_value::unary_op op,
   octave_value val = builtin_value_or_self (a);
 
   if (! val.isobject ())
-    return unary_op (op, val);
+    return ovl (unary_op (op, val));
 
   error ("%s method not defined for %s class", opname.c_str (),
          class_name.c_str ());
@@ -117,11 +111,11 @@ oct_unop_default (const octave_value& a, octave_value::unary_op op,
 
 //! Helper macro to define unary class operators.
 
-#define DEF_CLASS_UNOP(opname, op)                          \
-  static octave_value                                       \
-  oct_unop_ ## opname (const octave_value& a)               \
-  {                                                         \
-    return oct_unop_default (a, octave_value::op, #opname); \
+#define DEF_CLASS_UNOP(opname, op)                                   \
+  static octave_value_list                                           \
+  oct_unop_ ## opname (const octave_value& a, int nargout)           \
+  {                                                                  \
+    return oct_unop_default (a, octave_value::op, #opname, nargout); \
   }
 
 DEF_CLASS_UNOP (not, op_not)                // !a or ~a
@@ -136,6 +130,7 @@ DEF_CLASS_UNOP (ctranspose, op_hermitian)   //  a'
 //! @param a1 first  operand
 //! @param a2 second operand
 //! @param opname operator name
+//! @param nargout number of output arguments requested from a class method
 //!
 //! The operator precedence is as follows:
 //!
@@ -150,9 +145,10 @@ DEF_CLASS_UNOP (ctranspose, op_hermitian)   //  a'
 //! 3.   Without such a method, a member of an enumeration class derived
 //!      from a built-in class behaves as its value.
 
-static octave_value
+static octave_value_list
 oct_binop_default (const octave_value& a1, const octave_value& a2,
-                   octave_value::binary_op op, const std::string& opname)
+                   octave_value::binary_op op, const std::string& opname,
+                   int nargout)
 {
   octave::interpreter& interp = octave::__get_interpreter__ ();
 
@@ -175,28 +171,23 @@ oct_binop_default (const octave_value& a1, const octave_value& a2,
       octave_value v2 = builtin_value_or_self (a2);
 
       if (! v1.isobject () && ! v2.isobject ())
-        return binary_op (op, v1, v2);
+        return ovl (binary_op (op, v1, v2));
 
       error ("%s method not defined for %s class", opname.c_str (),
              dispatch_type.c_str ());
     }
 
-  octave_value_list tmp
-    = interp.feval (meth.function_value (), ovl (a1, a2), 1);
-
-  if (tmp.length () > 0)
-    return tmp(0);
-
-  return octave_value ();
+  return interp.feval (meth.function_value (), ovl (a1, a2), nargout);
 }
 
 //! Helper macro to define binary class operators.
 
-#define DEF_CLASS_BINOP(opname, op)                                      \
-  static octave_value                                                    \
-  oct_binop_ ## opname (const octave_value& a1, const octave_value& a2)  \
-  {                                                                      \
-    return oct_binop_default (a1, a2, octave_value::op, #opname);        \
+#define DEF_CLASS_BINOP(opname, op)                                         \
+  static octave_value_list                                                  \
+  oct_binop_ ## opname (const octave_value& a1, const octave_value& a2,     \
+                        int nargout)                                        \
+  {                                                                         \
+    return oct_binop_default (a1, a2, octave_value::op, #opname, nargout);  \
   }
 
 DEF_CLASS_BINOP (plus, op_add)         // a1 + a2

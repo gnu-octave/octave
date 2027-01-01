@@ -348,6 +348,14 @@ Summary of important user-visible changes for version 12 (yyyy-mm-dd):
   `m (a)` (bug #47755).  Previously, `a.m` called the method once for each
   element and `a.m (x)` was an error.
 
+* A method that overloads a unary, binary, or colon operator is now called with
+  `nargout` equal to the number of outputs requested from the expression, as in
+  Matlab and as when the method is called by name.  For example,
+  `[u, v] = x \ y` calls the method `mldivide` with `nargout` equal to 2.
+  Previously, `nargout` was always 1.  An operator used as a statement, such as
+  `x \ y;`, calls the method with `nargout` equal to 0, so `ans` is not set if
+  the method then returns nothing (bug #69134).
+
 * Every `classdef` class now has a hidden static method `empty`, as in Matlab,
   which creates an empty array of the class without calling its constructor:
   `myclass.empty` is 0x0 and `myclass.empty (0, 3)` is 0x3.  At least one

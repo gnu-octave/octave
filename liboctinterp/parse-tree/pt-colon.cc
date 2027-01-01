@@ -52,7 +52,7 @@ tree_colon_expression::dup (symbol_scope& scope) const
 }
 
 octave_value
-tree_colon_expression::evaluate (tree_evaluator& tw, int)
+tree_colon_expression::evaluate (tree_evaluator& tw, int nargout)
 {
   octave_value val;
 
@@ -75,7 +75,42 @@ tree_colon_expression::evaluate (tree_evaluator& tw, int)
       ov_limit = m_limit->evaluate (tw);
     }
 
+  if (ov_base.isobject () || ov_increment.isobject () || ov_limit.isobject ())
+    return colon_op (ov_base, ov_increment, ov_limit, is_for_cmd_expr (),
+                     nargout).first_or_nil_ov ();
+
   return colon_op (ov_base, ov_increment, ov_limit, is_for_cmd_expr ());
+}
+
+octave_value_list
+tree_colon_expression::evaluate_n (tree_evaluator& tw, int nargout)
+{
+  if (! m_base || ! m_limit)
+    return ovl (octave_value ());
+
+  octave_value ov_base;
+  octave_value ov_increment;
+  octave_value ov_limit;
+
+  // The outputs wanted from the operator are not those of its operands.
+
+  {
+    unwind_action act ([&tw] (const std::list<octave_lvalue> *lvl)
+    {
+      tw.set_lvalue_list (lvl);
+    }, tw.lvalue_list ());
+    tw.set_lvalue_list (nullptr);
+
+    ov_base = m_base->evaluate (tw);
+
+    if (m_increment)
+      ov_increment = m_increment->evaluate (tw);
+
+    ov_limit = m_limit->evaluate (tw);
+  }
+
+  return colon_op (ov_base, ov_increment, ov_limit, is_for_cmd_expr (),
+                   nargout);
 }
 
 OCTAVE_END_NAMESPACE(octave)

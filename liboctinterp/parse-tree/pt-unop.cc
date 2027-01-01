@@ -56,7 +56,7 @@ tree_prefix_expression::dup (symbol_scope& scope) const
 }
 
 octave_value
-tree_prefix_expression::evaluate (tree_evaluator& tw, int)
+tree_prefix_expression::evaluate (tree_evaluator& tw, int nargout)
 {
   octave_value val;
 
@@ -86,7 +86,7 @@ tree_prefix_expression::evaluate (tree_evaluator& tw, int)
 
               // Attempt to do the operation in-place if it is unshared
               // (a temporary expression).
-              if (op_val.get_count () == 1)
+              if (op_val.get_count () == 1 && ! op_val.isobject ())
                 val = op_val.non_const_unary_op (m_etype);
               else
                 {
@@ -94,13 +94,55 @@ tree_prefix_expression::evaluate (tree_evaluator& tw, int)
 
                   type_info& ti = interp.get_type_info ();
 
-                  val = unary_op (ti, m_etype, op_val);
+                  if (op_val.isobject ())
+                    val = unary_op (ti, m_etype, op_val,
+                                    nargout).first_or_nil_ov ();
+                  else
+                    val = unary_op (ti, m_etype, op_val);
                 }
             }
         }
     }
 
   return val;
+}
+
+octave_value_list
+tree_prefix_expression::evaluate_n (tree_evaluator& tw, int nargout)
+{
+  if (! m_op || m_etype == octave_value::op_incr
+      || m_etype == octave_value::op_decr)
+    return ovl (evaluate (tw, nargout));
+
+  octave_value op_val;
+
+  // The outputs wanted from the operator are not those of its operands.
+
+  {
+    unwind_action act ([&tw] (const std::list<octave_lvalue> *lvl)
+    {
+      tw.set_lvalue_list (lvl);
+    }, tw.lvalue_list ());
+    tw.set_lvalue_list (nullptr);
+
+    // Evaluate with unknown number of output arguments
+    op_val = m_op->evaluate (tw, -1);
+  }
+
+  if (op_val.is_undefined ())
+    return ovl (octave_value ());
+
+  profiler::enter<tree_prefix_expression> block (tw.get_profiler (), *this);
+
+  // Do the operation in-place if possible.
+  if (! op_val.isobject ())
+    return ovl (op_val.non_const_unary_op (m_etype));
+
+  interpreter& interp = tw.get_interpreter ();
+
+  type_info& ti = interp.get_type_info ();
+
+  return unary_op (ti, m_etype, op_val, nargout);
 }
 
 // Postfix expressions.
@@ -117,7 +159,7 @@ tree_postfix_expression::dup (symbol_scope& scope) const
 }
 
 octave_value
-tree_postfix_expression::evaluate (tree_evaluator& tw, int)
+tree_postfix_expression::evaluate (tree_evaluator& tw, int nargout)
 {
   octave_value val;
 
@@ -149,12 +191,50 @@ tree_postfix_expression::evaluate (tree_evaluator& tw, int)
 
               type_info& ti = interp.get_type_info ();
 
-              val = unary_op (ti, m_etype, op_val);
+              if (op_val.isobject ())
+                val = unary_op (ti, m_etype, op_val,
+                                nargout).first_or_nil_ov ();
+              else
+                val = unary_op (ti, m_etype, op_val);
             }
         }
     }
 
   return val;
+}
+
+octave_value_list
+tree_postfix_expression::evaluate_n (tree_evaluator& tw, int nargout)
+{
+  if (! m_op || m_etype == octave_value::op_incr
+      || m_etype == octave_value::op_decr)
+    return ovl (evaluate (tw, nargout));
+
+  octave_value op_val;
+
+  // The outputs wanted from the operator are not those of its operands.
+
+  {
+    unwind_action act ([&tw] (const std::list<octave_lvalue> *lvl)
+    {
+      tw.set_lvalue_list (lvl);
+    }, tw.lvalue_list ());
+    tw.set_lvalue_list (nullptr);
+
+    // Evaluate with unknown number of output arguments
+    op_val = m_op->evaluate (tw, -1);
+  }
+
+  if (op_val.is_undefined ())
+    return ovl (octave_value ());
+
+  profiler::enter<tree_postfix_expression> block (tw.get_profiler (), *this);
+
+  interpreter& interp = tw.get_interpreter ();
+
+  type_info& ti = interp.get_type_info ();
+
+  return unary_op (ti, m_etype, op_val, nargout);
 }
 
 OCTAVE_END_NAMESPACE(octave)

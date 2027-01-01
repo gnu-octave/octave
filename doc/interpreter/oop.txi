@@ -576,6 +576,14 @@ An example @code{mtimes} method for the polynomial class might look like
 @end group
 @end example
 
+A method for a unary, binary, or colon operator is called with @code{nargout}
+equal to the number of outputs requested from the expression, as when it is
+called by name.  For example, @code{[q, r] = a \ b} calls @code{mldivide (a, b)}
+with @code{nargout} equal to 2, and the statement @code{a \ b;} calls it with
+@code{nargout} equal to 0.  An operator inside a larger expression is called for
+one output.  The methods @code{horzcat} and @code{vertcat} are always called for
+one output.
+
 @node Precedence of Objects
 @subsection Precedence of Objects
 

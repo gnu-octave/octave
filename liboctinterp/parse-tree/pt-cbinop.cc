@@ -36,7 +36,7 @@
 OCTAVE_BEGIN_NAMESPACE(octave)
 
 octave_value
-tree_compound_binary_expression::evaluate (tree_evaluator& tw, int)
+tree_compound_binary_expression::evaluate (tree_evaluator& tw, int nargout)
 {
   octave_value val;
 
@@ -56,12 +56,51 @@ tree_compound_binary_expression::evaluate (tree_evaluator& tw, int)
 
               type_info& ti = interp.get_type_info ();
 
-              val = binary_op (ti, m_etype, a, b);
+              if (a.isobject () || b.isobject ())
+                val = binary_op (ti, m_etype, a, b,
+                                 nargout).first_or_nil_ov ();
+              else
+                val = binary_op (ti, m_etype, a, b);
             }
         }
     }
 
   return val;
+}
+
+octave_value_list
+tree_compound_binary_expression::evaluate_n (tree_evaluator& tw, int nargout)
+{
+  if (! m_lhs || ! m_rhs)
+    return ovl (octave_value ());
+
+  octave_value a;
+  octave_value b;
+
+  // The outputs wanted from the operator are not those of its operands.
+
+  {
+    unwind_action act ([&tw] (const std::list<octave_lvalue> *lvl)
+    {
+      tw.set_lvalue_list (lvl);
+    }, tw.lvalue_list ());
+    tw.set_lvalue_list (nullptr);
+
+    // Evaluate with unknown number of output arguments
+    a = m_lhs->evaluate (tw, -1);
+
+    if (a.is_defined ())
+      b = m_rhs->evaluate (tw, -1);
+  }
+
+  if (a.is_undefined () || b.is_undefined ())
+    return ovl (octave_value ());
+
+  interpreter& interp = tw.get_interpreter ();
+
+  type_info& ti = interp.get_type_info ();
+
+  return binary_op (ti, m_etype, a, b, nargout);
 }
 
 typedef tree_expression *tree_expression_ptr_t;

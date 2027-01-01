@@ -91,71 +91,53 @@ function C = idivide (A, B, op)
            class (A), class (B));
   endif
 
-  C = A ./ B;
-  if (strcmp (op, "fix"))
-    ## The following is an optimized version of `C -= (C .* B > A) .* sign (B)`.
-    if (isscalar (B))
-      if (B > 0)
-        C -= (C * B > A);
-      else
-        C += (C * B > A);
-      endif
-    else
-      y_sel = (B > 0);
-      if (isscalar (A))
-        C(y_sel) -= (C(y_sel) .* B(y_sel) > A);
-        y_sel = ! y_sel;
-        C(y_sel) += (C(y_sel) .* B(y_sel) > A);
-      else
-        C(y_sel) -= (C(y_sel) .* B(y_sel) > A(y_sel));
-        y_sel = ! y_sel;
-        C(y_sel) += (C(y_sel) .* B(y_sel) > A(y_sel));
-      endif
-    endif
-  elseif (strcmp (op, "round"))
+  if (strcmp (op, "round"))
+    C = A ./ B;
     return;
-  elseif (strcmp (op, "floor"))
-    ## The following is an optimized version of `C -= (C .* abs (B) > sign (B) .* A)`.
-    if (isscalar (B))
-      if (B > 0)
-        C -= (C * B > A);
-      else
-        C -= (C * B < A);
-      endif
-    else
-      y_sel = (B > 0);
-      if (isscalar (A))
-        C(y_sel) -= (C(y_sel) .* B(y_sel) > A);
-        y_sel = ! y_sel;
-        C(y_sel) -= (C(y_sel) .* B(y_sel) < A);
-      else
-        C(y_sel) -= (C(y_sel) .* B(y_sel) > A(y_sel));
-        y_sel = ! y_sel;
-        C(y_sel) -= (C(y_sel) .* B(y_sel) < A(y_sel));
-      endif
-    endif
-  elseif (strcmp (op, "ceil"))
-    ## The following is an optimized version of `C += (C .* abs (B) < sign (B) .* A)`.
-    if (isscalar (B))
-      if (B > 0)
-        C += (C * B < A);
-      else
-        C += (C * B > A);
-      endif
-    else
-      y_sel = (B > 0);
-      if (isscalar (A))
-        C(y_sel) += (C(y_sel) .* B(y_sel) < A);
-        y_sel = ! y_sel;
-        C(y_sel) += (C(y_sel) .* B(y_sel) > A);
-      else
-        C(y_sel) += (C(y_sel) .* B(y_sel) < A(y_sel));
-        y_sel = ! y_sel;
-        C(y_sel) += (C(y_sel) .* B(y_sel) > A(y_sel));
-      endif
+  elseif (! any (strcmp (op, {"fix", "floor", "ceil"})))
+    error ('idivide: unrecognized rounding type "%s"', op);
+  endif
+
+  ## Convert a floating point input to the integer type of the other input
+  ## if that does not change any value.
+  is_exact = true;
+  if (! isinteger (A))
+    cls = class (B);
+    A_int = cast (A, cls);
+    is_exact = all (A_int(:) == A(:));
+    if (is_exact)
+      A = A_int;
     endif
   else
-    error ('idivide: unrecognized rounding type "%s"', op);
+    cls = class (A);
+    if (! isinteger (B))
+      B_int = cast (B, cls);
+      is_exact = all (B_int(:) == B(:));
+      if (is_exact)
+        B = B_int;
+      endif
+    endif
+  endif
+
+  if (! is_exact)
+    ## Fractional or out-of-range floating point input.
+    C = cast (feval (op, double (A) ./ double (B)), cls);
+    return;
+  endif
+
+  ## Subtracting the remainder, which has the sign of A, makes the division
+  ## exact and rounds towards zero.  Unlike a comparison of C .* B with A, this
+  ## can not saturate.  For B == 0, the remainder is 0 and C saturates.
+  ## Any integer is divisible by -1.  Use a divisor of 1 to calculate that
+  ## remainder because intmin % -1 overflows in C++.
+  D = B;
+  D(D == -1) = 1;
+  R = rem (A, D);
+  C = (A - R) ./ B;
+  if (strcmp (op, "floor"))
+    C -= (R != 0 & ((A < 0) != (B < 0)));
+  elseif (strcmp (op, "ceil"))
+    C += (R != 0 & ((A < 0) == (B < 0)));
   endif
 
 endfunction
@@ -195,6 +177,65 @@ endfunction
 %!assert <*61319> (idivide (c + int64 (1), d, "floor"), d + int64 ([-1, 0]))
 %!assert <*61319> (idivide (c + int64 (1), d, "ceil"), d + int64 ([0, 1]))
 %!assert <*61319> (idivide (c + int64 (1), d, "round"), d)
+
+## Test negative dividends and all combinations of signs
+%!test <*69002>
+%! A = int8 ([-3, 3]);
+%! assert (idivide (A, int8 (4)), int8 ([0, 0]));
+%! assert (idivide (A, int8 (4), "fix"), int8 ([0, 0]));
+%! assert (idivide (A, int8 (4), "round"), int8 ([-1, 1]));
+%! assert (idivide (A, int8 (4), "floor"), int8 ([-1, 0]));
+%! assert (idivide (A, int8 (4), "ceil"), int8 ([0, 1]));
+%!assert <*69002> (idivide (int16 ([-7, -4, 7, 11]), int16 (10)),
+%!                 int16 ([0, 0, 0, 1]))
+%!test <*69044>
+%! A = int8 ([36, -36, 36, -36]);
+%! B = int8 ([5, 5, -5, -5]);
+%! assert (idivide (A, B, "fix"), int8 ([7, -7, -7, 7]));
+%! assert (idivide (A, B, "floor"), int8 ([7, -8, -8, 7]));
+%! assert (idivide (A, B, "ceil"), int8 ([8, -7, -7, 8]));
+
+## Test quotients whose product with the divisor exceeds the integer range
+%!assert <*69044> (idivide (uint8 ([42, 84, 255]), uint8 ([5, 7, 16]), "floor"),
+%!                 uint8 ([8, 12, 15]))
+%!assert <*69044> (idivide (intmax ("uint64"), uint64 (16)),
+%!                 bitshift (intmax ("uint64"), -4))
+%!assert <*69044> (idivide (intmin ("int64"), int64 (10), "ceil"),
+%!                 int64 (-922337203685477580))
+
+## Test division of intmin by -1, which saturates
+%!test <*69044>
+%! for cls = {"int8", "int16", "int32", "int64"}
+%!   for op = {"fix", "round", "floor", "ceil"}
+%!     C = idivide (intmin (cls{1}), cast (-1, cls{1}), op{1});
+%!     assert (C, intmax (cls{1}));
+%!   endfor
+%! endfor
+
+## Test division by zero
+%!test <*69044>
+%! A = int8 ([-24, 0, 24]);
+%! for op = {"fix", "round", "floor", "ceil"}
+%!   assert (idivide (A, int8 (0), op{1}), int8 ([-128, 0, 127]));
+%! endfor
+
+## Test all 8-bit inputs, for which division in double precision is exact
+%!test <*69044>
+%! for cls = {"int8", "uint8"}
+%!   x = double (intmin (cls{1})):double (intmax (cls{1}));
+%!   A = cast (x.', cls{1});
+%!   B = cast (x, cls{1});
+%!   for op = {"fix", "round", "floor", "ceil"}
+%!     C = cast (feval (op{1}, x.' ./ x), cls{1});
+%!     assert (idivide (A, B, op{1}), C);
+%!   endfor
+%! endfor
+
+## Test floating point inputs with a fractional part or out of integer range
+%!assert <*69044> (idivide (int8 ([-6, 6]), 1.25), int8 ([-4, 4]))
+%!assert <*69044> (idivide (int8 ([-6, 6]), 1.25, "floor"), int8 ([-5, 4]))
+%!assert <*69044> (idivide (int8 ([-6, 6]), 1.25, "ceil"), int8 ([-4, 5]))
+%!assert <*69044> (idivide (1000, int8 ([-9, 9])), int8 ([-111, 111]))
 
 ## Test input validation
 %!error idivide (uint8 (1))

@@ -30,7 +30,7 @@
 ## This is equivalent to @tcode{@var{A}(:,:, @var{k}).@:'} for each page
 ## @var{k}.
 ##
-## @seealso{pagectranspose, transpose, permute}
+## @seealso{pagectranspose, pagemtimes, transpose, permute}
 ## @end deftypefn
 
 function B = pagetranspose (A)

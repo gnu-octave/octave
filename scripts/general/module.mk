@@ -44,6 +44,7 @@ FCN_FILE_DIRS += \
   %reldir%/nextpow2.m \
   %reldir%/num2str.m \
   %reldir%/pagectranspose.m \
+  %reldir%/pagemtimes.m \
   %reldir%/pagetranspose.m \
   %reldir%/pol2cart.m \
   %reldir%/polyarea.m \

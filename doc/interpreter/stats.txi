@@ -211,8 +211,6 @@ sets of quantitative variables.
 
 @DOCSTRING(cov)
 
-@DOCSTRING(corr)
-
 @DOCSTRING(corrcoef)
 
 @DOCSTRING(corrcov)

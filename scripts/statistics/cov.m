@@ -106,7 +106,6 @@
 ## definition will need to be modified when running this newer version of
 ## @code{cov}.  The previous behavior can be obtained by using the
 ## NaN package's @code{covm} function as @code{covm (@var{x}, @var{y}, "D")}.
-## @seealso{corr}
 ## @end deftypefn
 
 function c = cov (x, varargin)

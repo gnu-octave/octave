@@ -65,7 +65,7 @@
 ## approximate check for the latter that may pass improper inputs with small
 ## negative eigenvalues.
 ##
-## @seealso{cov, corr, corrcoef}
+## @seealso{cov, corrcoef}
 ## @end deftypefn
 
 function [R, s] = corrcov (c)

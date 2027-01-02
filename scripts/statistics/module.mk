@@ -4,7 +4,6 @@ FCN_FILE_DIRS += %reldir%
   %reldir%/.oct-config \
   %reldir%/bounds.m \
   %reldir%/center.m \
-  %reldir%/corr.m \
   %reldir%/corrcoef.m \
   %reldir%/corrcov.m \
   %reldir%/cov.m \

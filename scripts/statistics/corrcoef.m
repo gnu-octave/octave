@@ -67,7 +67,7 @@
 ## Outputs @var{lci} and @var{hci} are matrices containing, respectively, the
 ## lower and higher bounds of the 95% confidence interval of each correlation
 ## coefficient.
-## @seealso{corr, cov, std}
+## @seealso{cov, std}
 ## @end deftypefn
 
 ## FIXME: It would be good to add a definition of the calculation method

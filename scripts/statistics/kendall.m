@@ -128,7 +128,13 @@ function tau = kendall (x, y = [])
   endif
   r   = ranks (x);
   m   = sign (kron (r, ones (n, 1, cls)) - kron (ones (n, 1, cls), r));
-  tau = corr (m);
+  if (n == 1)
+    tau = NaN (columns (x), cls);
+  else
+    tau = cov (m);
+    s = sqrt (diag (tau));
+    tau ./= s * s';
+  endif
 
   if (nargin == 2)
     tau = tau(1 : c, (c + 1) : columns (x));

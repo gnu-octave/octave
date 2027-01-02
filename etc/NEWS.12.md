@@ -476,6 +476,17 @@ Octave 12.
 ### Functions removed without the usual deprecation period
 
 The following changes have been made without the usual deprecation period of two
+release cycles because the behavior of the function is neither
+Matlab-compatible, nor mathematically as good as the replacement available in
+the statistics package.
+
+The following m-file functions have been removed from Octave 12:
+
+        Function                | Replacement
+        ------------------------|--------------------------------------------
+        corr                    | statistics package corr
+
+The following changes have been made without the usual deprecation period of two
 release cycles because we believe that they are unlikely to have been used in
 code outside of core Octave.
 

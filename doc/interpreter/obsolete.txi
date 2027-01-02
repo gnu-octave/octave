@@ -229,4 +229,6 @@ as the obsolete function, but should provide equivalent functionality.
 @item @code{disable_range} @tab @code{optimize_range} @tab 9.1.0
 @item @code{shift} @tab @code{circshift} @tab 10.1.0
 @item @code{sparse_auto_mutate} @tab None @tab 10.1.0
+
+@item @code{corr} @tab @code{corr} in Octave statistics pkg @tab 12.1.0
 @end multitable

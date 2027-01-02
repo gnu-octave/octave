@@ -85,16 +85,29 @@ function rho = spearman (x, y = [])
     x = x.';
   endif
 
-  if (nargin == 1)
-    rho = corr (ranks (x));
-  else
+  [n, c] = size (x);
+  r = ranks (x);
+
+  if (nargin == 2)
     if (isrow (y))
       y = y.';
     endif
-    if (rows (x) != rows (y))
+    if (rows (y) != n)
       error ("spearman: X and Y must have the same number of observations");
     endif
-    rho = corr (ranks (x), ranks (y));
+    r = [r, ranks(y)];
+  endif
+
+  if (n == 1)
+    rho = NaN (columns (r));
+  else
+    rho = cov (r);
+    s = sqrt (diag (rho));
+    rho ./= s * s';
+  endif
+
+  if (nargin == 2)
+    rho = rho(1:c, (c + 1):columns (r));
   endif
 
   ## Restore class cleared by ranks

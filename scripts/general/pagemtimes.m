@@ -31,8 +31,8 @@
 ##
 ## The pages of an array are the matrices in its first two dimensions.  The
 ## result holds the matrix products of corresponding pages, so that
-## @tcode{@var{C}(:,:,k) = @var{A}(:,:,k) * @var{B}(:,:,k)} for each page
-## @tcode{k}.
+## @code{@var{C}(:,:,k) = @var{A}(:,:,k) * @var{B}(:,:,k)} for each page
+## @code{k}.
 ##
 ## For example, multiply each of the three pages of @var{A} by the matrix
 ## @var{B}:
@@ -73,8 +73,8 @@
 ## @end example
 ##
 ## With four arguments, the pages of @var{A} and @var{B} are transposed before
-## they are multiplied.  Each of @var{transpA} and @var{transpB} must be
-## @qcode{"none"}, @qcode{"transpose"}, or @qcode{"ctranspose"}, in any case:
+## they are multiplied.  The options @var{transpA} and @var{transpB} must be
+## one of @qcode{"none"}, @qcode{"transpose"}, or @qcode{"ctranspose"}:
 ##
 ## @example
 ## @group
@@ -84,8 +84,8 @@
 ## @end example
 ##
 ## The pages are multiplied with the operator @code{*}, so objects can be used
-## if their class supports it and the functions @code{size}, @code{reshape},
-## @code{permute}, and @code{repmat}.
+## if their class supports it as well as the functions @code{size},
+## @code{reshape}, @code{permute}, and @code{repmat}.
 ##
 ## @seealso{mtimes, pagetranspose, pagectranspose}
 ## @end deftypefn
@@ -101,7 +101,8 @@ function C = pagemtimes (A, varargin)
     print_usage ();
   endif
 
-  if (isscalar (A) || isscalar (B) || (ndims (A) <= 2 && ndims (B) <= 2))
+  if (isscalar (A) || isscalar (B) || (ismatrix (A) && ismatrix (B)))
+    ## No need for pagemtimes, use regular operator.
     C = A * B;
     return;
   endif
@@ -445,25 +446,29 @@ endfunction
 %!error <Invalid call> pagemtimes (1)
 %!error <Invalid call> pagemtimes (1, "none", 1)
 %!error <Invalid call> pagemtimes (1, "none", 1, "none", 1)
-%!error <transpose option must be 'none'> pagemtimes (1, "adjoint", 1, "none")
-%!error <transpose option must be 'none'> pagemtimes (1, "none", 1, "T")
 %!error <must be a character vector or a string scalar>
 %! pagemtimes (1, 1, 1, "none");
 %!error <must be a character vector or a string scalar>
 %! pagemtimes (1, {"none"}, 1, "none");
 %!error <must be a character vector or a string scalar>
 %! pagemtimes (1, ["none"; "none"], 1, "none");
+%!error <transpose option must be 'none'> pagemtimes (1, "adjoint", 1, "none")
+%!error <transpose option must be 'none'> pagemtimes (1, "none", 1, "T")
+## Test shortcut path using normal '*' operator
 %!error <nonconformant arguments> pagemtimes (ones (2, 3), ones (2, 3))
-%!error <nonconformant arguments> pagemtimes (ones (2, 3, 4), ones (4, 3, 4))
-%!error <op1 is 2x3, op2 is 2x3> pagemtimes (ones (2, 3), ones (2, 3, 4))
-%!error <op1 is 2x3, op2 is 2x3> pagemtimes (ones (2, 3, 4), ones (2, 3))
-%!error <nonconformant arguments>
-%! pagemtimes (zeros (2, 3, 0, 3), zeros (4, 2, 0, 1));
 %!error <dimensions of A and B after the second must be equal or 1>
 %! pagemtimes (ones (2, 2, 3), ones (2, 2, 4));
 %!error <dimensions of A and B after the second must be equal or 1>
 %! pagemtimes (ones (2, 2, 3, 2), ones (2, 2, 3, 3));
 %!error <dimensions of A and B after the second must be equal or 1>
 %! pagemtimes (ones (2, 2, 3), ones (2, 2, 0));
+## Test normal '*' operator when npages == 0
+%!error <nonconformant arguments>
+%! pagemtimes (zeros (2, 3, 0, 3), zeros (4, 2, 0, 1));
+## General test of '*' operator
 %!error <not implemented for 'matrix' by 'cell' operations>
 %! pagemtimes (ones (2, 2, 2), {1, 2; 3, 4});
+## Verify first product checks the sizes and determines the class
+%!error <nonconformant arguments> pagemtimes (ones (2, 3, 4), ones (4, 3, 4))
+%!error <op1 is 2x3, op2 is 2x3> pagemtimes (ones (2, 3), ones (2, 3, 4))
+%!error <op1 is 2x3, op2 is 2x3> pagemtimes (ones (2, 3, 4), ones (2, 3))

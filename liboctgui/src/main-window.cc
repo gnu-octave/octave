@@ -2736,9 +2736,6 @@ main_window::construct_help_menu (QMenuBar *p)
 
   help_menu->addSeparator ();
 
-  m_about_octave_action = add_action (help_menu, QIcon (),
-                                      tr ("About Octave"), SLOT (show_about_octave ()));
-
   m_release_notes_action
     = help_menu->addAction (QIcon (), tr ("Release Notes"),
                             [this] () { Q_EMIT show_release_notes_signal (); });
@@ -2750,6 +2747,9 @@ main_window::construct_help_menu (QMenuBar *p)
                             [this] () { Q_EMIT show_community_news_signal (-1); });
   addAction (m_current_news_action);
   m_current_news_action->setShortcutContext (Qt::ApplicationShortcut);
+
+  m_about_octave_action = add_action (help_menu, QIcon (),
+                                      tr ("About Octave"), SLOT (show_about_octave ()));
 }
 
 void

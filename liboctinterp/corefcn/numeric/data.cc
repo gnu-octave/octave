@@ -615,6 +615,16 @@ of @var{y} and @var{x} are used to determine the quadrants of each resulting
 value.
 
 This function is equivalent to @code{arg (complex (@var{x}, @var{y}))}.
+
+Matlab Compatibility: Octave chooses to follow the IEEE@tie{}754 standard
+rather than Matlab for two exceptional values with signed zeros.
+
+@multitable @columnfractions .2 .1 .1
+@headitem Command @tab Matlab @tab IEEE
+@item @qcode{atan2 (0,-0)}  @tab @qcode{0} @tab @qcode{pi}
+@item @qcode{atan2 (-0,-0)} @tab @qcode{0} @tab @qcode{-pi}
+@end multitable
+
 @seealso{tan, tand, tanh, atanh}
 @end deftypefn */)
 {
@@ -689,6 +699,10 @@ This function is equivalent to @code{arg (complex (@var{x}, @var{y}))}.
 
 %!assert (any (ones (2), 3), logical (ones (2)))
 %!assert (any (ones (2), [3, 5]), logical (ones (2)))
+
+## Test signed zeros where Octave chooses IEEE754
+%!assert (atan2 (0,-0), pi)
+%!assert (atan2 (-0,-0), -pi)
 
 ## Test sparse implementations
 %!shared xs
